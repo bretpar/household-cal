@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { AppShell } from "@/components/AppShell";
 import { ReplayAppTour } from "@/components/AppTour";
+import { AppBadgeToggle } from "@/components/TimesheetSettings";
 import { CaregiverOnly } from "@/components/CaregiverGate";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 
@@ -14,6 +15,8 @@ import { toast } from "sonner";
 import { getMyTimesheetEmailPref, setMyTimesheetEmailPref } from "@/lib/timesheets.functions";
 import { calendarIconComponent } from "@/lib/calendar-icons";
 import { useCalendar } from "@/lib/calendar-store";
+import { hasFeature } from "@/lib/features";
+import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
 import { styleForColor, type MemberColor } from "@/lib/family-data";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +44,7 @@ function CaregiverSettingsRoute() {
 
 function CaregiverSettings() {
   const { family, members, sources } = useCalendar();
+  const timesheets = useTimesheetsStatus();
   const visibleMembers = members.filter((m) => m.active !== false);
   const visibleSources = sources.filter((s) => s.active && s.calendar_kind !== "legacy_internal");
 
@@ -94,6 +98,7 @@ function CaregiverSettings() {
         </section>
 
         <TimesheetEmailPref />
+        {timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
 
         <section className="space-y-3 border-t border-border-soft pt-5" aria-label="Account">
           <ChangePasswordDialog />

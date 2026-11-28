@@ -56,7 +56,7 @@ export async function reconcileAppBadge(count: number, isCurrent: () => boolean,
   // Never request or apply a count captured before sign-out, scope changes or a newer render.
   if (!isCurrent() || getVerifiedMembership() !== scope) return;
   if (
-    eligible && appBadgePreference() && scope?.role === "owner" && permission === "prompt" &&
+    eligible && appBadgePreference() && scope && permission === "prompt" &&
     !permissionAlreadyRequested(scope)
   ) {
     // Mark before awaiting so simultaneous launch/resume reconciliation cannot prompt twice.
@@ -65,7 +65,7 @@ export async function reconcileAppBadge(count: number, isCurrent: () => boolean,
     catch { permission = "unavailable"; }
   }
   if (!isCurrent() || getVerifiedMembership() !== scope) return;
-  const allowed = eligible && permission === "granted" && appBadgePreference() && scope?.role === "owner";
+  const allowed = eligible && permission === "granted" && appBadgePreference() && !!scope;
   await setAppBadge(allowed ? count : 0);
 }
 

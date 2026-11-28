@@ -180,10 +180,11 @@ function ShellFrame({
       ? CAREGIVER_NAV.filter((n) => n.to !== "/timesheet" || chromeTimesheetsOn)
       : NAV;
   const ownerPending = usePendingTimesheetCount(!isCaregiver && isOwner && timesheetsActive);
-  // App icon shows only the Owner review count; 0 for everyone else (clears).
-  const badgeEligible = active && !isCaregiver && isOwner && timesheetsActive;
-  useNativeReviewBadge(badgeEligible ? ownerPending : 0, badgeEligible);
   const myActions = useMyTimesheetActionCount(isCaregiver && timesheetsActive);
+  // Owners mirror submitted reviews; caregivers mirror only their actionable timesheets.
+  const badgeEligible = active && timesheetsActive && (isOwner || isCaregiver);
+  const actionableCount = isCaregiver ? myActions : ownerPending;
+  useNativeReviewBadge(badgeEligible ? actionableCount : 0, badgeEligible);
   const badgeTo = isCaregiver ? "/timesheet" : "/activities";
   const pendingReview = isCaregiver ? myActions : ownerPending;
   return <ShellChrome active={active} fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape}

@@ -151,7 +151,7 @@ export function usePendingTimesheetCount(enabled: boolean) {
   return on ? data?.count ?? 0 : 0;
 }
 
-/** Mirrors the owner review count to the native app icon (absolute, 0 clears) when enabled. */
+/** Mirrors the authorized timesheet action count to the native app icon (absolute, 0 clears). */
 export function useNativeReviewBadge(count: number, eligible: boolean) {
   const enabled = useSyncExternalStore(subscribeAppBadgePreference, appBadgePreference, () => false);
   const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
@@ -194,15 +194,24 @@ export const MY_TIMESHEET_ACTIONS_KEY = ["timesheet-my-actions"] as const;
 /** Caregiver badge: ended-period drafts + needs-correction timesheets (server-authoritative). */
 export function useMyTimesheetActionCount(enabled: boolean) {
   const fetch = useServerFn(countMyTimesheetActions);
-  const { data } = useQuery({
-    queryKey: MY_TIMESHEET_ACTIONS_KEY,
-    queryFn: () => fetch(),
-    enabled,
+  const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
+  const scopeKey = scope ? `${scope.userId}:${scope.family_id}` : null;
+  const on = enabled && !!scopeKey;
+  const { data, refetch } = useQuery({
+    queryKey: [...MY_TIMESHEET_ACTIONS_KEY, scopeKey],
+    queryFn: async () => {
+      const res = await fetch();
+      const now = getVerifiedMembership();
+      if (!now || `${now.userId}:${now.family_id}` !== scopeKey) throw new Error("stale session");
+      return res;
+    },
+    enabled: on,
     staleTime: 60_000,
     refetchInterval: 15 * 60_000, // picks up pay-period transitions
     refetchOnWindowFocus: true,
   });
-  return enabled ? data?.count ?? 0 : 0;
+  useAppResume(() => { if (on) void refetch(); }, 0);
+  return on ? data?.count ?? 0 : 0;
 }
 
 const isOpenCurrent = (t: TimesheetView) => t.status === "draft" && !!t.is_current;

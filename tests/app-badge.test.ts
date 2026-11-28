@@ -16,7 +16,7 @@ vi.mock("@/lib/auth-guard", () => ({
 
 import { reconcileAppBadge } from "@/lib/app-badge";
 
-describe("absolute native review badge reconciliation", () => {
+describe("absolute native timesheet badge reconciliation", () => {
   let storage: Map<string, string>;
   beforeEach(() => {
     vi.clearAllMocks();
@@ -53,10 +53,16 @@ describe("absolute native review badge reconciliation", () => {
     expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
   });
 
-  it.each(["editor", "viewer"])("never applies an Owner count for %s", async (role) => {
+  it.each(["owner", "editor", "viewer"])("clears for an ineligible %s", async (role) => {
     state.scope = { userId: "other", family_id: "family-1", role };
-    await reconcileAppBadge(7, () => true);
+    await reconcileAppBadge(7, () => true, false);
     expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
+  });
+
+  it("applies the authorized action count for an eligible caregiver", async () => {
+    state.scope = { userId: "caregiver-1", family_id: "family-1", role: "viewer" };
+    await reconcileAppBadge(2, () => true);
+    expect(state.setCount).toHaveBeenCalledWith({ count: 2 });
   });
 
   it.each(["sign-out", "household switch"])("discards an in-flight count after %s", async (change) => {
