@@ -152,17 +152,17 @@ export function usePendingTimesheetCount(enabled: boolean) {
 }
 
 /** Mirrors the owner review count to the native app icon (absolute, 0 clears) when enabled. */
-export function useNativeReviewBadge(count: number) {
+export function useNativeReviewBadge(count: number, eligible: boolean) {
   const enabled = useSyncExternalStore(subscribeAppBadgePreference, appBadgePreference, () => false);
   const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
   const current = useRef<() => void>(() => {});
   useEffect(() => {
     let active = true;
-    const reconcile = () => { void reconcileAppBadge(count, () => active && getVerifiedMembership() === scope); };
+    const reconcile = () => { void reconcileAppBadge(count, () => active && getVerifiedMembership() === scope, eligible); };
     current.current = reconcile;
     reconcile();
     return () => { active = false; };
-  }, [enabled, count, scope]);
+  }, [enabled, count, scope, eligible]);
   useAppResume(() => current.current(), 0);
 }
 

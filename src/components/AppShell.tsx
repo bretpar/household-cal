@@ -181,7 +181,8 @@ function ShellFrame({
       : NAV;
   const ownerPending = usePendingTimesheetCount(!isCaregiver && isOwner && timesheetsActive);
   // App icon shows only the Owner review count; 0 for everyone else (clears).
-  useNativeReviewBadge(!isCaregiver && isOwner && timesheetsActive ? ownerPending : 0);
+  const badgeEligible = active && !isCaregiver && isOwner && timesheetsActive;
+  useNativeReviewBadge(badgeEligible ? ownerPending : 0, badgeEligible);
   const myActions = useMyTimesheetActionCount(isCaregiver && timesheetsActive);
   const badgeTo = isCaregiver ? "/timesheet" : "/activities";
   const pendingReview = isCaregiver ? myActions : ownerPending;

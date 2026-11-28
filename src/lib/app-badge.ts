@@ -12,13 +12,25 @@ interface AppBadgePlugin {
 const AppBadge = registerPlugin<AppBadgePlugin>("AppBadge");
 
 const PREF_KEY = "ofc-app-badge-enabled";
+const REQUESTED_KEY = "ofc-app-badge-permission-requested";
 const listeners = new Set<() => void>();
 
 export const appBadgeSupported = () => typeof window !== "undefined" && isNativeApp();
 
+/** Default on; only an explicit "0" is an opt-out. */
 export function appBadgePreference(): boolean {
   if (typeof window === "undefined") return false;
-  try { return window.localStorage.getItem(PREF_KEY) === "1"; } catch { return false; }
+  try { return window.localStorage.getItem(PREF_KEY) !== "0"; } catch { return false; }
+}
+
+function permissionAlreadyRequested(scope: NonNullable<ReturnType<typeof getVerifiedMembership>>): boolean {
+  try { return window.localStorage.getItem(`${REQUESTED_KEY}:${scope.userId}:${scope.family_id}`) === "1"; }
+  catch { return false; }
+}
+
+function markPermissionRequested(scope: NonNullable<ReturnType<typeof getVerifiedMembership>>) {
+  try { window.localStorage.setItem(`${REQUESTED_KEY}:${scope.userId}:${scope.family_id}`, "1"); }
+  catch { /* A native prompt still cannot repeat within this reconciliation pass. */ }
 }
 export function subscribeAppBadgePreference(l: () => void) {
   listeners.add(l);
@@ -37,13 +49,23 @@ export async function setAppBadge(count: number): Promise<void> {
 }
 
 /** Recheck system settings on resume, even when the count and opt-in are unchanged. */
-export async function reconcileAppBadge(count: number, isCurrent: () => boolean): Promise<void> {
+export async function reconcileAppBadge(count: number, isCurrent: () => boolean, eligible = true): Promise<void> {
   if (!appBadgeSupported()) return;
   const scope = getVerifiedMembership();
-  const permission = await appBadgePermission();
-  // Never apply a count captured before sign-out, scope changes or a newer render.
+  let permission = await appBadgePermission();
+  // Never request or apply a count captured before sign-out, scope changes or a newer render.
   if (!isCurrent() || getVerifiedMembership() !== scope) return;
-  const allowed = permission === "granted" && appBadgePreference() && scope?.role === "owner";
+  if (
+    eligible && appBadgePreference() && scope?.role === "owner" && permission === "prompt" &&
+    !permissionAlreadyRequested(scope)
+  ) {
+    // Mark before awaiting so simultaneous launch/resume reconciliation cannot prompt twice.
+    markPermissionRequested(scope);
+    try { permission = (await AppBadge.requestPermission()).badge; }
+    catch { permission = "unavailable"; }
+  }
+  if (!isCurrent() || getVerifiedMembership() !== scope) return;
+  const allowed = eligible && permission === "granted" && appBadgePreference() && scope?.role === "owner";
   await setAppBadge(allowed ? count : 0);
 }
 

@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   native: true,
   scope: { userId: "owner-1", family_id: "family-1", role: "owner" } as { userId: string; family_id: string; role: string } | null,
   checkPermission: vi.fn(),
+  requestPermission: vi.fn(),
   setCount: vi.fn(),
 }));
 vi.mock("@capacitor/core", () => ({ registerPlugin: () => state }));
@@ -16,15 +17,19 @@ vi.mock("@/lib/auth-guard", () => ({
 import { reconcileAppBadge } from "@/lib/app-badge";
 
 describe("absolute native review badge reconciliation", () => {
-  let preference = "1";
+  let storage: Map<string, string>;
   beforeEach(() => {
     vi.clearAllMocks();
-    preference = "1";
+    storage = new Map([["ofc-app-badge-enabled", "1"]]);
     state.native = true;
     state.scope = { userId: "owner-1", family_id: "family-1", role: "owner" };
     state.checkPermission.mockResolvedValue({ badge: "granted" });
+    state.requestPermission.mockResolvedValue({ badge: "granted" });
     state.setCount.mockResolvedValue(undefined);
-    vi.stubGlobal("window", { localStorage: { getItem: () => preference } });
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+    } });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -43,7 +48,7 @@ describe("absolute native review badge reconciliation", () => {
   });
 
   it("clears when the local preference is disabled", async () => {
-    preference = "0";
+    storage.set("ofc-app-badge-enabled", "0");
     await reconcileAppBadge(7, () => true);
     expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
   });
@@ -72,6 +77,50 @@ describe("absolute native review badge reconciliation", () => {
     state.checkPermission.mockRejectedValueOnce(new Error("bridge unavailable"));
     await reconcileAppBadge(7, () => true);
     expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
+  });
+
+  it("defaults to enabled without prompting when system permission is already granted", async () => {
+    storage.delete("ofc-app-badge-enabled");
+    await reconcileAppBadge(7, () => true);
+    expect(state.requestPermission).not.toHaveBeenCalled();
+    expect(state.setCount).toHaveBeenCalledWith({ count: 7 });
+  });
+
+  it("automatically requests permission once for an eligible user without a preference", async () => {
+    storage.delete("ofc-app-badge-enabled");
+    state.checkPermission.mockResolvedValueOnce({ badge: "prompt" }).mockResolvedValue({ badge: "granted" });
+    await reconcileAppBadge(7, () => true);
+    await reconcileAppBadge(7, () => true);
+    expect(state.requestPermission).toHaveBeenCalledTimes(1);
+    expect(state.setCount.mock.calls).toEqual([[{ count: 7 }], [{ count: 7 }]]);
+  });
+
+  it("does not automatically prompt after denial or an explicit opt-out", async () => {
+    storage.delete("ofc-app-badge-enabled");
+    state.checkPermission.mockResolvedValue({ badge: "denied" });
+    await reconcileAppBadge(7, () => true);
+    storage.set("ofc-app-badge-enabled", "0");
+    state.checkPermission.mockResolvedValue({ badge: "prompt" });
+    await reconcileAppBadge(7, () => true);
+    expect(state.requestPermission).not.toHaveBeenCalled();
+    expect(state.setCount.mock.calls).toEqual([[{ count: 0 }], [{ count: 0 }]]);
+  });
+
+  it("does not automatically prompt an ineligible user", async () => {
+    storage.delete("ofc-app-badge-enabled");
+    state.checkPermission.mockResolvedValue({ badge: "prompt" });
+    await reconcileAppBadge(0, () => true, false);
+    expect(state.requestPermission).not.toHaveBeenCalled();
+    expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
+  });
+
+  it("scopes the one-time automatic request to the verified user and household", async () => {
+    storage.delete("ofc-app-badge-enabled");
+    state.checkPermission.mockResolvedValue({ badge: "prompt" });
+    await reconcileAppBadge(7, () => true);
+    state.scope = { userId: "owner-2", family_id: "family-2", role: "owner" };
+    await reconcileAppBadge(3, () => true);
+    expect(state.requestPermission).toHaveBeenCalledTimes(2);
   });
 
   it("does not call native plugins on web", async () => {
