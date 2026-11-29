@@ -14,6 +14,9 @@ export function LegalFooter() {
           <Link to="/features/childcare-scheduling" className="hover:text-foreground">
             Childcare scheduling
           </Link>
+          <Link to="/au-pair-scheduling" className="hover:text-foreground">
+            Au pair scheduling
+          </Link>
           <Link to="/caregiver" className="hover:text-foreground">
             For babysitters &amp; nannies
           </Link>

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuPairSchedulingRouteImport } from './routes/au-pair-scheduling'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BabysitterScheduleTemplateRouteImport } from './routes/babysitter-schedule-template'
 import { Route as BestSharedCalendarAppRouteImport } from './routes/best-shared-calendar-app'
@@ -63,6 +64,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuPairSchedulingRoute = AuPairSchedulingRouteImport.update({
+  id: '/au-pair-scheduling',
+  path: '/au-pair-scheduling',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthRoute = AuthRouteImport.update({
@@ -308,6 +314,7 @@ const LovableEmailTransactionalPreviewRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/au-pair-scheduling': typeof AuPairSchedulingRoute
   '/auth': typeof AuthRoute
   '/babysitter-schedule-template': typeof BabysitterScheduleTemplateRoute
   '/best-shared-calendar-app': typeof BestSharedCalendarAppRoute
@@ -354,6 +361,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/au-pair-scheduling': typeof AuPairSchedulingRoute
   '/auth': typeof AuthRoute
   '/babysitter-schedule-template': typeof BabysitterScheduleTemplateRoute
   '/best-shared-calendar-app': typeof BestSharedCalendarAppRoute
@@ -402,6 +410,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/au-pair-scheduling': typeof AuPairSchedulingRoute
   '/auth': typeof AuthRoute
   '/babysitter-schedule-template': typeof BabysitterScheduleTemplateRoute
   '/best-shared-calendar-app': typeof BestSharedCalendarAppRoute
@@ -451,6 +460,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/au-pair-scheduling'
     | '/auth'
     | '/babysitter-schedule-template'
     | '/best-shared-calendar-app'
@@ -497,6 +507,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/au-pair-scheduling'
     | '/auth'
     | '/babysitter-schedule-template'
     | '/best-shared-calendar-app'
@@ -544,6 +555,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/au-pair-scheduling'
     | '/auth'
     | '/babysitter-schedule-template'
     | '/best-shared-calendar-app'
@@ -593,6 +605,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AuPairSchedulingRoute: typeof AuPairSchedulingRoute
   AuthRoute: typeof AuthRoute
   BabysitterScheduleTemplateRoute: typeof BabysitterScheduleTemplateRoute
   BestSharedCalendarAppRoute: typeof BestSharedCalendarAppRoute
@@ -638,6 +651,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/au-pair-scheduling': {
+      id: '/au-pair-scheduling'
+      path: '/au-pair-scheduling'
+      fullPath: '/au-pair-scheduling'
+      preLoaderRoute: typeof AuPairSchedulingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth': {
@@ -1009,6 +1029,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AuPairSchedulingRoute: AuPairSchedulingRoute,
   AuthRoute: AuthRoute,
   BabysitterScheduleTemplateRoute: BabysitterScheduleTemplateRoute,
   BestSharedCalendarAppRoute: BestSharedCalendarAppRoute,

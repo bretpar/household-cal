@@ -19,3 +19,5 @@
 - [x] Surface stale-recovery job persistence failures for safe retry
 - [x] Use the shared authorized count for the Owner Needs Review tile
 - [x] Reconcile native badge permission and absolute count on every resume
+- [x] Add the public au pair scheduling page with existing marketing visuals and accurate FAQs
+- [x] Add au pair sitemap and public internal links; leave unpublished

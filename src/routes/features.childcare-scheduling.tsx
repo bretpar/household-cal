@@ -91,6 +91,7 @@ function ChildcarePage() {
           <Link to="/babysitter-schedule-template" className={linkClass}>monthly babysitter schedule template</Link>, or see how we{" "}
           <Link to="/best-shared-calendar-app" className={linkClass}>compare to other shared calendar apps</Link>.
           {" "}Working independently? <Link to="/caregiver" className={linkClass}>Manage your own babysitting schedule and hours</Link>.
+          {" "}Hosting an au pair? <Link to="/au-pair-scheduling" className={linkClass}>Plan your au pair’s schedule and track hours</Link>.
         </>
       }
       ctaTitle="Bring your nanny's schedule into the family plan."

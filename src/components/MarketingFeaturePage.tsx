@@ -10,6 +10,7 @@ export const SITE_URL = "https://ourfamilycalendar.com";
 export type FeatureSection = {
   title: string;
   body: string;
+  icon?: ReactNode;
   image?: { src: string; alt: string; width: number; height: number };
 };
 export type FeatureFaq = { question: string; answer: string };
@@ -82,11 +83,14 @@ export function MarketingFeaturePage(props: {
   intro: string;
   image: { src: string; alt: string; width?: number; height?: number };
   sectionsTitle: string;
+  sectionsIntro?: string;
   sections: FeatureSection[];
   extra?: ReactNode;
   faq: FeatureFaq[];
   related: ReactNode;
   ctaTitle: string;
+  ctaIntro?: string;
+  ctaLabel?: string;
   secondaryCta?: ReactNode;
 }) {
   return (
@@ -108,7 +112,7 @@ export function MarketingFeaturePage(props: {
           <p className="mx-auto mt-5 max-w-2xl text-base text-muted-foreground sm:text-lg">{props.intro}</p>
           <div className="mt-8 flex flex-col items-center gap-3">
             <Button asChild size="lg" className="h-12 rounded-full px-7 font-bold">
-              <Link to="/auth" search={{ mode: "signup" }}>Create your family calendar</Link>
+              <Link to="/auth" search={{ mode: "signup" }}>{props.ctaLabel ?? "Create your family calendar"}</Link>
             </Button>
             {props.secondaryCta}
             <p className="text-sm text-muted-foreground">
@@ -131,9 +135,11 @@ export function MarketingFeaturePage(props: {
 
         <section className="mx-auto max-w-4xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">
           <h2 className="font-display text-3xl font-bold sm:text-4xl">{props.sectionsTitle}</h2>
+          {props.sectionsIntro ? <p className="mt-4 text-muted-foreground">{props.sectionsIntro}</p> : null}
           <div className="mt-8 grid gap-4 sm:grid-cols-2 sm:gap-6">
             {props.sections.map((s) => (
               <article key={s.title} className={`min-w-0 rounded-3xl border border-border-soft bg-card p-6 shadow-soft${s.image ? " sm:col-span-2" : ""}`}>
+                {s.icon ? <span className="mb-4 grid h-9 w-9 place-items-center rounded-xl bg-accent text-accent-foreground" aria-hidden>{s.icon}</span> : null}
                 <h3 className="font-display text-xl font-bold">{s.title}</h3>
                 <p className="mt-2 text-muted-foreground">{s.body}</p>
                 {s.image ? (
@@ -175,10 +181,10 @@ export function MarketingFeaturePage(props: {
           <div className="mx-auto max-w-4xl rounded-4xl border border-border-soft bg-primary px-6 py-12 text-center shadow-lifted sm:px-10 sm:py-16">
             <h2 className="font-display text-3xl font-bold text-primary-foreground sm:text-4xl">{props.ctaTitle}</h2>
             <p className="mx-auto mt-3 max-w-xl text-base text-primary-foreground/85 sm:text-lg">
-              Family scheduling, simplified. Invite your family when you're ready.
+              {props.ctaIntro ?? "Family scheduling, simplified. Invite your family when you're ready."}
             </p>
             <Button asChild size="lg" variant="secondary" className="mt-7 h-12 rounded-full bg-primary-foreground px-7 font-bold text-primary hover:bg-primary-foreground/90">
-              <Link to="/auth" search={{ mode: "signup" }}>Get started</Link>
+              <Link to="/auth" search={{ mode: "signup" }}>{props.ctaLabel ?? "Get started"}</Link>
             </Button>
           </div>
         </section>
