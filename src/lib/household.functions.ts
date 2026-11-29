@@ -237,16 +237,13 @@ export const setBabysitterAccess = createServerFn({ method: "POST" })
       if (!m) throw new Error("That family member isn't in this household");
     }
     // One transaction: member link, profile, scope and calendar grants (RLS applies as the owner).
-    const { error: rpcError } = await (context.supabase as any).rpc("set_caregiver_access", {
+    const { error: rpcError } = await context.supabase.rpc("configure_caregiver_calendar_access", {
       _membership_id: fu.id,
       _family_member_id: memberId,
       _date_scope: data.date_scope,
       _calendar_ids: data.calendar_ids,
+      _editable: (data.calendar_editable ?? null) as never,
     });
     if (rpcError) throw new Error(rpcError.message);
-    if (data.calendar_editable !== undefined) {
-      const permission = await db.from("babysitter_access_profiles").update({ calendar_editable: data.calendar_editable }).eq("family_user_id", fu.id).eq("family_id", fu.family_id);
-      if (permission.error) throw new Error(permission.error.message);
-    }
     return { ok: true };
   });

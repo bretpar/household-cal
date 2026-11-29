@@ -2790,6 +2790,16 @@ export type Database = {
         Args: { _actor: string; _family: string; _member: string }
         Returns: Json
       }
+      configure_caregiver_calendar_access: {
+        Args: {
+          _calendar_ids: string[]
+          _date_scope: Database["public"]["Enums"]["babysitter_date_scope"]
+          _editable: boolean
+          _family_member_id: string
+          _membership_id: string
+        }
+        Returns: undefined
+      }
       consume_auth_lookup: {
         Args: { _bucket: string; _max: number; _window_seconds: number }
         Returns: boolean

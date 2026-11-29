@@ -73,14 +73,16 @@ export function BabysitterAccessDialog({
   const [scope, setScope] = useState<"shift_days_only" | "all_permitted">("shift_days_only");
   const [calendarIds, setCalendarIds] = useState<string[]>([]);
   const [editable, setEditable] = useState(false);
+  const [initializedMembership, setInitializedMembership] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !setup.data || setup.isFetching) return;
     setMemberId(linkedMemberId ?? "");
     setScope(profile?.date_scope ?? "shift_days_only");
     setCalendarIds(profile?.calendar_ids ?? []);
     setEditable(profile?.calendar_editable === true);
-  }, [open, profile, linkedMemberId]);
+    setInitializedMembership(membershipId);
+  }, [open, profile, linkedMemberId, membershipId, setup.data, setup.isFetching]);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -155,7 +157,7 @@ export function BabysitterAccessDialog({
           <Button
             type="button"
             className="h-11 w-full rounded-full font-bold"
-            disabled={mutation.isPending || !memberId}
+            disabled={mutation.isPending || !memberId || setup.isFetching || setup.isError || initializedMembership !== membershipId}
             onClick={() => mutation.mutate()}
           >
             Save

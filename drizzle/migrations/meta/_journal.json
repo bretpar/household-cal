@@ -519,6 +519,13 @@
       "when": 1795966626652,
       "tag": "0073_caregiver_calendar_edit_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1795967561557,
+      "tag": "0074_atomic_caregiver_calendar_access",
+      "breakpoints": true
     }
   ]
 }

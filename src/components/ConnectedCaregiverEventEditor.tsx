@@ -20,6 +20,7 @@ export function ConnectedCaregiverEventEditor({ userId, state, households, close
   userId: string; state: ConnectedEventEditorState; households: ConnectedHouseholdCalendar[]; close: () => void; refresh: () => Promise<unknown>;
 }) {
   const [familyId, setFamilyId] = useState(state.familyId ?? "");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const base = useCalendar();
   const fetch = useServerFn(getCaregiverEventForm);
   const save = useServerFn(saveCaregiverCalendarEvent);
@@ -40,13 +41,16 @@ export function ConnectedCaregiverEventEditor({ userId, state, households, close
   const memberById = Object.fromEntries(bundle.members.map(m => [m.id, m]));
   const existing = state.occurrence;
   const event = existing ? bundle.events.find(e => e.id === existing.event.id || (e.caregiver_event_id === existing.event.caregiver_event_id && e.caregiver_occurrence_day === existing.event.caregiver_occurrence_day)) : null;
-  const occurrence = existing && event ? { ...existing, event: { ...event, read_only: false, work_timezone: bundle.timezone }, start: workDate(existing.start, bundle.timezone), end: workDate(existing.end, bundle.timezone) } : null;
+  const occurrence = existing && event ? { ...existing, event: { ...event, read_only: false, work_timezone: bundle.timezone }, start: event.all_day ? existing.start : workDate(existing.start, bundle.timezone), end: event.all_day ? existing.end : workDate(existing.end, bundle.timezone) } : null;
   const mutate = async (draft: EventDraft | null, selected: Occurrence | null, scope: "this" | "future" | "series", deleting = false) => {
     if (getVerifiedMembership()?.userId !== userId) throw new Error("Sign in again");
-    const result = await save({ data: { family_id: familyId,
+    setSaveError(null);
+    let result;
+    try { result = await save({ data: { family_id: familyId,
       event_id: selected ? selected.event.caregiver_event_id ?? selected.event.id : null,
       occurrence_day: selected ? selected.event.caregiver_occurrence_day ?? format(selected.start, "yyyy-MM-dd") : form.date,
       scope: selected?.event.caregiver_single_occurrence ? "this" : scope, input: draft, delete: deleting } });
+    } catch (error) { setSaveError(error instanceof Error ? error.message : "Could not save this event"); throw error; }
     invalidateTimesheetQueries(qc);
     await refresh();
     return result;
@@ -60,6 +64,7 @@ export function ConnectedCaregiverEventEditor({ userId, state, households, close
     activeOccurrence: occurrence, proposedStart: state.proposedStart ?? null, closeOccurrence: close,
     copyOccurrence: () => {}, categoryAppearanceFor: base.categoryAppearanceFor,
   }}>
-    {existing ? occurrence ? <EventDetailsDialog /> : <Dialog open onOpenChange={open => { if (!open) close(); }}><DialogContent><DialogHeader><DialogTitle>Event unavailable</DialogTitle></DialogHeader><p>This event is no longer available. Refresh the calendar.</p></DialogContent></Dialog> : <Dialog open onOpenChange={open => { if (!open) close(); }}><EventComposerContent title={`Add event · ${bundle.family?.name ?? "Family"}`} description="" state={form} onChange={setForm} idPrefix="caregiver-event" onClose={close} /></Dialog>}
+    {saveError ? <p role="alert" className="fixed bottom-4 left-4 z-[100] max-w-sm rounded-lg border border-destructive bg-background p-3 text-sm text-destructive">{saveError}</p> : null}
+    {existing ? occurrence ? <EventDetailsDialog /> : <Dialog open onOpenChange={open => { if (!open) close(); }}><DialogContent><DialogHeader><DialogTitle>Event unavailable</DialogTitle></DialogHeader><p>This event is no longer available. Refresh the calendar.</p></DialogContent></Dialog> : <Dialog open onOpenChange={open => { if (!open) close(); }}><EventComposerContent title={`Add event · ${bundle.family?.name ?? "Family"}`} description="" state={form} onChange={setForm} calendarSourceId={bundle.sources[0]?.id ?? null} idPrefix="caregiver-event" onClose={close} /></Dialog>}
   </CalendarStoreAdapter>;
 }

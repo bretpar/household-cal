@@ -55,9 +55,9 @@ export const setActiveHousehold = createServerFn({ method: "POST" }).middleware(
 export interface ConnectedHouseholdCalendar { family_id: string; name: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[] }
 
 /**
- * Read-only events from every household where the caller is a linked babysitter,
+ * Authorized events from every household where the caller is a linked babysitter,
  * each loaded with that household's own membership, RLS and visibility rules.
- * Phase 3 can add per-household write permissions here without changing callers.
+ * Editability is separate from the Viewer role and checked again on every mutation.
  */
 export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
   .inputValidator(z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }))
@@ -106,7 +106,7 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
         family_id: row.family_id,
         name: bundle.family.name,
         timesheets_active: timesheetsActive,
-        calendar_editable: editable,
+        calendar_editable: editable && writable.size > 0,
         // Restricted households use only server-authorized per-date slices, never client gates.
         events: (restricted ?? bundle.events)
           .filter((e) => e.display_mode === "events")

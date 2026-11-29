@@ -19,6 +19,15 @@ function makeDb(parent: Row) {
   const members: Record<string, unknown>[] = [];
   let seq = 0;
   const db = {
+    rpc: async (name: string, args: { _event: string; _day: string; _scope: string; _input: Record<string, unknown> }) => {
+      if (name !== "split_calendar_event_atomic") throw new Error(`unexpected rpc ${name}`);
+      const original = rows.find(row => row.id === args._event);
+      if (!original || args._scope !== "this") return { data: null, error: { message: "invalid split", code: "P0001" } };
+      original["excluded_dates"] = [...(original["excluded_dates"] as string[]), args._day];
+      const replacement = { id: `detached-${++seq}`, ...args._input, recurrence_rule: null };
+      rows.push(replacement);
+      return { data: replacement.id, error: null };
+    },
     from: (table: string) => {
       if (table === "events") {
         return {
@@ -108,13 +117,15 @@ describe('"This event only" time edit', () => {
       "this",
       editedInput,
     );
-    const parent = rows.find((r) => r.id === "parent-1")!;
+    const parent = rows.find((r) => r.id === "parent-1");
+    if (!parent) throw new Error("Missing parent");
     expect(parent["excluded_dates"]).toEqual(["2026-10-14"]);
     expect(parent["recurrence_rule"]).toBe("FREQ=WEEKLY;BYDAY=MO,WE,TH");
     expect(parent["start_at"]).toBe("2026-10-12T14:30:00.000Z");
 
     expect(created).toBe("detached-1");
-    const detached = rows.find((r) => r.id === created)!;
+    const detached = rows.find((r) => r.id === created);
+    if (!detached) throw new Error("Missing replacement");
     expect(detached["recurrence_rule"]).toBeNull();
     expect(detached["start_at"]).toBe("2026-10-14T15:30:00.000Z");
     expect(detached["calendar_source_id"]).toBe("src-1");
