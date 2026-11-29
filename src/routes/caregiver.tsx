@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
 import { SITE_URL } from "@/components/MarketingFeaturePage";
 
-const title = "Babysitter Hours Tracker & Scheduling App | Our Family Calendar";
-const description = "Organize babysitting shifts across families, track scheduled and actual hours, and prepare weekly babysitter timesheets in your own private caregiver workspace.";
+const title = "Independent Babysitter Calendar & Timesheet App | Our Family Calendar";
+const description = "Manage a color-coded babysitter calendar for multiple families, track scheduled and actual hours, and generate family-specific PDF timesheets without an invitation.";
 const url = `${SITE_URL}/caregiver`;
 const imageUrl = `${SITE_URL}${planningAsset.url}`;
 const signupSearch = { mode: "signup" as const, redirect: "/caregiver/onboarding" };
 const features = [
-  { icon: CalendarDays, tone: "bg-member-sky-soft text-member-sky-ink", title: "Every shift, one schedule", body: "Add your babysitting shifts and see what’s next in Today, Day, Week and Month views. Keep the families you work with together in your own calendar." },
+  { icon: CalendarDays, tone: "bg-member-sky-soft text-member-sky-ink", title: "Every shift, one schedule", body: "Add one-time or recurring babysitting shifts and see what’s next in Today, Day, Week and Month views. Keep the families you work with together in your own calendar." },
   { icon: Clock3, tone: "bg-member-rose-soft text-member-rose-ink", title: "Know the hours you worked", body: "Start with your scheduled hours, then edit the actual start and end times after the shift. Review scheduled and total hours in a timesheet for each family." },
   { icon: Users, tone: "bg-member-sage-soft text-member-sage-ink", title: "Different families. Less juggling.", body: "Keep family contacts and color-coded shifts organized in your private workspace. Switch between families in Timesheets without mixing their hours." },
 ];
@@ -28,10 +28,12 @@ const faq = [
   { question: "Do the families I work for need an account?", answer: "No. You can add family contacts and manage your own shifts and hours without asking a parent to sign up. This is your private workspace, not a connection to a family’s household calendar." },
   { question: "Can I record my actual babysitting hours?", answer: "Yes. Each shift starts with its scheduled times. You can keep those times or adjust the actual start and end, add a note, and review your hours by family and period." },
   { question: "How do scheduled and actual hours work?", answer: "Every shift begins with the hours you scheduled. After the shift, open Timesheets, choose Edit on that shift, and enter your actual start and end times — with a note if you like. The shift then shows as an adjusted actual, and the totals show your scheduled hours alongside your total hours for that family and period." },
-  { question: "How do I review and send a timesheet?", answer: "Choose a family and a period in Timesheets to see every shift with its scheduled and adjusted hours. Set your period to weekly, biweekly or monthly in Settings. Then download the PDF, prepare an email with the PDF and a summary, or share the PDF from the app on iPhone." },
-  { question: "Can I download a timesheet?", answer: "Yes. In the browser, you can download a PDF for the selected family and period. Prepare email downloads the PDF and opens an email draft with a summary; you attach the downloaded PDF yourself before sending." },
+  { question: "How do I review and send a timesheet?", answer: "Choose a family and a weekly, biweekly or monthly period in Timesheets. Compare scheduled and actual hours, confirm your actual times, then generate a family-specific PDF. Download it or share through supported device options. In browsers without PDF file sharing, Email PDF downloads the file and opens an email draft; attach it yourself and send. The app does not automatically email PDFs." },
+  { question: "Can I download a timesheet?", answer: "Yes. Download a PDF for the selected family and period. Where device file sharing is supported, you can share the PDF directly. Otherwise, Email PDF downloads the report and opens an email draft; attach the downloaded PDF yourself before sending." },
   { question: "Can I connect Google Calendar?", answer: "You can optionally connect your own Google Calendar and send your caregiver shifts to a selected calendar. You can also use your workspace without connecting Google. Apple Calendar sync is not included." },
-  { question: "Does it handle payroll or connect to a parent’s household?", answer: "No. Independent caregiver timesheets help you keep a record of your hours. They don’t process payments, payroll or taxes, and your workspace is not linked to a parent’s Our Family Calendar household." },
+  { question: "Does it handle payroll?", answer: "No. Independent caregiver timesheets help you keep a record of your hours. They do not process payments, payroll or taxes." },
+  { question: "Can I connect an independent family contact to a household calendar?", answer: "Your private family contacts, shifts and timesheets are not automatically linked to a parent’s Our Family Calendar household. Household caregiver access uses the separate parent-invitation workflow, with permitted calendar visibility and submitted timesheets for parent confirmation. Linking or merging an independent contact’s records with household records is not available." },
+  { question: "Can I create a recurring babysitting schedule?", answer: "Yes. Add recurring shifts for regular arrangements and one-time shifts for occasional coverage. Each shift belongs to a family contact, so the calendar stays color-coded and timesheets stay family-specific." },
 ];
 
 export const Route = createFileRoute("/caregiver")({
@@ -86,7 +88,7 @@ function CaregiverLandingPage() {
             <div className="max-w-md md:max-w-[44%]">
               <p className="flex items-center gap-2 text-sm font-bold text-primary"><Heart className="size-4" aria-hidden="true" /> For babysitters, nannies & caregivers</p>
               <h1 className="mt-4 font-display text-4xl font-bold leading-tight sm:text-5xl">Your babysitting schedule, all in one place.</h1>
-              <p className="mt-5 text-lg leading-relaxed">Organize your shifts, keep track of your hours, and make babysitting work easier to manage.</p>
+              <p className="mt-5 text-lg leading-relaxed">An independent babysitter scheduling app for multiple families: organize color-coded shifts, track your hours and generate family-specific timesheet PDFs. No household invitation required.</p>
               <div className="mt-7 flex flex-wrap gap-3">
                 <Button asChild size="lg" className="h-12 rounded-full px-6 font-bold"><Link to="/auth" search={signupSearch}>Get Started <ArrowRight className="size-4" aria-hidden="true" /></Link></Button>
                 <Button asChild size="lg" variant="outline" className="h-12 rounded-full bg-background px-5 font-bold"><a href="#how-it-works">See How It Works <ArrowDown className="size-4" aria-hidden="true" /></a></Button>
@@ -114,7 +116,7 @@ function CaregiverLandingPage() {
               <ul className="mt-6 space-y-4 text-muted-foreground">
                 <li><strong className="text-foreground">Manage shifts for multiple families in one calendar.</strong> Each family gets its own color, so your week reads at a glance.</li>
                 <li><strong className="text-foreground">Track scheduled and actual babysitting hours.</strong> Adjust a shift when it runs long or ends early.</li>
-                <li><strong className="text-foreground">Review timesheets without a family household account.</strong> Your workspace is yours — families don't need to sign up.</li>
+                <li><strong className="text-foreground">Review timesheets without a family household account.</strong> Your workspace is yours — families don't need to sign up. Compare scheduled and actual hours in the caregiver dashboard, keep period history and generate a PDF for each family.</li>
               </ul>
             </div>
             <div className="flex min-w-0 items-end justify-center gap-4 sm:gap-6">
@@ -145,6 +147,7 @@ function CaregiverLandingPage() {
             </details>)}
           </div>
           <p className="mt-7 text-sm text-muted-foreground">Looking for childcare planning as a parent? <Link to="/features/childcare-scheduling" className="font-semibold text-primary underline underline-offset-4">Explore family childcare scheduling.</Link></p>
+          <p className="mt-4 text-sm text-muted-foreground">For household-linked caregiver submission and parent confirmation, see <Link to="/features/nanny-timesheets" className="font-semibold text-primary underline underline-offset-4">nanny and babysitter timesheets</Link>. Families can also explore the <Link to="/features/family-calendar" className="font-semibold text-primary underline underline-offset-4">shared parent and nanny calendar</Link> or <Link to="/au-pair-scheduling" className="font-semibold text-primary underline underline-offset-4">au pair scheduling</Link>.</p>
         </section>
         <section className="bg-member-rose-soft px-5 py-12 text-center sm:px-6 sm:py-16">
           <Heart className="mx-auto size-7 text-member-rose-ink" aria-hidden="true" />

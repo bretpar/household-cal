@@ -5,7 +5,7 @@ import templateAsset from "@/assets/babysitter-schedule-template-build-from-temp
 import { MarketingFeaturePage, linkClass, SITE_URL } from "@/components/MarketingFeaturePage";
 
 const TITLE = "Babysitter Schedule Template & Monthly Planner | Our Family Calendar";
-const DESCRIPTION = "Build a flexible monthly babysitter schedule for rotating shifts, irregular work hours, and changing childcare needs. Use templates, edit shifts, and find coverage gaps.";
+const DESCRIPTION = "Build a monthly childcare schedule with reusable templates, recurring and one-time shifts, and coverage planning. Connect scheduled hours to caregiver timesheets and PDFs.";
 const PATH = "/babysitter-schedule-template";
 
 const SECTIONS = [
@@ -33,7 +33,7 @@ const SECTIONS = [
   },
   {
     title: "Connect scheduled hours to actual hours",
-    body: "For timesheet-enabled caregivers, time cards start from scheduled shifts. Caregivers with a login record their actual hours and submit their time cards; parents review and confirm them. Parents can manage time cards for eligible caregivers without a login. Timesheets track hours, not payroll, payment processing or taxes.",
+    body: "For timesheet-enabled caregivers, time cards start from scheduled shifts. Caregivers with a login record actual hours and submit; parents review, request corrections and confirm them in the owner dashboard. Keep period history and generate PDFs to download or share through supported options. Parents can manage time cards for eligible caregivers without a login. Timesheets track hours, not payroll, payment processing or taxes.",
   },
   {
     title: "Build on desktop, keep the calendar close",
@@ -141,7 +141,7 @@ function BabysitterScheduleTemplatePage() {
         </>
       }
       faq={FAQ}
-      related={<>Explore <Link to="/features/childcare-scheduling" className={linkClass}>childcare scheduling and caregiver access</Link>, or learn about <Link to="/features/nanny-timesheets" className={linkClass}>scheduled hours and caregiver timesheets</Link>. Working independently as a babysitter or nanny? <Link to="/caregiver" className={linkClass}>Organize your own shifts and track hours across families</Link>.</>}
+      related={<>Explore <Link to="/features/childcare-scheduling" className={linkClass}>childcare scheduling and caregiver access</Link>, or learn about <Link to="/features/nanny-timesheets" className={linkClass}>scheduled hours and caregiver timesheet PDFs</Link>. Working independently as a babysitter or nanny? <Link to="/caregiver" className={linkClass}>Organize your own shifts and track hours across families</Link>. Hosting an au pair? <Link to="/au-pair-scheduling" className={linkClass}>Plan au pair coverage and track hours</Link>.</>}
       ctaTitle="Make room for a work schedule that changes."
     />
   );

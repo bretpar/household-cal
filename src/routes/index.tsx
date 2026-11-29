@@ -49,12 +49,12 @@ const FAQ_ITEMS = [
   {
     question: "Can I track babysitter hours and review timesheets?",
     answer:
-      "Yes. For timesheet-enabled caregivers, time cards start from scheduled shifts. Caregivers record actual hours and submit their timesheets, then parents review and confirm them. Timesheets track hours, not payroll, payments or taxes.",
+      "Yes. For timesheet-enabled caregivers, time cards start from scheduled shifts. Caregivers record actual hours and submit, then parents review, request corrections and confirm them. Keep timesheet history and generate PDFs to download or share through supported options. Timesheets track hours, not payroll, payments or taxes.",
   },
   {
     question: "Can independent babysitters and nannies use Our Family Calendar?",
     answer:
-      "Yes. Independent caregivers can manage their own shifts across multiple family contacts and track scheduled and confirmed actual hours by family and week. Their private workspace is separate from a parent's household calendar, and families don't need an account.",
+      "Yes. No household invitation is needed. Independent caregivers manage color-coded shifts across multiple family contacts, track scheduled and confirmed actual hours, and generate family-specific PDF timesheets. Their private workspace is separate from a parent's household calendar, and families don't need an account.",
   },
   {
     question: "Can different family members have different colors?",
@@ -90,13 +90,13 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Keep family plans together, schedule babysitters and nannies, and review scheduled versus actual childcare hours with caregiver timesheets in one shared calendar.",
+          "Keep family plans together, build monthly childcare schedules, compare scheduled and actual hours, and review caregiver timesheets with downloadable PDF reports.",
       },
       { property: "og:title", content: "Family Calendar With Childcare Scheduling & Timesheets | Our Family Calendar" },
       {
         property: "og:description",
         content:
-          "Keep family plans together, schedule babysitters and nannies, and review scheduled versus actual childcare hours with caregiver timesheets in one shared calendar.",
+          "Keep family plans together, build monthly childcare schedules, compare scheduled and actual hours, and review caregiver timesheets with downloadable PDF reports.",
       },
       { property: "og:url", content: `${SITE_URL}/` },
       { property: "og:image", content: OG_IMAGE_URL },
@@ -497,19 +497,20 @@ function LandingPage() {
             <div className="mt-7 grid gap-6 border-t border-border-soft pt-6 sm:grid-cols-2">
               <div>
                 <h3 className="font-display text-xl font-bold">For Families</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Assign shifts, compare scheduled and actual hours, and review caregiver time cards.</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Assign shifts, compare scheduled and actual hours, and review submitted time cards in the owner Timesheets dashboard. Request corrections, confirm periods and keep history with PDF reports.</p>
                 <Button asChild variant="outline" className="mt-4 h-auto min-h-11 w-full rounded-full px-4 py-3 font-bold whitespace-normal sm:w-auto">
                   <Link to="/features/childcare-scheduling">Explore family childcare tools <ArrowRight className="size-4 shrink-0" aria-hidden /></Link>
                 </Button>
               </div>
               <div>
                 <h3 className="font-display text-xl font-bold">For Babysitters &amp; Nannies</h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Organize your own shifts across families and track worked hours in a private workspace.</p>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">Manage color-coded shifts across families in a private workspace, without an invitation. The caregiver Timesheets dashboard keeps scheduled and actual hours and family-specific PDF reports together.</p>
                 <Button asChild variant="outline" className="mt-4 h-auto min-h-11 w-full rounded-full px-4 py-3 font-bold whitespace-normal sm:w-auto">
                   <Link to="/caregiver">Explore caregiver scheduling &amp; hours <ArrowRight className="size-4 shrink-0" aria-hidden /></Link>
                 </Button>
               </div>
             </div>
+            <p className="mt-6 text-sm text-muted-foreground">Explore <Link to="/features/nanny-timesheets" className="font-semibold text-primary underline underline-offset-4">caregiver scheduling and timesheets, PDF generation and sharing</Link>, or <Link to="/au-pair-scheduling" className="font-semibold text-primary underline underline-offset-4">au pair scheduling and hours tracking</Link>. Download PDFs or share where supported; email drafts require manual attachment in browsers without file sharing.</p>
           </article>
         </section>
 
@@ -525,7 +526,7 @@ function LandingPage() {
               {[
                 { icon: Clock3, title: "Every shift, one schedule", body: "See your shifts across families in Today, Day, Week and Month views." },
                 { icon: Check, title: "Scheduled and actual hours", body: "Start from scheduled hours, then edit the actual times after a shift." },
-                { icon: Users, title: "Timesheets per family", body: "Weekly, biweekly or monthly timesheets you can download as a PDF." },
+                { icon: Users, title: "Timesheets per family", body: "Weekly, biweekly or monthly PDF reports to download or share through supported options." },
               ].map(({ icon: Icon, title, body }) => (
                 <li key={title} className="rounded-2xl border border-border-soft bg-card p-5 shadow-soft">
                   <Icon className="h-5 w-5 text-primary" aria-hidden />

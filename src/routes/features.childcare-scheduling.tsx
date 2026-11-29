@@ -5,14 +5,16 @@ import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/compon
 
 const TITLE = "Childcare Scheduling App for Families & Nannies | Our Family Calendar";
 const DESCRIPTION =
-  "Plan nanny and babysitter shifts on your family calendar, assign caregivers, and connect scheduled childcare hours to actual-hour recording and parent timesheet review.";
+  "Plan recurring and one-time nanny shifts, build monthly childcare schedules, track scheduled versus actual hours and review caregiver timesheets with PDF reports.";
 
 const SECTIONS = [
   { title: "Build a recurring nanny schedule", body: "Add your nanny's regular days and start and end times with repeat rules. Assign each shift to a caregiver and keep occasional babysitter shifts in the same calendar." },
+  { title: "Plan the month with reusable templates", body: "The desktop-first Monthly Babysitter Schedule Builder starts from weekly templates, lets you adjust individual shifts and compares available parent work hours with childcare coverage. Review potential gaps and incomplete-data warnings before publishing; coverage checks are a planning aid, not a guarantee." },
   { title: "Keep caregivers informed", body: "Caregivers get view-only access to the schedules you allow. They can see their shifts but can't edit family events." },
   { title: "Share upcoming schedules", body: "Caregivers can receive email summaries of their scheduled days, so there's less back-and-forth by text." },
   { title: "Track scheduled and actual hours", body: "Caregiver timesheets start from the scheduled shifts. Actual hours can be reviewed and corrected when a shift runs long or ends early." },
   { title: "Review and confirm timesheets", body: "Caregivers submit their time cards and parents review and confirm them in one place." },
+  { title: "Keep history and PDF reports", body: "Owner and caregiver Timesheets dashboards organize current periods and history. Generate a PDF from a saved time card, download it or use supported sharing options. Email drafts require you to attach the downloaded file where the browser cannot share files." },
   { title: "See childcare beside family plans", body: "Nanny shifts live alongside work, school pickups, appointments and sports. Compare the schedule in Day, Week or Month view to spot times when you may need additional childcare." },
 ];
 

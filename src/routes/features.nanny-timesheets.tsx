@@ -4,9 +4,9 @@ import mobileDayAsset from "@/assets/landing-mobile-day.png.asset.json";
 import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/components/MarketingFeaturePage";
 import { Button } from "@/components/ui/button";
 
-const TITLE = "Nanny Timesheet App for Parent Review | Our Family Calendar";
+const TITLE = "Babysitter Timesheet App & Nanny Hours Tracker | Our Family Calendar";
 const DESCRIPTION =
-  "Review nanny and babysitter timesheets connected to your family calendar. Compare scheduled and actual hours, request corrections, and confirm caregiver time cards.";
+  "Track scheduled and actual childcare hours, review nanny and babysitter timesheets, confirm time cards and generate PDF reports to download or share.";
 
 const STEPS = [
   { title: "Schedule shifts", body: "Parents assign babysitter or nanny shifts right on the family calendar, alongside school pickups, work and activities." },
@@ -21,6 +21,8 @@ const SECTIONS = [
   { title: "Caregiver-specific access", body: "Caregivers get view-only access to the calendars you choose and see only their own timesheets. They can't edit family events." },
   { title: "Parent review and confirmation", body: "Parents review each submitted time card, can request corrections, and confirm the hours before the period is done." },
   { title: "Organized historical records", body: "Confirmed timesheets stay organized by pay period, so you can look back at past hours without digging through texts or spreadsheets." },
+  { title: "Clear owner and caregiver dashboards", body: "Owners review submitted periods and history in Activities. Caregivers see their own time cards, record actual times, submit ready periods and respond to correction requests. Each view keeps the actions appropriate to that person." },
+  { title: "Generate and share a timesheet PDF", body: "Use the nanny timesheet generator to create a PDF for a saved period. Download a copy or use supported device sharing options. In browsers without file sharing, Email PDF downloads the report and opens an email draft; attach the downloaded PDF yourself before sending." },
 ];
 
 const FAQ = [
@@ -28,6 +30,8 @@ const FAQ = [
   { question: "Can babysitters update their actual hours?", answer: "Yes. Caregivers see their scheduled shifts and record the actual hours they worked before submitting. The scheduled hours stay unchanged, so parents can compare the two." },
   { question: "Can parents review and confirm caregiver timesheets?", answer: "Yes. Parents review each submitted timesheet, can ask for corrections, and confirm it. Timesheets track hours only — they don't handle payroll, payments or taxes." },
   { question: "Can I track babysitting hours without joining a family's household?", answer: "Yes. The separate independent caregiver workspace supports your own shifts and weekly timesheets for different family contacts. You confirm your actual hours yourself; this is not the household submission and parent-review workflow." },
+  { question: "Can I generate a babysitter timesheet PDF?", answer: "Yes. Generate a PDF from a saved timesheet period, then download it or share the file where your device supports it. In browsers without file sharing, the email option downloads the PDF and opens a draft; you attach the file and send it yourself. PDF exports are not automatically emailed." },
+  { question: "Is this a childcare hours tracker for independent babysitters too?", answer: "Yes. Independent caregivers keep separate timesheets and PDF reports for each family contact, without a household invitation. Household-linked caregivers instead submit their assigned shift hours for parent review and confirmation. The two workspaces do not automatically exchange records." },
 ];
 
 export const Route = createFileRoute("/features/nanny-timesheets")({
@@ -93,6 +97,7 @@ function NannyTimesheetsPage() {
           <Link to="/features/childcare-scheduling" className={linkClass}>childcare scheduling</Link>, or see the{" "}
           <Link to="/features/family-calendar" className={linkClass}>shared family calendar</Link> everything connects to.
           {" "}Working for families independently? <Link to="/caregiver" className={linkClass}>Track your own babysitting hours and weekly timesheets</Link>.
+          {" "}Plan a <Link to="/babysitter-schedule-template" className={linkClass}>monthly childcare schedule</Link> or explore <Link to="/au-pair-scheduling" className={linkClass}>au pair scheduling and hours tracking</Link>.
         </>
       }
       ctaTitle="Track caregiver hours where you already plan them."

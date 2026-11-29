@@ -5,7 +5,7 @@ import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/compon
 
 const TITLE = "Shared Family Calendar App for Busy Families | Our Family Calendar";
 const DESCRIPTION =
-  "Share appointments, kids’ activities and childcare shifts in a color-coded family calendar. Connect nanny schedules to timesheets, actual hours and parent review.";
+  "Share parent and nanny schedules in a color-coded family calendar. Plan recurring childcare, compare scheduled and actual hours, and review timesheets with PDF reports.";
 
 const SECTIONS = [
   { title: "One household schedule", body: "Everyone in the household opens the same calendar on a phone, tablet or computer, so school, work and activities are all in one place." },
@@ -16,6 +16,7 @@ const SECTIONS = [
   { title: "Schedule summaries by email", body: "Optional daily, weekly or monthly email summaries help everyone see what's ahead without checking the app constantly." },
   { title: "Household and caregiver access", body: "Partners can get full access while babysitters and grandparents get view-only access to only the calendars you choose." },
   { title: "A nanny schedule in the same view", body: "Plan recurring nanny shifts and occasional babysitter coverage next to school, work and activities. Caregiver timesheets start from scheduled shifts, caregivers record actual hours, and parents review and confirm them." },
+  { title: "Childcare hours and reports", body: "Owner and caregiver Timesheets dashboards keep scheduled and actual hours, submitted periods and confirmed history together. Download a saved period as a PDF or share through supported device options; email drafts are sent by you, not automatically." },
 ];
 
 const FAQ = [
@@ -69,6 +70,7 @@ function FamilyCalendarPage() {
            <Link to="/features/childcare-scheduling" className={linkClass}>nanny schedule app and caregiver timesheets</Link>, or see how we{" "}
           <Link to="/best-shared-calendar-app" className={linkClass}>compare to other shared calendar apps</Link>.
           {" "}Babysitters and nannies managing their own work can explore the separate <Link to="/caregiver" className={linkClass}>independent caregiver calendar and hours tracker</Link>.
+          {" "}See <Link to="/features/nanny-timesheets" className={linkClass}>timesheet PDFs and parent confirmation</Link>, the <Link to="/babysitter-schedule-template" className={linkClass}>monthly childcare schedule planner</Link>, or <Link to="/au-pair-scheduling" className={linkClass}>au pair scheduling</Link>.
         </>
       }
       ctaTitle="Bring your family's schedule together."

@@ -21,3 +21,5 @@
 - [x] Reconcile native badge permission and absolute count on every resume
 - [x] Add the public au pair scheduling page with existing marketing visuals and accurate FAQs
 - [x] Add au pair sitemap and public internal links; leave unpublished
+- [x] Refresh existing childcare, caregiver and timesheet marketing with verified PDF and integration details
+- [x] Expand existing equivalent SEO pages and cross-links, preserve au pair page and leave unpublished
