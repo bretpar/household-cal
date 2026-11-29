@@ -526,6 +526,13 @@
       "when": 1795967561557,
       "tag": "0074_atomic_caregiver_calendar_access",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1795969377513,
+      "tag": "0075_bind_caregiver_mutation_date_authorization",
+      "breakpoints": true
     }
   ]
 }

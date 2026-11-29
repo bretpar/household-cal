@@ -8,6 +8,7 @@ import { sendTemplateEmail } from "@/lib/email-templates/send-email";
 import { formatHours, hoursBetween } from "@/lib/timesheet-periods";
 import { adminDb, ensureTimesheet, householdTimesheetsOn, loadEntries } from "@/lib/timesheets.server";
 import { hasFeature } from "@/lib/features";
+import { timesheetEmailUrl } from "@/lib/caregiver-timesheet-links";
 
 type AnyDb = { from: (t: string) => any; rpc: (f: string, a: unknown) => any; auth?: any };
 
@@ -108,8 +109,6 @@ async function claimAndSend(
   }
 }
 
-const sheetUrl = (periodStart: string) => `${SITE_URL}/timesheet?period=${periodStart}`;
-
 /* ------------------------------------------------------------ inline hooks */
 
 /** After a caregiver submits/resubmits. Never throws. */
@@ -157,7 +156,7 @@ export async function notifyTimesheetReviewed(timesheetId: string) {
       isApproved ? "timesheet-approved" : "timesheet-correction",
       isApproved
         ? { periodLabel: periodLabel(t), totalHours: totalHours(t.snapshot?.entries ?? []) }
-        : { periodLabel: periodLabel(t), note: t.parent_note, url: sheetUrl(t.period_start) },
+        : { periodLabel: periodLabel(t), note: t.parent_note, url: timesheetEmailUrl(t.family_id, t.period_start) },
     );
   } catch (e) {
     console.error("[timesheet-notify] review email failed", e instanceof Error ? e.message : e);
@@ -222,7 +221,7 @@ export async function runTimesheetNotifications(now = new Date()) {
         "timesheet-ready",
         {
           householdName: await householdName(admin, l.family_id), periodLabel: periodLabel(sheet),
-          scheduledHours: scheduled > 0 ? formatHours(scheduled) : undefined, url: sheetUrl(sheet.period_start),
+          scheduledHours: scheduled > 0 ? formatHours(scheduled) : undefined, url: timesheetEmailUrl(l.family_id, sheet.period_start),
         },
       );
       if (sent) ready++;
@@ -255,7 +254,7 @@ export async function runTimesheetNotifications(now = new Date()) {
         admin,
         { family_id: n.family_id, timesheet_id: t.id, family_member_id: t.family_member_id, kind: "reminder", version_key: `${n.kind}:${n.version_key}`, recipient: who.email },
         "timesheet-reminder",
-        { householdName: await householdName(admin, n.family_id), periodLabel: periodLabel(t), url: sheetUrl(t.period_start) },
+        { householdName: await householdName(admin, n.family_id), periodLabel: periodLabel(t), url: timesheetEmailUrl(n.family_id, t.period_start) },
       );
       if (sent) reminders++;
     } catch (e) {

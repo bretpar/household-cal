@@ -11,19 +11,20 @@ import { saveCaregiverCalendarEvent } from "./caregiver-events.functions";
 import { format } from "date-fns";
 import type { RecurrenceScope } from "./calendar-ops";
 import { getVerifiedMembership } from "./auth-guard";
+import { filterCaregiverFamilies } from "./caregiver-family-filter";
 
 export const householdCategoryId = (familyId: string) => `household:${familyId}`;
 
-export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], userId, openConnected, refreshConnected }: {
+export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], userId, openConnected, refreshConnected, selectedCategory, setSelectedCategory }: {
   userId: string;
   clients: CaregiverClient[]; shifts: WorkShift[]; timezone: string; children: ReactNode; connected?: ConnectedHouseholdCalendar[];
   openShift: (shift: WorkShift) => void; moveShift: (shift: WorkShift, draft: EventDraft) => Promise<void>;
   openConnected: (occurrence: Occurrence, proposedStart?: Date) => void;
   refreshConnected: () => Promise<unknown>;
+  selectedCategory: string | null; setSelectedCategory: (family: string | null) => void;
 }) {
   const save = useServerFn(saveCaregiverCalendarEvent);
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   // Connected households render as read-only "families" beside private contacts.
   const households = connected.map((h, i) => ({ id: householdCategoryId(h.family_id), name: h.name, color: connectedFamilyColor(userId, h.family_id, i), archived: false }));
   const families = [...clients, ...households];
@@ -58,7 +59,7 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
     workTimeZone: timezone,
     loading: false, loadError: false, family: null, role: null, canEdit: true, isOwner: false,
     members: [], memberById: {}, memberStyles: {}, styleFor: () => FALLBACK_MEMBER_STYLE, sources: [], activities: [],
-    events, visibleEvents: selectedCategory ? events.filter(e => e.category_id === selectedCategory) : events,
+    events, visibleEvents: filterCaregiverFamilies(events, selectedCategory),
     categories: families.map((c, i) => ({ id: c.id, family_id: "", name: c.name, color: c.color, sort_order: i })),
     categoryAppearanceFor: appearance, resolvedCategoryIdFor: ref => typeof ref === "string" ? ref : ref?.category_id ?? null,
     addEvent: unsupported, updateEvent, deleteEvent: unsupported,

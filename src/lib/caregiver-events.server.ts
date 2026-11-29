@@ -32,10 +32,14 @@ export async function caregiverEventForm(db: SupabaseClient<Database>, userId: s
 export type CaregiverEventMutation = { family_id: string; event_id: string | null; occurrence_day: string; scope: RecurrenceScope; input: EventInput | null; delete: boolean };
 
 export async function mutateCaregiverEvent(db: SupabaseClient<Database>, userId: string, data: CaregiverEventMutation) {
-  const access = await caregiverEventAccess(db, userId, data.family_id);
+  // Preflight authorizes privileged access, but is NOT used for date validation.
+  await caregiverEventAccess(db, userId, data.family_id);
   const { supabaseAdmin: admin } = await import("@/integrations/supabase/client.server");
+  // Capture before the validation authorization reads. A narrowing before it is
+  // read below; a narrowing after it invalidates the atomic mutation snapshot.
   const snapshot = await admin.rpc("caregiver_calendar_snapshot", { _family: data.family_id });
   if (snapshot.error || !snapshot.data) throw new Error("Could not verify calendar access");
+  const access = await caregiverEventAccess(db, userId, data.family_id);
   const family = await db.from("families").select("timezone,babysitter_calendar_source_id").eq("id", data.family_id).single();
   if (family.error) throw new Error("Family access changed");
   const timezone = family.data.timezone;
@@ -74,7 +78,8 @@ export async function mutateCaregiverEvent(db: SupabaseClient<Database>, userId:
   const priorMembers = event ? await shiftMembersOrNull(data.family_id, [event.id]) : [];
   const hold = await openReconcile(data.family_id, priorMembers?.length ? priorMembers : []);
   const result = await admin.rpc("mutate_caregiver_calendar_event", { _user: userId, _family: data.family_id, _event: data.event_id as never, _day: data.occurrence_day,
-    _scope: data.scope, _input: input as never, _delete: data.delete, _snapshot: snapshot.data });
+    _scope: data.scope, _input: input as never, _delete: data.delete,
+    _snapshot: JSON.stringify({ state: snapshot.data, date_scope: access.restricted ? "shift_days_only" : "all_permitted" }) });
   if (result.error || !result.data) {
     const { isDefinitelyRolledBackSqlstate } = await import("./calendar-ops");
     if (result.error && isDefinitelyRolledBackSqlstate(result.error.code)) await releaseReconcile(hold);

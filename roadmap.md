@@ -31,3 +31,6 @@
 - [x] Phase 3 owner-configured caregiver event permissions, default Read Only
 - [x] Phase 3 scoped event destinations and secure mutations including recurrence
 - [x] Phase 3 focused permission tests and saved commit, no publication
+- [x] Bind caregiver date validation to the atomic authorization snapshot
+- [x] Preserve household and period in caregiver timesheet email links
+- [x] Restore shared All Families filter in caregiver Today and Calendar

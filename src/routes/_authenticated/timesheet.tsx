@@ -5,10 +5,10 @@ import { HouseholdCaregiverTimesheet } from "@/components/HouseholdCaregiverTime
 import { useCalendar } from "@/lib/calendar-store";
 import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
+import { caregiverTimesheetSearch } from "@/lib/caregiver-timesheet-links";
 
 export const Route = createFileRoute("/_authenticated/timesheet")({
-  validateSearch: (search: Record<string, unknown>): { period?: string } =>
-    typeof search["period"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search["period"]) ? { period: search["period"] } : {},
+  validateSearch: caregiverTimesheetSearch,
   head: () => ({
     meta: [
       { title: "Timesheet — Family Calendar" },

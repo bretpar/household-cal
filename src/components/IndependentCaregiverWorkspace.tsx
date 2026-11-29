@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useSearch } from "@tanstack/react-router";
+import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfDay, startOfMonth, startOfWeek } from "date-fns";
@@ -57,6 +58,8 @@ const recurrenceDayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
   const queryClient = useQueryClient();
+  const search = useSearch({ strict: false });
+  const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [connectedEditor, setConnectedEditor] = useState<ConnectedEventEditorState | null>(null);
   const load = useServerFn(getCaregiverWorkspace);
   const loadTimezone = useServerFn(getCaregiverWorkTimezone);
@@ -128,7 +131,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
   };
   const households = (families.data?.households.filter(h => h.caregiver && h.role === "viewer") ?? []).map(h =>
     connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], timesheets_active: false, calendar_editable: false });
-  const events = [...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))];
+  const events = filterCaregiverFamilies([...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))], selectedFamily);
   const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }); };
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
@@ -192,12 +195,13 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
         {tab !== "settings" && <div className="flex flex-wrap gap-2">{households.some(h => h.calendar_editable) && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
-      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []}
+      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily}
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
           await workspace.refetch();
         }}>
+        {(tab === "today" || tab === "calendar") && <Select value={selectedFamily ?? "all"} onValueChange={family => setSelectedFamily(family === "all" ? null : family)}><SelectTrigger aria-label="Calendar family" className="w-full shrink-0 sm:w-64"><SelectValue placeholder="All Families" /></SelectTrigger><SelectContent><SelectItem value="all">All Families</SelectItem>{households.map(h => <SelectItem key={h.family_id} value={`household:${h.family_id}`}>{h.name}</SelectItem>)}{clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>}
         {tab === "today" && <>
           <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{workspace.isFetching ? "Updating…" : null}</p>
           <AgendaView anchor={today} events={events} selectedMembers={[]} days={3} />
@@ -217,7 +221,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
-        {tab === "timesheets" && <UnifiedCaregiverTimesheets userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
+        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${search.family_id ?? ""}:${search.period ?? ""}`} userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" />
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {

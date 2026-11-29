@@ -19,6 +19,7 @@ import { useAppResume } from "@/lib/use-app-resume";
 import { CalendarProvider, useCalendar } from "@/lib/calendar-store";
 import { UserPreferencesProvider } from "@/lib/user-preferences";
 import { useCaregiver } from "@/lib/use-caregiver";
+import { caregiverTimesheetSearch } from "@/lib/caregiver-timesheet-links";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -32,7 +33,8 @@ export const Route = createFileRoute("/_authenticated")({
       return { user: null };
     }
     const result = await resolveGuard(location.pathname);
-    if ("redirectTo" in result) throw redirect({ to: result.redirectTo });
+    if ("redirectTo" in result) throw redirect({ to: result.redirectTo,
+      ...(result.redirectTo === "/caregiver/timesheets" ? { search: caregiverTimesheetSearch(location.search) } : {}) });
     return result;
   },
   component: AuthenticatedLayout,
@@ -48,6 +50,7 @@ function AuthenticatedLayout() {
   // trigger a navigation (e.g. fresh signup -> /onboarding), and without this
   // dependency the layout would stay unready forever after that redirect.
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const search = useRouterState({ select: (s) => s.location.search });
   // Provider branch must follow the RENDERED match, not the pending location:
   // during /onboarding -> /caregiver/* the old page (which uses useCalendar)
   // stays mounted until the new route resolves.
@@ -92,7 +95,8 @@ function AuthenticatedLayout() {
           // Mount only after arriving: marking ready first rendered the
           // household shell for the old path (e.g. /today) for a frame.
           const target = result.redirectTo;
-          void navigate({ to: target, replace: true }).then(() => {
+          void navigate({ to: target, replace: true,
+            ...(target === "/caregiver/timesheets" ? { search: caregiverTimesheetSearch(search) } : {}) }).then(() => {
             if ((target.startsWith("/onboarding") || target.startsWith("/caregiver"))) setEverReady(true);
           });
         }
@@ -140,7 +144,8 @@ function AuthenticatedLayout() {
           // stale accessError reset it and hide onboarding again.
           if (result.redirectTo.startsWith("/onboarding") || result.redirectTo.startsWith("/caregiver")) {
             if (result.redirectTo !== path) {
-              await navigate({ to: result.redirectTo, replace: true });
+              await navigate({ to: result.redirectTo, replace: true,
+                ...(result.redirectTo === "/caregiver/timesheets" ? { search: caregiverTimesheetSearch(router.state.location.search) } : {}) });
             }
             setAccessError(false);
             setEverReady(true);

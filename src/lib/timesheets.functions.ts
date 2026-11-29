@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { PaySettings, TimesheetStatus } from "@/lib/timesheet-periods";
+import { timesheetPeriodOffset } from "@/lib/caregiver-timesheet-links";
 
 type AnyDb = { from: (t: string) => any; rpc: (f: string, a: unknown) => any };
 
@@ -134,11 +135,23 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
     const inWindow = (o: number) => (active || o <= 0) && payPeriodFor(settings, today, o).start <= limit;
     let offset = data.offset;
     if (data.period_start) {
-      // Deep link / session restore: resolve the period to an offset (unknown -> current).
-      offset = 0;
-      for (let o = 12; o >= -60; o--) {
-        if (payPeriodFor(settings, today, o).start === data.period_start) { offset = o; break; }
+      const resolved = timesheetPeriodOffset(settings, today, data.period_start);
+      // Historical boundaries survive schedule changes. Identity was verified
+      // above; this lookup still binds both household AND caregiver member.
+      const { data: linked, error } = await admin.from("timesheets").select("*")
+        .eq("family_id", me.familyId).eq("family_member_id", me.memberId).eq("period_start", data.period_start).maybeSingle();
+      if (error) throw new Error("Could not load the linked timesheet");
+      if (linked && (resolved === null || payPeriodFor(settings, today, resolved).end !== linked.period_end)) {
+        const startDate = await s.timesheetStartDate(admin, me.memberId);
+        const frozen = linked.status === "closed" && linked.snapshot?.entries;
+        return { ...linked, offset: resolved ?? 0, can_next: false, read_only: !active,
+          time_zone: frozen ? linked.snapshot.time_zone ?? tz : tz,
+          before_start: !!startDate && linked.period_end < startDate,
+          entries: frozen ? linked.snapshot.entries : await s.loadEntries(admin, linked.id, tz) };
       }
+      if (resolved === null) throw new Error("The linked pay period is not available for this household");
+      offset = resolved;
+      if (offset > 0 && !inWindow(offset)) throw new Error("The linked pay period is outside the available preview window");
     }
     if (offset > 0 && !inWindow(offset)) offset = 0;
     const can_next = inWindow(offset + 1);
