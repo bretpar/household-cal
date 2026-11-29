@@ -151,6 +151,7 @@ function ActivitiesPage() {
                   <span className="min-w-0"><span className="block text-sm font-bold">Babysitter Schedule</span><span className="block text-xs text-muted-foreground">Build monthly shifts</span></span>
                 </Button>}
               </div>
+              {canEdit && <p className="mt-3 text-xs text-muted-foreground lg:hidden">The Babysitter Schedule Builder is available on desktop. Published babysitter shifts appear in your calendar on mobile.</p>}
             </section>
           </div>
         ) : tab === "timesheets" ? (

@@ -50,6 +50,8 @@ export function SyncStatusIndicator() {
   }, [data?.connection?.manual_sync_error, queryClient, syncing]);
 
   if (!data?.is_owner) return null;
+  // No Google connection: nothing to sync, so omit the indicator instead of warning.
+  if (!data.connection) return null;
 
   const connection = data.connection;
   const connected = Boolean(connection) && connection?.status === "connected";

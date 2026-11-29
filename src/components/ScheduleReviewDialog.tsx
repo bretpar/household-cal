@@ -57,10 +57,12 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   const gateFn = useServerFn(getSchedulePublishGate);
   const publishFn = useServerFn(executeSchedulePublish);
   const [gateOpen, setGateOpen] = useState(false);
+  const [gateLoading, setGateLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [result, setResult] = useState<PublishExecutionResult | null>(null);
   useEffect(() => {
-    gateFn({ data: { familyId } }).then((g) => setGateOpen(g.enabled)).catch(() => setGateOpen(false));
+    setGateLoading(true);
+    gateFn({ data: { familyId } }).then((g) => setGateOpen(g.enabled)).catch(() => setGateOpen(false)).finally(() => setGateLoading(false));
   }, [familyId, gateFn]);
 
   const refresh = useCallback(async () => {
@@ -357,7 +359,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
               <section className="space-y-2 border-t border-border pt-3">
                 {readiness.ready ? (
                   <p className="text-sm font-medium text-member-sage-ink">
-                    Review complete — this draft is ready to publish when publishing arrives.
+                    {gateOpen ? "Review complete — this draft is ready to publish." : "Review complete."}
                   </p>
                 ) : (
                   <ul className="space-y-1 text-sm">
@@ -370,8 +372,9 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
                   </ul>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  When publishing arrives, saving to your family calendar completes first; Google sync finishes
-                  separately afterward.
+                  {gateLoading ? "Checking publishing access…"
+                    : gateOpen ? "Publishing saves to your family calendar first; Google sync finishes separately afterward."
+                    : "Publishing isn’t available for your account in this family."}
                 </p>
               </section>
             </div>
@@ -400,13 +403,15 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
             <Button variant="outline" disabled={loading} onClick={() => void refresh()}>
               <RefreshCw className="h-4 w-4" />Refresh preview
             </Button>
-            {gateOpen ? (
+            {gateLoading ? (
+              <Button disabled>Checking…</Button>
+            ) : gateOpen ? (
               <Button disabled={loading || publishing || !!result || stale || !readiness?.ready} onClick={() => void publish()}>
                 {publishing ? "Publishing…" : "Publish Schedule"}
               </Button>
             ) : (
-              <Button disabled title="Publishing is coming soon">
-                <LockKeyhole className="h-4 w-4" />Publish Schedule — Coming Soon
+              <Button disabled title="Publishing isn’t available for your account">
+                <LockKeyhole className="h-4 w-4" />Publish Schedule
               </Button>
             )}
           </div>
