@@ -47,7 +47,9 @@ export const ensureFamilyMembership = createServerFn({ method: "POST" })
     const { data: personal, error: personalError } = await context.supabase
       .from("caregiver_workspaces").select("user_id").eq("user_id", context.userId).maybeSingle();
     if (personalError) throw new Error(personalError.message);
-    return { family_id: familyId, role, independent_caregiver: Boolean(personal) };
+    const { caregiverAccess } = await import("@/lib/unified-caregiver.server");
+    const invited = familyId && role === "viewer" ? await caregiverAccess(context.supabase, context.userId, familyId) : null;
+    return { family_id: familyId, role, independent_caregiver: Boolean(personal), unified_caregiver: invited?.eligible === true || (!familyId && Boolean(personal)) };
   });
 
 

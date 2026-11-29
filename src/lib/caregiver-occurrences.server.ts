@@ -94,6 +94,7 @@ export async function loadSecureCaregiverOccurrences(
   sources: CalendarSource[],
   trace?: VisibilityTrace,
   range?: { from: string; to: string },
+  standalone = false,
 ): Promise<CalendarEvent[]> {
   const note = (id: string, why: string) => { if (trace && !trace.decisions[id]) trace.decisions[id] = why; };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -126,8 +127,8 @@ export async function loadSecureCaregiverOccurrences(
   const today = new Date().toISOString().slice(0, 10);
   // Bounded loads only expand occurrences inside the viewed window; unpadded
   // callers (diagnostics) keep the full history window.
-  const fromKey = range?.from ?? addDays(today, -180);
-  const lastKey = range?.to ?? addDays(today, 400);
+  const fromKey = range?.from ? addDays(range.from.slice(0, 10), -2) : addDays(today, -180);
+  const lastKey = range?.to ? addDays(range.to.slice(0, 10), 2) : addDays(today, 400);
   const authorized = new Set<string>();
   const ownIds = new Set<string>();
   for (const row of shiftsRes.data ?? []) {
@@ -254,6 +255,10 @@ export async function loadSecureCaregiverOccurrences(
       participants: ids.map((id) => ({ member_id: id, weekdays: null })), member_ids: ids,
       shift_assignment: null, shift_gate: true,
     } as CalendarEvent);
+  }
+  if (standalone) {
+    const { authorizedCalendarSlices } = await import("./caregiver-calendar-visibility");
+    return authorizedCalendarSlices(out, authorized, tz);
   }
   return out;
 }

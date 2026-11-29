@@ -120,12 +120,12 @@ const UPCOMING_WINDOW_DAYS = 56;
 export const getMyTimesheet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
-    z.object({ offset: z.number().int().min(-60).max(12), period_start: dateKey.optional() }).parse(d),
+    z.object({ family_id: z.string().uuid().optional(), offset: z.number().int().min(-60).max(12), period_start: dateKey.optional() }).parse(d),
   )
   .handler(async ({ data, context }): Promise<TimesheetView & { offset: number; can_next: boolean }> => {
     const s = await import("@/lib/timesheets.server");
     const { payPeriodFor, addDaysKey } = await import("@/lib/timesheet-periods");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "read");
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "read", data.family_id);
     const admin = await s.adminDb();
     const active = await s.householdTimesheetsOn(me.familyId);
     const { settings, timeZone: tz } = await s.loadPaySettings(admin, me.familyId);
@@ -206,6 +206,7 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
     z.object({
+      family_id: z.string().uuid().optional(),
       timesheet_id: z.string().uuid(),
       entry_id: z.string().uuid().nullable(),
       work_date: dateKey,
@@ -217,7 +218,7 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId);
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     const admin = await s.adminDb();
     const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
     if (data.work_date < sheet.period_start || data.work_date > sheet.period_end) {
@@ -241,10 +242,11 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
 
 export const deleteManualEntry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
+  .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(),
+      timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId);
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     const admin = await s.adminDb();
     const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
     const { error } = await admin.rpc("delete_timesheet_entry_atomic", {
@@ -257,10 +259,11 @@ export const deleteManualEntry = createServerFn({ method: "POST" })
 /** Caregiver explicitly resolves a moved-shift conflict on their own editable sheet. */
 export const resolveShiftConflict = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid(), action: z.enum(["keep", "discard"]) }).parse(d))
+  .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(),
+      timesheet_id: z.string().uuid(), entry_id: z.string().uuid(), action: z.enum(["keep", "discard"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId);
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     const admin = await s.adminDb();
     const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
     const { error } = await admin.rpc("resolve_timesheet_conflict_atomic", {
@@ -272,10 +275,10 @@ export const resolveShiftConflict = createServerFn({ method: "POST" })
 
 export const submitTimesheet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ timesheet_id: z.string().uuid() }).parse(d))
+  .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(), timesheet_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId);
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     const admin = await s.adminDb();
     const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
     // Pick up calendar changes made outside the app's event saves (e.g. Google sync) first.
@@ -292,11 +295,12 @@ export const submitTimesheet = createServerFn({ method: "POST" })
 /** Caregiver nav badge: ended-period drafts + needs-correction sheets. Server-authoritative. */
 export const countMyTimesheetActions = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<{ count: number }> => {
+  .inputValidator((d?: { family_id?: string }) => z.object({ family_id: z.string().uuid().optional() }).parse(d ?? {}))
+  .handler(async ({ data, context }): Promise<{ count: number }> => {
     const s = await import("@/lib/timesheets.server");
     let me: { familyId: string; memberId: string };
     try {
-      me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId);
+      me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     } catch {
       return { count: 0 };
     }
@@ -304,13 +308,13 @@ export const countMyTimesheetActions = createServerFn({ method: "GET" })
     const { timeZone } = await s.loadPaySettings(admin, me.familyId);
     const today = s.todayKey(timeZone);
     const startDate = await s.timesheetStartDate(admin, me.memberId);
-    const { data, error } = await admin
+    const { data: sheets, error } = await admin
       .from("timesheets")
       .select("status, period_end")
       .eq("family_member_id", me.memberId)
       .in("status", ["draft", "needs_correction"]);
     if (error) throw new Error(error.message);
-    const count = (data ?? []).filter((t: any) => !startDate || t.period_end >= startDate).filter(
+    const count = (sheets ?? []).filter((t: any) => !startDate || t.period_end >= startDate).filter(
       (t: any) => t.status === "needs_correction" || (t.status === "draft" && t.period_end < today),
     ).length;
     return { count };
@@ -524,19 +528,20 @@ export const saveNotifySettings = createServerFn({ method: "POST" })
 /** Caregiver-controlled: Timesheet emails on/off for her own record. */
 export const getMyTimesheetEmailPref = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .inputValidator((d?: { family_id?: string }) => z.object({ family_id: z.string().uuid().optional() }).parse(d ?? {}))
+  .handler(async ({ data: input, context }) => {
     const s = await import("@/lib/timesheets.server");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "read");
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "read", input.family_id);
     const { data } = await (await s.adminDb()).from("family_members").select("timesheet_emails_enabled").eq("id", me.memberId).single();
     return { enabled: data?.timesheet_emails_enabled !== false };
   });
 
 export const setMyTimesheetEmailPref = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ enabled: z.boolean() }).parse(d))
+  .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(), enabled: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
-    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId);
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     const admin = await s.adminDb();
     // Only an actual ON -> OFF transition notifies owners.
     const { data: changed, error } = await admin

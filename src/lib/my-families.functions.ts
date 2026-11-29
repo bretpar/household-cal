@@ -52,7 +52,7 @@ export const setActiveHousehold = createServerFn({ method: "POST" }).middleware(
     return { ok: true };
   });
 
-export interface ConnectedHouseholdCalendar { family_id: string; name: string; events: import("@/lib/family-data").CalendarEvent[] }
+export interface ConnectedHouseholdCalendar { family_id: string; name: string; timesheets_active: boolean; events: import("@/lib/family-data").CalendarEvent[] }
 
 /**
  * Read-only events from every household where the caller is a linked babysitter,
@@ -76,15 +76,26 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
     const range = { from: data.from, to: data.to };
     const households: ConnectedHouseholdCalendar[] = [];
     for (const row of (rows ?? []).filter((r) => linked.has(r.id))) {
+      let restricted: import("@/lib/family-data").CalendarEvent[] | null = null;
       const bundle = await loadFamilyBundle(db as never, context.userId,
-        (familyId, sources, r) => loadSecureCaregiverOccurrences(context.userId, familyId, sources, undefined, r), range, row.family_id);
+        async (familyId, sources, r) => {
+          restricted = await loadSecureCaregiverOccurrences(context.userId, familyId, sources, undefined, r, true);
+          return restricted;
+        }, range, row.family_id);
       if (!bundle.family || bundle.family.id !== row.family_id) continue;
+      const timesheets = await import("@/lib/timesheets.server");
+      let timesheetsActive = false;
+      try {
+        await timesheets.myCaregiver(db as unknown as import("@/lib/timesheets.server").AnyDb, context.userId, "read", row.family_id);
+        timesheetsActive = await timesheets.householdTimesheetsOn(row.family_id);
+      } catch { /* Not eligible: no badge, and the timesheet endpoint still enforces access. */ }
       households.push({
         family_id: row.family_id,
         name: bundle.family.name,
-        // Fail closed: drop events that would need client-side shift-day narrowing and coverage backgrounds.
-        events: bundle.events
-          .filter((e) => !(e as { shift_gate?: boolean }).shift_gate && e.display_mode === "events")
+        timesheets_active: timesheetsActive,
+        // Restricted households use only server-authorized per-date slices, never client gates.
+        events: (restricted ?? bundle.events)
+          .filter((e) => e.display_mode === "events")
           .map((e) => ({ ...e, read_only: true })),
       });
     }

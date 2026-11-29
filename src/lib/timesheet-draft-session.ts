@@ -12,10 +12,11 @@ export type TimesheetDraft = { date: string; start: string; end: string; note: s
 type ScopeState = { period?: string; drafts: Map<string, TimesheetDraft> };
 const scopes = new Map<string, ScopeState>();
 
-function scope(): ScopeState | null {
+function scope(selectedScope?: string): ScopeState | null {
   const m = getVerifiedMembership();
   if (!m) return null;
-  const k = `${m.userId}:${m.family_id}`;
+  if (selectedScope && !selectedScope.startsWith(`${m.userId}:`)) return null;
+  const k = selectedScope ?? `${m.userId}:${m.family_id}`;
   let s = scopes.get(k);
   if (!s) scopes.set(k, (s = { drafts: new Map() }));
   return s;
@@ -24,21 +25,21 @@ function scope(): ScopeState | null {
 export const draftKey = (timesheetId: string, entryId: string | null | undefined) =>
   `${timesheetId}:${entryId ?? "new"}`;
 
-export function readTimesheetPeriod(): string | undefined {
-  return scope()?.period;
+export function readTimesheetPeriod(selectedScope?: string): string | undefined {
+  return scope(selectedScope)?.period;
 }
-export function writeTimesheetPeriod(periodStart: string): void {
-  const s = scope();
+export function writeTimesheetPeriod(periodStart: string, selectedScope?: string): void {
+  const s = scope(selectedScope);
   if (s) s.period = periodStart;
 }
-export function readTimesheetDraft(key: string): TimesheetDraft | undefined {
-  return scope()?.drafts.get(key);
+export function readTimesheetDraft(key: string, selectedScope?: string): TimesheetDraft | undefined {
+  return scope(selectedScope)?.drafts.get(key);
 }
-export function writeTimesheetDraft(key: string, draft: TimesheetDraft): void {
-  scope()?.drafts.set(key, draft);
+export function writeTimesheetDraft(key: string, draft: TimesheetDraft, selectedScope?: string): void {
+  scope(selectedScope)?.drafts.set(key, draft);
 }
-export function clearTimesheetDraft(key: string): void {
-  scope()?.drafts.delete(key);
+export function clearTimesheetDraft(key: string, selectedScope?: string): void {
+  scope(selectedScope)?.drafts.delete(key);
 }
 export function clearTimesheetSessions(): void {
   scopes.clear();

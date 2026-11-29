@@ -63,7 +63,7 @@ export function MyFamiliesSection({ context }: { context: "household" | "private
                 </div>
                 {h.active && context === "household" ? (
                   <span className="shrink-0 text-xs font-semibold text-muted-foreground">Current</span>
-                ) : (
+                ) : context === "private" ? null : (
                   <Button size="sm" variant="outline" className="shrink-0" disabled={busy} onClick={() => void open(h.family_id)}>Open</Button>
                 )}
               </div>

@@ -34,6 +34,8 @@ export const finishCaregiverOnboarding = createServerFn({ method: "POST" }).midd
 
 export const getCaregiverWorkTimezone = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    const { ensureInvitedCaregiverWorkspace } = await import("./unified-caregiver.server");
+    await ensureInvitedCaregiverWorkspace(context.supabase, context.userId);
     const { data, error } = await context.supabase.from("caregiver_workspaces").select("timezone").eq("user_id", context.userId).single();
     if (error || !data) throw new Error("Could not read your work time zone");
     return data.timezone;
@@ -54,7 +56,9 @@ export const getCaregiverWorkspace = createServerFn({ method: "GET" }).middlewar
     if (!workspace.data) throw new Error("Set up your caregiver account first");
     const series = await context.supabase.from("caregiver_shift_series").select("id,weekdays,until_date").eq("user_id", context.userId);
     if (series.error) throw new Error(series.error.message);
-    return { workspace: workspace.data, clients: clients.data ?? [], shifts: shifts.data ?? [], series: series.data ?? [] };
+    const { caregiverAccess } = await import("./unified-caregiver.server");
+    const access = await caregiverAccess(context.supabase, context.userId);
+    return { invited: access.eligible, workspace: workspace.data, clients: clients.data ?? [], shifts: shifts.data ?? [], series: series.data ?? [] };
   });
 
 export const saveCaregiverClient = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])

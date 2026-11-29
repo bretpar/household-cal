@@ -131,7 +131,7 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   // A failed lookup must NOT be treated as "no household" — keep established
   // users in the app instead of bouncing them through onboarding.
   const onOnboarding = pathname.startsWith("/onboarding");
-  let resolved: { family_id: string | null; role?: string | null; independent_caregiver?: boolean } | undefined;
+  let resolved: { family_id: string | null; role?: string | null; independent_caregiver?: boolean; unified_caregiver?: boolean } | undefined;
   try {
     resolved = await membershipPromise;
   } catch {
@@ -144,6 +144,17 @@ async function resolveGuardUncached(pathname: string, gen: number) {
     return { accessError: true as const };
   }
   if (resolved) {
+    if (resolved.unified_caregiver) {
+      if (gen !== authGeneration) return { user: data.user };
+      setVerifiedMembership({ userId: user.id, family_id: resolved.family_id ?? `caregiver:${user.id}`, role: resolved.role ?? "caregiver" });
+      if (!pathname.startsWith("/caregiver")) {
+        const redirectTo = pathname.startsWith("/calendar") ? "/caregiver/calendar" as const
+          : pathname.startsWith("/timesheet") ? "/caregiver/timesheets" as const
+          : pathname.startsWith("/settings") ? "/caregiver/settings" as const : "/caregiver/today" as const;
+        return { redirectTo };
+      }
+      return { user: data.user, family_id: null, independent_caregiver: true };
+    }
     if (resolved.independent_caregiver && (!resolved.family_id || pathname.startsWith("/caregiver"))) {
       if (!pathname.startsWith("/caregiver")) return { redirectTo: "/caregiver/today" as const };
       if (gen !== authGeneration) return { user: data.user };

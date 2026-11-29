@@ -9,7 +9,7 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 - Schedule-builder engine stays UI-free; private drafts never write live events.
-- Independent caregivers use owner-scoped caregiver_workspaces/clients/work_shifts, never synthetic households; CalendarStoreAdapter reuses existing calendar renderers without household queries. Why: preserve household roles and isolate client identities.
+- Caregivers share CalendarStoreAdapter screens, read-only authorized household slices and selected-family timesheets; private contacts retain owner-scoped workspace rows, never synthetic households. Why: one UI with isolated data.
 - Caregiver day checks use workspace-local end-exclusive boundaries; editors and drags preserve unchanged instants and explicitly resolve changed repeated hours using canonical UTC selections. Why: DST folds must not duplicate dates or shorten shifts.
 - Personal Google delivery reuses the existing API, encryption and remote verification with separate durable leased intents/version acknowledgments; personal and household grants cannot overwrite each other. Why: stable per-user ownership, safe retries and no household sync changes.
 - Caregiver Google reconnect atomically requeues current shifts with a reconciliation fence; web/native consent uses server-stored single-use attempts and app-held proof, with native callbacks routed by the root listener. Why: disconnected edits and cold-launch returns must not lose work or cross user identities.

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
-import { getConnectedCaregiverCalendar, setActiveHousehold } from "@/lib/my-families.functions";
+import { getConnectedCaregiverCalendar } from "@/lib/my-families.functions";
 import { Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -21,10 +21,18 @@ import { MonthScrollView, type MonthScrollHandle } from "@/components/MonthScrol
 import { DayStripView } from "@/components/DayStripView";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { WeekView } from "@/components/WeekView";
+import { TimesheetEmailPref } from "./TimesheetEmailPreference";
+import { ChangePasswordDialog } from "./ChangePasswordDialog";
+import { ReplayAppTour } from "./AppTour";
 import { AccountDeletion } from "@/components/AccountDeletion";
 import { SignOutButton } from "@/components/SignOutButton";
 import { CaregiverGoogleSettings } from "./CaregiverGoogleSettings";
-import { CaregiverTimesheets } from "./CaregiverTimesheets";
+import { UnifiedCaregiverTimesheets } from "./UnifiedCaregiverTimesheets";
+import { AppBadgeToggle, useNativeReviewBadge, MY_TIMESHEET_ACTIONS_KEY } from "./TimesheetSettings";
+import { countMyTimesheetActions } from "@/lib/timesheets.functions";
+import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
+import { useAppResume } from "@/lib/use-app-resume";
+import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
 import { CaregiverTimesheetSchedule } from "./CaregiverTimesheetSchedule";
 import { endAfterStartChange } from "@/lib/event-duration";
 import type { PaySettings } from "@/lib/timesheet-periods";
@@ -60,13 +68,15 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
   const [view, setView] = useState<"month" | "week" | "day">("month");
   const [shiftForm, setShiftForm] = useState<ShiftForm | null>(null);
   const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"] } | null>(null);
+  const [colorVersion, setColorVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const submission = useRef(false);
   const lastDuration = useRef<number | null>(null);
   const verifiedUser = useRef<string | null>(null);
-  const identity = useQuery({ queryKey: ["caregiver-verified-user"], queryFn: async () => {
+  const session = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
+  const identity = useQuery({ queryKey: ["caregiver-verified-user", session?.userId], enabled: Boolean(session), queryFn: async () => {
     const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) throw new Error("Sign in to view your work calendar");
+    if (error || !data.user || data.user.id !== session?.userId) throw new Error("Sign in to view your work calendar");
     return data.user.id;
   } });
   const zone = useQuery({ queryKey: ["caregiver-zone", identity.data], queryFn: () => loadTimezone(), enabled: Boolean(identity.data) });
@@ -79,7 +89,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
   const connected = useQuery({ queryKey: ["caregiver-connected", identity.data, from.toISOString(), to.toISOString()],
-    queryFn: () => loadConnected({ data: { from: from.toISOString(), to: to.toISOString() } }), enabled: Boolean(identity.data && timezone), staleTime: 60_000 });
+    queryFn: () => loadConnected({ data: { from: from.toISOString(), to: to.toISOString() } }), enabled: Boolean(identity.data && timezone), staleTime: 60_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
   const workspace = useQuery({ queryKey: ["caregiver-work", identity.data, from.toISOString(), to.toISOString()],
     queryFn: () => load({ data: { from: from.toISOString(), to: to.toISOString() } }), enabled: Boolean(identity.data && timezone && selectedAnchor),
     // Keep the scroller/editor mounted while its bounded window advances, but
@@ -109,7 +119,20 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save your changes"); }
     finally { submission.current = false; setBusy(false); }
   };
-  const events = workEvents(shifts, clients, timezone);
+  const households = connected.data?.households ?? [];
+  const events = [...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, read_only: true, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))];
+  const loadActions = useServerFn(countMyTimesheetActions);
+  const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
+    queryFn: async () => {
+      const scope = getVerifiedMembership();
+      if (!scope || scope.userId !== identity.data) throw new Error("stale session");
+      const results = await Promise.all(households.map(h => loadActions({ data: { family_id: h.family_id } })));
+      if (getVerifiedMembership() !== scope) throw new Error("stale session");
+      return results.reduce((total, result) => total + result.count, 0);
+    }, staleTime: 30_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
+  useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError));
+  useAppResume(() => { void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 0);
+
   const paySettings: PaySettings = { frequency: (workspace.data?.workspace.timesheet_frequency ?? "weekly") as PaySettings["frequency"], anchor_date: workspace.data?.workspace.timesheet_anchor ?? "2026-01-05", semimonthly_first_end: 15 };
   const changeStart = (start: string, occurrence?: string) => {
     if (!shiftForm || !timezone) return;
@@ -147,19 +170,19 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
       <SelectContent>{candidates.map((candidate, index) => <SelectItem key={candidate} value={candidate}>{index === 0 ? "First" : "Second"} occurrence · UTC{workOffset(candidate, timezone)}</SelectItem>)}</SelectContent>
     </Select>;
   };
-  if (workspace.data?.workspace.onboarding_finished_at === null) return <Navigate to="/caregiver/onboarding" replace />;
+  if (workspace.data?.workspace.onboarding_finished_at === null && !workspace.data?.invited) return <Navigate to="/caregiver/onboarding" replace />;
   // Setup state decides the destination: keep the startup screen until known.
   // Once this user's setup is verified, the shell stays mounted across tabs/reloads.
   if (workspace.data && identity.data) verifiedUser.current = identity.data;
   if (identity.data && verifiedUser.current && verifiedUser.current !== identity.data) verifiedUser.current = null;
-  const shellReady = Boolean(identity.data && verifiedUser.current === identity.data);
+  const shellReady = Boolean(session && identity.data && session.userId === identity.data && verifiedUser.current === identity.data);
   if (!shellReady && !workspace.isError && !identity.isError && !zone.isError) return <StartupWaitScreen />;
-  return <IndependentCaregiverShell fitViewport={tab === "calendar"} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
+  return <IndependentCaregiverShell fitViewport={tab === "calendar"} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <div className={cn("space-y-3", tab === "calendar" && "flex min-h-0 flex-1 flex-col md:h-[calc(100dvh-9rem)]")}>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3"><div>{tab === "today" && <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{format(today, "EEEE")}</p>}<h1 className="text-2xl font-bold sm:text-3xl">{tab === "today" ? format(today, "MMMM d") : tab === "calendar" ? "My work calendar" : tab === "timesheets" ? "Timesheets" : "My settings"}</h1></div>
         {tab !== "settings" && <Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button>}
       </header>
-      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []}
+      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
           await workspace.refetch();
@@ -182,16 +205,20 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
               : <WeekView anchor={view === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={events} selectedMembers={[]} days={view === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
           </div>
         </>}
-        {tab === "timesheets" && (connected.data?.households.length ?? 0) > 0 && <ConnectedTimesheetLinks households={connected.data?.households ?? []} />}
-        {tab === "timesheets" && <CaregiverTimesheets userId={identity.data} clients={clients} timezone={timezone} settings={paySettings} />}
+        {tab === "timesheets" && <UnifiedCaregiverTimesheets userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" />
+          {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {
+            try { saveConnectedFamilyColor(identity.data, h.family_id, color); setColorVersion(v => v + 1); } catch { toast.error("Could not save calendar color"); }
+          }} className="size-8 rounded-full"><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>)}
+          <AppBadgeToggle />
+          {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
           <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="text-lg font-bold">Family contacts</h2><Button size="sm" onClick={() => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky" })}><Plus className="size-4" />Add family</Button></div>
             {clients.map(c => <div key={c.id} className="flex items-center justify-between gap-2 border-b border-border-soft py-3"><div className="min-w-0"><p className="flex items-center gap-2 font-semibold"><span className={cn("size-2 shrink-0 rounded-full", styleForColor(c.color).dot)} />{c.name}{c.archived ? " · Archived" : ""}</p><p className="truncate text-sm text-muted-foreground">{c.email}</p></div><div className="flex shrink-0 gap-1"><Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color })}><Pencil className="size-4" /></Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived")}>{c.archived ? "Restore" : "Archive"}</Button></div></div>)}
           </section>
           <CaregiverTimesheetSchedule settings={paySettings} timezone={timezone} reload={() => workspace.refetch()} />
           <CaregiverGoogleSettings userId={identity.data} />
-          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><p className="text-sm text-muted-foreground">Work time zone: {workspace.data.workspace.timezone}</p><SignOutButton /><AccountDeletion /></section>
+          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><p className="text-sm text-muted-foreground">Work time zone: {workspace.data.workspace.timezone}</p><ChangePasswordDialog /><ReplayAppTour /><SignOutButton /><AccountDeletion /></section>
         </div>}
       </CaregiverCalendarStore>}
     </div>
@@ -228,16 +255,4 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
       </form>}
     </DialogContent></Dialog>
   </IndependentCaregiverShell>;
-}
-/** Household timesheets keep their own certified submit/approval flow; this opens the chosen family's sheet. */
-function ConnectedTimesheetLinks({ households }: { households: { family_id: string; name: string }[] }) {
-  const activate = useServerFn(setActiveHousehold);
-  const [busy, setBusy] = useState(false);
-  return <section className="space-y-2 rounded-2xl border border-border-soft bg-card p-4" aria-label="Connected family timesheets">
-    <p className="text-sm font-semibold">Connected family timesheets</p>
-    <div className="flex flex-wrap gap-2">{households.map(h => <Button key={h.family_id} size="sm" variant="outline" disabled={busy} onClick={async () => {
-      setBusy(true);
-      try { await activate({ data: { family_id: h.family_id } }); window.location.assign("/timesheet"); } catch { setBusy(false); }
-    }}>{h.name}</Button>)}</div>
-  </section>;
 }

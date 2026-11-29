@@ -3,20 +3,21 @@ import { CalendarStoreAdapter, type EventDraft } from "@/lib/calendar-store";
 import { styleForColor, FALLBACK_MEMBER_STYLE, type Occurrence } from "@/lib/family-data";
 import type { CategoryRef } from "@/lib/event-categories";
 import type { ConnectedHouseholdCalendar } from "@/lib/my-families.functions";
+import { connectedFamilyColor } from "./caregiver-family-colors";
 import { toast } from "sonner";
 import { workEvents, type CaregiverClient, type WorkShift } from "./independent-caregiver";
 
-const HOUSEHOLD_COLORS = ["lilac", "teal", "amber", "rose", "coral", "sage"] as const;
 export const householdCategoryId = (familyId: string) => `household:${familyId}`;
 
-export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [] }: {
+export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], userId }: {
+  userId: string;
   clients: CaregiverClient[]; shifts: WorkShift[]; timezone: string; children: ReactNode; connected?: ConnectedHouseholdCalendar[];
   openShift: (shift: WorkShift) => void; moveShift: (shift: WorkShift, draft: EventDraft) => Promise<void>;
 }) {
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   // Connected households render as read-only "families" beside private contacts.
-  const households = connected.map((h, i) => ({ id: householdCategoryId(h.family_id), name: h.name, color: HOUSEHOLD_COLORS[i % HOUSEHOLD_COLORS.length]!, archived: false }));
+  const households = connected.map((h, i) => ({ id: householdCategoryId(h.family_id), name: h.name, color: connectedFamilyColor(userId, h.family_id, i), archived: false }));
   const families = [...clients, ...households];
   const events = [
     ...workEvents(shifts, clients, timezone),

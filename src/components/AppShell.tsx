@@ -48,13 +48,13 @@ const INDEPENDENT_NAV = [
 ] as const;
 
 /** Same OFC frame without mounting household hooks or sync for private accounts. */
-export function IndependentCaregiverShell({ children, syncControl, fitViewport = false }: {
-  children: ReactNode; syncControl: ReactNode; fitViewport?: boolean;
+export function IndependentCaregiverShell({ children, syncControl, fitViewport = false, pendingReview = 0 }: {
+  children: ReactNode; syncControl: ReactNode; fitViewport?: boolean; pendingReview?: number;
 }) {
   const pathname = useRouterState({ select: s => s.location.pathname });
   return <ShellChrome active fitViewport={fitViewport} compactMobileLandscape={false} lockChrome={false}
     nav={INDEPENDENT_NAV} home="/caregiver/today" syncControl={syncControl} pathname={pathname}
-    caregiverResolved accessFailed={false} retryAccess={() => {}} pendingReview={0}
+    caregiverResolved accessFailed={false} retryAccess={() => {}} pendingReview={pendingReview}
     badgeTo="/caregiver/timesheets" isCaregiver>{children}</ShellChrome>;
 }
 
