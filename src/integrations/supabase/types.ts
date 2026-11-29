@@ -1901,6 +1901,7 @@ export type Database = {
           family_member_id: string | null
           id: string
           role: Database["public"]["Enums"]["family_role"]
+          selected_at: string | null
           updated_at: string
           user_id: string
         }
@@ -1910,6 +1911,7 @@ export type Database = {
           family_member_id?: string | null
           id?: string
           role?: Database["public"]["Enums"]["family_role"]
+          selected_at?: string | null
           updated_at?: string
           user_id: string
         }
@@ -1919,6 +1921,7 @@ export type Database = {
           family_member_id?: string | null
           id?: string
           role?: Database["public"]["Enums"]["family_role"]
+          selected_at?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -3034,6 +3037,7 @@ export type Database = {
         Args: { _calendar: string; _name: string; _user: string }
         Returns: undefined
       }
+      set_active_household: { Args: { _family_id: string }; Returns: undefined }
       set_caregiver_access: {
         Args: {
           _calendar_ids: string[]

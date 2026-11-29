@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -178,6 +179,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
         </>}
         {tab === "timesheets" && <CaregiverTimesheets userId={identity.data} clients={clients} timezone={timezone} settings={paySettings} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
+          <MyFamiliesSection context="private" />
           <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="text-lg font-bold">Family contacts</h2><Button size="sm" onClick={() => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky" })}><Plus className="size-4" />Add family</Button></div>
             {clients.map(c => <div key={c.id} className="flex items-center justify-between gap-2 border-b border-border-soft py-3"><div className="min-w-0"><p className="flex items-center gap-2 font-semibold"><span className={cn("size-2 shrink-0 rounded-full", styleForColor(c.color).dot)} />{c.name}{c.archived ? " · Archived" : ""}</p><p className="truncate text-sm text-muted-foreground">{c.email}</p></div><div className="flex shrink-0 gap-1"><Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color })}><Pencil className="size-4" /></Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived")}>{c.archived ? "Restore" : "Archive"}</Button></div></div>)}
           </section>

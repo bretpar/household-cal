@@ -93,6 +93,7 @@ export const listIcsSubscriptions = createServerFn({ method: "GET" })
       .from("family_users")
       .select("family_id")
       .eq("user_id", context.userId)
+      .order("selected_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: true })
       .limit(1);
     const familyId = (data?.[0]?.family_id ?? null) as string | null;

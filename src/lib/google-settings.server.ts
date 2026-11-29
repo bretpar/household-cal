@@ -34,6 +34,7 @@ export async function resolveOwnedFamily(
     .select("family_id")
     .eq("user_id", userId)
     .eq("role", "owner")
+    .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw error;

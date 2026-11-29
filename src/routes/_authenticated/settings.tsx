@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 
 import { AppShell } from "@/components/AppShell";
 import { ReplayAppTour } from "@/components/AppTour";
@@ -61,6 +62,8 @@ function CaregiverSettings() {
         <p className="rounded-2xl border border-dashed border-border bg-surface-muted/50 p-4 text-sm text-muted-foreground">
           Your calendar access and schedule visibility are managed by your family.
         </p>
+
+        <MyFamiliesSection context="household" />
 
         <section className="space-y-2">
           <h2 className="text-sm font-bold tracking-wide text-muted-foreground uppercase">Family</h2>

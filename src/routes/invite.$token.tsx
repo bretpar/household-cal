@@ -68,7 +68,8 @@ function InvitePage() {
     try {
       await accept({ data: { token } });
       toast.success("You're in — welcome to the household");
-      navigate({ to: "/today", replace: true });
+      // Full reload so every cached household view refreshes to the new membership.
+      window.location.assign("/today");
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message.includes("EMAIL_PROOF_REQUIRED")) {

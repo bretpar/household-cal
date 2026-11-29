@@ -140,12 +140,16 @@ export const acceptHouseholdInvitation = createServerFn({ method: "POST" })
     if (!methods.some((m) => m === "otp" || m === "magiclink" || m === "oauth")) {
       throw new Error("EMAIL_PROOF_REQUIRED");
     }
-    return acceptInvitationByToken(
+    const accepted = await acceptInvitationByToken(
       supabaseAdmin as unknown as AdminDb,
       data.token,
       context.userId,
       email,
     );
+    // Open the household just joined; earlier memberships stay reachable from Settings.
+    await (supabaseAdmin as unknown as AdminDb).from("family_users").update({ selected_at: new Date().toISOString() })
+      .eq("family_id", accepted.family_id).eq("user_id", context.userId);
+    return accepted;
   });
 
 type RlsDb = { from: (table: string) => any };

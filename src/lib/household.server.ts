@@ -69,6 +69,7 @@ export async function resolveCurrentFamily(
     .from("family_users")
     .select("family_id, role, families(name)")
     .eq("user_id", userId)
+    .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw error;

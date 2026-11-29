@@ -9,9 +9,16 @@ export const createCaregiverWorkspace = createServerFn({ method: "POST" }).middl
   .inputValidator(z.object({ timezone: z.string().min(1).max(100) }))
   .handler(async ({ data, context }) => {
     try { new Intl.DateTimeFormat("en", { timeZone: data.timezone }); } catch { throw new Error("Choose a valid time zone"); }
-    const { data: membership, error: accessError } = await context.supabase.from("family_users").select("id").eq("user_id", context.userId).limit(1);
+    const { data: memberships, error: accessError } = await context.supabase.from("family_users").select("id, role").eq("user_id", context.userId);
     if (accessError) throw new Error(accessError.message);
-    if (membership?.length) throw new Error("Existing household accounts keep their current setup");
+    if (memberships?.length) {
+      // Household-invited babysitters may add a private workspace; their household role is untouched.
+      const ids = memberships.map((m) => m.id);
+      const { data: profiles, error: profileError } = await context.supabase.from("babysitter_access_profiles").select("family_user_id").in("family_user_id", ids);
+      if (profileError) throw new Error(profileError.message);
+      const caregiverIds = new Set((profiles ?? []).map((p) => p.family_user_id));
+      if (!memberships.every((m) => m.role === "viewer" && caregiverIds.has(m.id))) throw new Error("Existing household accounts keep their current setup");
+    }
     const { error } = await context.supabase.from("caregiver_workspaces").upsert({ user_id: context.userId, timezone: data.timezone, onboarding_finished_at: null }, { onConflict: "user_id", ignoreDuplicates: true });
     if (error) throw new Error(error.message);
     return { ok: true, userId: context.userId };

@@ -168,6 +168,7 @@ export async function loadFamilyBundle(
     .from("family_users")
     .select("family_id, role, families(id, name, babysitter_calendar_source_id)")
     .eq("user_id", userId)
+    .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);
   if (mErr) throw mErr;
@@ -392,6 +393,7 @@ export async function resolveWritableFamily(db: Db, userId: string): Promise<str
     .select("family_id, role")
     .eq("user_id", userId)
     .in("role", ["owner", "editor"])
+    .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw error;
@@ -739,6 +741,7 @@ export async function resolveMembership(
     .from("family_users")
     .select("family_id")
     .eq("user_id", userId)
+    .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);
   if (existing && existing.length > 0) return existing[0].family_id as string;
