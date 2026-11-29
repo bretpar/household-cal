@@ -1,4 +1,5 @@
 import { payPeriodFor, type PaySettings } from "./timesheet-periods";
+import { sanitizeReturnPath } from "./return-path";
 
 export type CaregiverTimesheetSearch = { family_id?: string; period?: string };
 
@@ -8,6 +9,19 @@ export function caregiverTimesheetSearch(search: Record<string, unknown>): Careg
     ...(typeof search["family_id"] === "string" ? { family_id: search["family_id"] } : {}),
     ...(typeof search["period"] === "string" ? { period: search["period"] } : {}),
   };
+}
+
+/** Preserve signed-out email destinations without changing ordinary sign-in. */
+export function caregiverGuardRedirectSearch(
+  target: string,
+  location: { pathname: string; href: string; search: Record<string, unknown> },
+): CaregiverTimesheetSearch & { redirect?: string } {
+  if (target === "/caregiver/timesheets") return caregiverTimesheetSearch(location.search);
+  if (target === "/auth" && (location.pathname === "/timesheet" || location.pathname === "/caregiver/timesheets")) {
+    const safe = sanitizeReturnPath(location.href);
+    if (safe !== "/today") return { redirect: safe };
+  }
+  return {};
 }
 
 export function timesheetEmailUrl(familyId: string, periodStart: string): string {

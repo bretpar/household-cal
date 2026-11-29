@@ -57,7 +57,7 @@ function AuthPage() {
   const navigate = useNavigate();
   const { redirect, mode: initialMode, email: initialEmail } = Route.useSearch();
   const goHome = () => {
-    if (redirect) window.location.assign(redirect);
+    if (redirect) void navigate({ href: redirect, replace: true });
     else navigate({ to: "/today", replace: true });
   };
   const [mode, setMode] = useState<"signin" | "signup" | "forgot">(initialMode ?? "signin");
