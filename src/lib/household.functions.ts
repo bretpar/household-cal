@@ -132,7 +132,14 @@ export const acceptHouseholdInvitation = createServerFn({ method: "POST" })
   .inputValidator((data: { token: string }) => ({ token: String(data.token ?? "") }))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const email = (context.claims as { email?: string }).email ?? null;
+    const claims = context.claims as { email?: string; amr?: Array<{ method?: string } | string> };
+    const email = claims.email ?? null;
+    // Auto-confirmed password sign-ups prove nothing about the mailbox, so require
+    // a session established through the invited inbox (email link/code) or a verified provider.
+    const methods = (claims.amr ?? []).map((m) => (typeof m === "string" ? m : m?.method));
+    if (!methods.some((m) => m === "otp" || m === "magiclink" || m === "oauth")) {
+      throw new Error("EMAIL_PROOF_REQUIRED");
+    }
     return acceptInvitationByToken(
       supabaseAdmin as unknown as AdminDb,
       data.token,

@@ -45,6 +45,8 @@ function InvitePage() {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [needsProof, setNeedsProof] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -68,10 +70,27 @@ function InvitePage() {
       toast.success("You're in — welcome to the household");
       navigate({ to: "/today", replace: true });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not accept this invitation");
+      const message = error instanceof Error ? error.message : "";
+      if (message.includes("EMAIL_PROOF_REQUIRED")) {
+        setNeedsProof(true);
+        return;
+      }
+      toast.error(message || "Could not accept this invitation");
     } finally {
       setBusy(false);
     }
+  };
+
+  const sendProofLink = async () => {
+    if (!invite) return;
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithOtp({
+      email: invite.email,
+      options: { shouldCreateUser: false, emailRedirectTo: window.location.href },
+    });
+    setBusy(false);
+    if (error) toast.error("Could not send the confirmation email. Try again in a minute.");
+    else setLinkSent(true);
   };
 
   return (
@@ -112,7 +131,23 @@ function InvitePage() {
               <br />
               {ROLE_LABEL[invite.role] ?? invite.role}
             </p>
-            {signedIn ? (
+            {signedIn && needsProof ? (
+              <>
+                <p className="mt-4 text-sm text-muted-foreground">
+                  {linkSent
+                    ? `We sent a link to ${invite.email}. Open it on this device to confirm and come back here.`
+                    : `Please confirm you can receive email at ${invite.email} before joining.`}
+                </p>
+                <Button
+                  className="mt-5 h-11 w-full rounded-full font-bold"
+                  type="button"
+                  disabled={busy}
+                  onClick={sendProofLink}
+                >
+                  {linkSent ? "Send the link again" : "Email me a confirmation link"}
+                </Button>
+              </>
+            ) : signedIn ? (
               <Button
                 className="mt-5 h-11 w-full rounded-full font-bold"
                 type="button"
