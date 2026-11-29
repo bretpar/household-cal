@@ -35,3 +35,6 @@
 - [x] Preserve household and period in caregiver timesheet email links
 - [x] Restore shared All Families filter in caregiver Today and Calendar
 - [x] Preserve signed-out timesheet email destinations through authentication; validate safe returns and focused regressions
+- [x] Welcome both families and independent caregivers on native sign-up
+- [x] Constrain native shift datetime fields and preserve keyboard-safe scrolling
+- [x] Reconcile saved independent contacts across workspace and timesheet caches

@@ -243,14 +243,14 @@ function LandingPage() {
           <div className="w-full max-w-sm">
             <img src={logoAsset.url} alt="" className="mx-auto h-28 w-28 object-contain" />
             <h1 className="mt-6 font-display text-3xl font-bold">Our Family Calendar</h1>
-            <p className="mt-3 text-base text-muted-foreground">Your family, all in one place.</p>
+            <p className="mt-3 text-base text-muted-foreground">For families and independent babysitters and caregivers. Keep your schedules and care in one place.</p>
           </div>
           <div className="flex w-full max-w-sm flex-col gap-3">
             <Button asChild size="lg" className="h-12 w-full rounded-full font-bold">
               <Link to="/auth" search={{ mode: "signin" }}>Sign in</Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-12 w-full rounded-full font-bold text-primary">
-              <Link to="/auth" search={{ mode: "signup" }}>Create a family account</Link>
+              <Link to="/auth" search={{ mode: "signup" }}>Create an account</Link>
             </Button>
           </div>
         </main>

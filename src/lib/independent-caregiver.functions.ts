@@ -66,8 +66,8 @@ export const saveCaregiverClient = createServerFn({ method: "POST" }).middleware
     const { id, ...fields } = data;
     const values = { ...fields, email: fields.email || null };
     const result = id
-      ? await context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId).select("id").single()
-      : await context.supabase.from("caregiver_clients").insert({ ...values, user_id: context.userId }).select("id").single();
+      ? await context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId).select("id,name,email,color,archived").single()
+      : await context.supabase.from("caregiver_clients").insert({ ...values, user_id: context.userId }).select("id,name,email,color,archived").single();
     if (result.error) throw new Error(result.error.message);
     return result.data;
   });
