@@ -57,8 +57,11 @@ function AuthPage() {
   const navigate = useNavigate();
   const { redirect, mode: initialMode, email: initialEmail } = Route.useSearch();
   const goHome = () => {
-    if (redirect) void navigate({ href: redirect, replace: true });
-    else navigate({ to: "/today", replace: true });
+    // Search merging can retain raw values rejected by validateSearch.
+    // Revalidate at the navigation boundary, including the default dashboard.
+    const destination = sanitizeReturnPath(redirect);
+    if (destination === "/today") void navigate({ to: "/today", replace: true });
+    else void navigate({ href: destination, replace: true });
   };
   const [mode, setMode] = useState<"signin" | "signup" | "forgot">(initialMode ?? "signin");
   const [email, setEmail] = useState(initialEmail ?? "");
