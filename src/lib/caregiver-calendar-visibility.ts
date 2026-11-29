@@ -7,7 +7,7 @@ export function authorizedCalendarSlices(events: CalendarEvent[], dates: Set<str
     if (event.recurrence_rule) return [];
     const start = Date.parse(event.start_at), end = Date.parse(event.end_at);
     const first = event.all_day ? event.start_at.slice(0, 10) : formatInTimeZone(start, timezone, "yyyy-MM-dd");
-    const last = event.all_day ? event.end_at.slice(0, 10) : formatInTimeZone(Math.max(start, end - 1), timezone, "yyyy-MM-dd");
+    const last = event.all_day ? new Date(Math.max(start, end - 1)).toISOString().slice(0, 10) : formatInTimeZone(Math.max(start, end - 1), timezone, "yyyy-MM-dd");
     return [...dates].sort().filter(key => key >= first && key <= last).map(key => {
       const next = new Date(Date.parse(`${key}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
       const dayStart = fromZonedTime(`${key}T00:00:00`, timezone).getTime();

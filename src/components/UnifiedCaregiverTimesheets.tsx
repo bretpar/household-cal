@@ -16,7 +16,7 @@ export function UnifiedCaregiverTimesheets({ userId, clients, households, timezo
   return <div className="mx-auto min-w-0 max-w-2xl space-y-3">
     {families.length > 0 && <Select value={selection} onValueChange={setSelection}><SelectTrigger aria-label="Timesheet family"><SelectValue placeholder="Choose family" /></SelectTrigger><SelectContent>{families.map(f => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}</SelectContent></Select>}
     {household ? <HouseholdCaregiverTimesheet key={`${userId}:${household.family_id}`} userId={userId} familyId={household.family_id} name={household.name} />
-      : client ? <CaregiverTimesheets key={`${userId}:${client.id}`} userId={userId} clients={[client]} timezone={timezone} settings={settings} />
+      : client ? <CaregiverTimesheets key={`${userId}:${client.id}`} userId={userId} clients={[client]} timezone={timezone} settings={settings} familyPicker={false} />
       : <p className="text-sm text-muted-foreground">No family timesheets available.</p>}
   </div>;
 }

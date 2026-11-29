@@ -23,7 +23,7 @@
 - [x] Add au pair sitemap and public internal links; leave unpublished
 - [x] Refresh existing childcare, caregiver and timesheet marketing with verified PDF and integration details
 - [x] Expand existing equivalent SEO pages and cross-links, preserve au pair page and leave unpublished
-- [ ] Unified screens for invited-only caregivers without extra setup
-- [ ] In-place family picker with explicitly authorized household timesheet operations
-- [ ] Secure restoration of authorized shift-day calendar events
-- [ ] Personal connected-household calendar colors
+- [x] Unified screens for invited-only caregivers without extra setup
+- [x] In-place family picker with explicitly authorized household timesheet operations
+- [x] Secure restoration of authorized shift-day calendar events
+- [x] Personal connected-household calendar colors

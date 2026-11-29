@@ -60,26 +60,31 @@ export interface ConnectedHouseholdCalendar { family_id: string; name: string; t
  * Phase 3 can add per-household write permissions here without changing callers.
  */
 export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ from: z.string().datetime(), to: z.string().datetime() }))
+  .inputValidator(z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }))
   .handler(async ({ data, context }): Promise<{ households: ConnectedHouseholdCalendar[] }> => {
     if (Date.parse(data.to) <= Date.parse(data.from) || Date.parse(data.to) - Date.parse(data.from) > 120 * 86400000) throw new Error("Choose a shorter date range");
     const db = context.supabase;
     const { data: rows, error } = await db.from("family_users").select("id, family_id, role, family_member_id").eq("user_id", context.userId).eq("role", "viewer");
     if (error) throw new Error("Could not load connected families");
-    const ids = (rows ?? []).filter((r) => r.family_member_id).map((r) => r.id);
+    const ids = (rows ?? []).map((r) => r.id);
     if (!ids.length) return { households: [] };
     const { data: profiles, error: pErr } = await db.from("babysitter_access_profiles").select("family_user_id").in("family_user_id", ids);
     if (pErr) throw new Error("Could not load connected families");
     const linked = new Set((profiles ?? []).map((p) => p.family_user_id));
     const { loadFamilyBundle } = await import("@/lib/calendar-ops");
     const { loadSecureCaregiverOccurrences } = await import("@/lib/caregiver-occurrences.server");
-    const range = { from: data.from, to: data.to };
+    const range = { from: data.from.slice(0, 10), to: data.to.slice(0, 10) };
     const households: ConnectedHouseholdCalendar[] = [];
     for (const row of (rows ?? []).filter((r) => linked.has(r.id))) {
       let restricted: import("@/lib/family-data").CalendarEvent[] | null = null;
       const bundle = await loadFamilyBundle(db as never, context.userId,
         async (familyId, sources, r) => {
-          restricted = await loadSecureCaregiverOccurrences(context.userId, familyId, sources, undefined, r, true);
+          try {
+            restricted = await loadSecureCaregiverOccurrences(context.userId, familyId, sources, undefined, r, true);
+          } catch (error) {
+            console.error("Connected caregiver occurrence expansion failed", error);
+            throw error;
+          }
           return restricted;
         }, range, row.family_id);
       if (!bundle.family || bundle.family.id !== row.family_id) continue;

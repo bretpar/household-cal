@@ -18,7 +18,7 @@ import { workDate, workInput, workInputInstant } from "@/lib/caregiver-timezone"
 import type { CaregiverClient, WorkShift } from "@/lib/independent-caregiver";
 import { addDaysKey, payPeriodFor, type PaySettings } from "@/lib/timesheet-periods";
 
-export function CaregiverTimesheets({ userId, clients, timezone, settings }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings }) {
+export function CaregiverTimesheets({ userId, clients, timezone, settings, familyPicker = true }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings; familyPicker?: boolean }) {
   const load = useServerFn(getCaregiverTimesheet);
   const save = useServerFn(saveCaregiverActual);
   const [clientId, setClientId] = useState(() => clients.find(c => !c.archived)?.id ?? clients[0]?.id ?? "");
@@ -56,7 +56,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings }: { u
   };
   if (!clients.length) return <p className="text-muted-foreground">Add a family contact in Settings to start a timesheet.</p>;
   return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
-    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={clients} familyId={clientId} onFamilyChange={setClientId}
+    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyPicker ? clients : []} familyId={clientId} onFamilyChange={setClientId}
       period={compactPeriod(period.start, period.end)} previous={() => setPeriodOffset(periodOffset - 1)} next={() => setPeriodOffset(periodOffset + 1)}
       loading={!sheet.data}>
       <dl className="grid grid-cols-3 gap-2 sm:gap-3">

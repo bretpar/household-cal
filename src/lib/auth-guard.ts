@@ -158,7 +158,7 @@ async function resolveGuardUncached(pathname: string, gen: number) {
     if (resolved.independent_caregiver && (!resolved.family_id || pathname.startsWith("/caregiver"))) {
       if (!pathname.startsWith("/caregiver")) return { redirectTo: "/caregiver/today" as const };
       if (gen !== authGeneration) return { user: data.user };
-      setVerifiedMembership(null);
+      setVerifiedMembership({ userId: user.id, family_id: resolved.family_id ?? `caregiver:${user.id}`, role: resolved.role ?? "caregiver" });
       return { user: data.user, family_id: null, independent_caregiver: true };
     }
     // Caregivers with a private workspace use one combined Today/Calendar for every family.

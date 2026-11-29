@@ -56,6 +56,9 @@ describe("server-side shift-day visibility", () => {
   it("returns no events when no shift dates are authorized", () => {
     expect(authorizedCalendarSlices([event], new Set(), "UTC")).toEqual([]);
   });
+  it("does not expose an all-day event on its exclusive end date", () => {
+    expect(authorizedCalendarSlices([{ ...event, all_day: true, start_at: "2026-11-01T00:00:00Z", end_at: "2026-11-02T00:00:00Z" }], new Set(["2026-11-02"]), "UTC")).toEqual([]);
+  });
   it("never returns a raw recurring master", () => {
     expect(authorizedCalendarSlices([{ ...event, recurrence_rule: "FREQ=DAILY" }], new Set(["2026-11-02"]), "UTC")).toEqual([]);
   });

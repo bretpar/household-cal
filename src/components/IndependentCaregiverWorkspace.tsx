@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
-import { getConnectedCaregiverCalendar } from "@/lib/my-families.functions";
+import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
 import { Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -87,6 +87,8 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
   const from = tab === "today" ? startOfDay(rangeAnchor) : tab === "calendar" ? addDays(startOfWeek(startOfMonth(rangeAnchor)), -28) : startOfWeek(startOfMonth(rangeAnchor));
   const to = tab === "today" ? addDays(from, 3) : addDays(endOfWeek(endOfMonth(rangeAnchor)), tab === "calendar" ? 29 : 1);
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
+  const loadFamilies = useServerFn(listMyFamilies);
+  const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), enabled: Boolean(identity.data) });
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
   const connected = useQuery({ queryKey: ["caregiver-connected", identity.data, from.toISOString(), to.toISOString()],
     queryFn: () => loadConnected({ data: { from: from.toISOString(), to: to.toISOString() } }), enabled: Boolean(identity.data && timezone), staleTime: 60_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
@@ -119,7 +121,8 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save your changes"); }
     finally { submission.current = false; setBusy(false); }
   };
-  const households = connected.data?.households ?? [];
+  const households = (families.data?.households.filter(h => h.caregiver && h.role === "viewer") ?? []).map(h =>
+    connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], timesheets_active: false });
   const events = [...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, read_only: true, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))];
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
@@ -131,7 +134,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
       return results.reduce((total, result) => total + result.count, 0);
     }, staleTime: 30_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
   useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError));
-  useAppResume(() => { void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 0);
+  useAppResume(() => { void families.refetch(); void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 0);
 
   const paySettings: PaySettings = { frequency: (workspace.data?.workspace.timesheet_frequency ?? "weekly") as PaySettings["frequency"], anchor_date: workspace.data?.workspace.timesheet_anchor ?? "2026-01-05", semimonthly_first_end: 15 };
   const changeStart = (start: string, occurrence?: string) => {
@@ -182,6 +185,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3"><div>{tab === "today" && <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{format(today, "EEEE")}</p>}<h1 className="text-2xl font-bold sm:text-3xl">{tab === "today" ? format(today, "MMMM d") : tab === "calendar" ? "My work calendar" : tab === "timesheets" ? "Timesheets" : "My settings"}</h1></div>
         {tab !== "settings" && <Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button>}
       </header>
+      {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
       {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
