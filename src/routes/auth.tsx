@@ -11,8 +11,6 @@ import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, validatePassword } from "@/lib/pass
 import { isNativeApp, startNativeGoogleSignIn } from "@/lib/native-auth";
 import { sanitizeReturnPath } from "@/lib/return-path";
 import { PasswordRevealToggle } from "@/components/PasswordRevealToggle";
-import { useServerFn } from "@tanstack/react-start";
-import { checkEmailAuthStatus } from "@/lib/auth-lookup.functions";
 
 const authPageClassName =
   "flex h-[100dvh] flex-col items-center overflow-y-auto bg-background px-4 pt-[max(calc(env(safe-area-inset-top)+1rem),1.5rem)] pb-[max(calc(env(safe-area-inset-bottom)+clamp(7rem,18dvh,10rem)),8rem)] sm:h-auto sm:min-h-screen sm:justify-center sm:overflow-visible sm:py-10";
@@ -71,7 +69,6 @@ function AuthPage() {
   const [stage, setStage] = useState<"email" | "password" | "google">(
     initialMode === "signup" && initialEmail ? "password" : "email",
   );
-  const checkEmail = useServerFn(checkEmailAuthStatus);
   const continueWithEmail = async () => {
     const value = currentEmail().trim();
     if (!value) {
@@ -79,24 +76,8 @@ function AuthPage() {
       return;
     }
     setEmail(value);
-    setBusy(true);
-    try {
-      const { status } = await checkEmail({ data: { email: value } });
-      if (status === "not_found") {
-        setMode("signup");
-        setStage("password");
-      } else if (status === "google") {
-        setMode("signin");
-        setStage("google");
-      } else {
-        setMode("signin");
-        setStage("password");
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
-      setBusy(false);
-    }
+    // No account lookup: the next step never reveals whether this email is registered.
+    setStage("password");
   };
   const changeEmail = () => {
     setPasswordError(null);
@@ -301,7 +282,7 @@ function AuthPage() {
               ? "This account signs in with Google."
               : mode === "signin"
                 ? "Enter your password to see your household calendar."
-                : "No account found for this email. Choose a password to create one."}
+                : "Choose a password to create your account."}
         </p>
 
         {stage === "email" ? (
@@ -396,6 +377,16 @@ function AuthPage() {
           >
             {mode === "signin" ? "Sign in" : "Create account"}
           </Button>
+          <button
+            type="button"
+            className="w-full text-center text-xs font-semibold text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setPasswordError(null);
+              setMode(mode === "signin" ? "signup" : "signin");
+            }}
+          >
+            {mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
+          </button>
         </form>
         ) : null}
 
