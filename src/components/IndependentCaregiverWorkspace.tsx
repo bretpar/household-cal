@@ -45,6 +45,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { StartupWaitScreen } from "@/components/StartupSplash";
 import { cn } from "@/lib/utils";
 import { workDate, workInput, workInputInstant, workInputInstants, workDateInput, workOffset } from "@/lib/caregiver-timezone";
+import { ConnectedCaregiverEventEditor, type ConnectedEventEditorState } from "./ConnectedCaregiverEventEditor";
+import { useQueryClient } from "@tanstack/react-query";
+import { invalidateTimesheetQueries } from "@/lib/calendar-store";
 
 export type CaregiverTab = "today" | "calendar" | "timesheets" | "settings";
 type ShiftForm = { original: WorkShift | null; client_id: string; start: string; end: string; notes: string; startOccurrence?: string | undefined; endOccurrence?: string | undefined; weekdays: string[]; until: string; scope: "only" | "future" };
@@ -53,6 +56,8 @@ const recurrenceDayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 
 export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
+  const queryClient = useQueryClient();
+  const [connectedEditor, setConnectedEditor] = useState<ConnectedEventEditorState | null>(null);
   const load = useServerFn(getCaregiverWorkspace);
   const loadTimezone = useServerFn(getCaregiverWorkTimezone);
   const saveShift = useServerFn(saveCaregiverShift);
@@ -122,8 +127,9 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
     finally { submission.current = false; setBusy(false); }
   };
   const households = (families.data?.households.filter(h => h.caregiver && h.role === "viewer") ?? []).map(h =>
-    connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], timesheets_active: false });
-  const events = [...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, read_only: true, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))];
+    connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], timesheets_active: false, calendar_editable: false });
+  const events = [...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))];
+  const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }); };
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
     queryFn: async () => {
@@ -183,10 +189,11 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
   return <IndependentCaregiverShell fitViewport={tab === "calendar"} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <div className={cn("space-y-3", tab === "calendar" && "flex min-h-0 flex-1 flex-col md:h-[calc(100dvh-9rem)]")}>
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3"><div>{tab === "today" && <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{format(today, "EEEE")}</p>}<h1 className="text-2xl font-bold sm:text-3xl">{tab === "today" ? format(today, "MMMM d") : tab === "calendar" ? "My work calendar" : tab === "timesheets" ? "Timesheets" : "My settings"}</h1></div>
-        {tab !== "settings" && <Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button>}
+        {tab !== "settings" && <div className="flex flex-wrap gap-2">{households.some(h => h.calendar_editable) && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
       {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []}
+        refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
           await workspace.refetch();
@@ -209,6 +216,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
               : <WeekView anchor={view === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={events} selectedMembers={[]} days={view === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
           </div>
         </>}
+        {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
         {tab === "timesheets" && <UnifiedCaregiverTimesheets userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" />

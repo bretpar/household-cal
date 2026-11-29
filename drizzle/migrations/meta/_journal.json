@@ -512,6 +512,13 @@
       "when": 1795933589287,
       "tag": "0072_active_household_selection",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795966626652,
+      "tag": "0073_caregiver_calendar_edit_permissions",
+      "breakpoints": true
     }
   ]
 }

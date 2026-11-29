@@ -35,6 +35,8 @@ export function invalidateAccessQueries(queryClient: ReturnType<typeof useQueryC
     queryClient.invalidateQueries({ queryKey: IS_CAREGIVER_KEY }),
     queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY }),
     queryClient.invalidateQueries({ queryKey: ["shift-settings"] }),
+    queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }),
+    queryClient.invalidateQueries({ queryKey: ["caregiver-event-form"] }),
   ]);
 }
 
@@ -70,12 +72,14 @@ export function BabysitterAccessDialog({
   const [memberId, setMemberId] = useState<string>("");
   const [scope, setScope] = useState<"shift_days_only" | "all_permitted">("shift_days_only");
   const [calendarIds, setCalendarIds] = useState<string[]>([]);
+  const [editable, setEditable] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setMemberId(linkedMemberId ?? "");
     setScope(profile?.date_scope ?? "shift_days_only");
     setCalendarIds(profile?.calendar_ids ?? []);
+    setEditable(profile?.calendar_editable === true);
   }, [open, profile, linkedMemberId]);
 
   const mutation = useMutation({
@@ -88,6 +92,7 @@ export function BabysitterAccessDialog({
           family_member_id: memberId || null,
           date_scope: scope,
           calendar_ids: calendarIds,
+          calendar_editable: editable,
         },
       });
     },
@@ -131,6 +136,13 @@ export function BabysitterAccessDialog({
             calendarIds={calendarIds}
             setCalendarIds={setCalendarIds}
           />
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Calendar permission</p>
+            <RadioGroup value={editable ? "editable" : "read_only"} onValueChange={value => setEditable(value === "editable")} className="grid grid-cols-2 gap-3">
+              <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="read_only" />Read Only</label>
+              <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="editable" />Editable</label>
+            </RadioGroup>
+          </div>
           {!profile ? (
             <p className="text-xs text-muted-foreground">
               Privacy note: this person already has full Viewer access and may have seen the whole

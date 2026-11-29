@@ -27,3 +27,7 @@
 - [x] In-place family picker with explicitly authorized household timesheet operations
 - [x] Secure restoration of authorized shift-day calendar events
 - [x] Personal connected-household calendar colors
+
+- [ ] Phase 3 owner-configured caregiver event permissions, default Read Only
+- [ ] Phase 3 scoped event destinations and secure mutations including recurrence
+- [ ] Phase 3 focused permission tests and saved commit, no publication

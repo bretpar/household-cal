@@ -243,6 +243,7 @@ export type Database = {
       }
       babysitter_access_profiles: {
         Row: {
+          calendar_editable: boolean
           created_at: string
           date_scope: Database["public"]["Enums"]["babysitter_date_scope"]
           family_id: string
@@ -250,6 +251,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          calendar_editable?: boolean
           created_at?: string
           date_scope?: Database["public"]["Enums"]["babysitter_date_scope"]
           family_id: string
@@ -257,6 +259,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          calendar_editable?: boolean
           created_at?: string
           date_scope?: Database["public"]["Enums"]["babysitter_date_scope"]
           family_id?: string
@@ -2712,6 +2715,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      caregiver_calendar_snapshot: {
+        Args: { _family: string }
+        Returns: string
+      }
       change_caregiver_google_calendar: {
         Args: {
           _calendar: string
@@ -2899,6 +2906,19 @@ export type Database = {
           _source?: string
         }
         Returns: string[]
+      }
+      mutate_caregiver_calendar_event: {
+        Args: {
+          _day: string
+          _delete: boolean
+          _event: string
+          _family: string
+          _input: Json
+          _scope: string
+          _snapshot: string
+          _user: string
+        }
+        Returns: string
       }
       mutate_caregiver_series: {
         Args: {

@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { endAfterStartChange } from "@/lib/event-duration";
+import { workInput, workInputInstant, workInputInstants, workOffset } from "@/lib/caregiver-timezone";
 import type { EventDraft } from "@/lib/calendar-store";
 import type { EventClipboard } from "@/lib/event-clipboard";
 import {
@@ -55,6 +56,7 @@ import {
 export type RecurrenceEndMode = "on" | "count" | "never";
 
 export interface EventFormState {
+  timezone?: string;
   title: string;
   date: string;
   endDate: string;
@@ -183,6 +185,7 @@ export function formStateFromOccurrence(occurrence: Occurrence): EventFormState 
         ? "custom"
         : "none";
   return {
+    ...(event.work_timezone ? { timezone: event.work_timezone } : {}),
     title: event.title,
     date,
     endDate: format(end, "yyyy-MM-dd"),
@@ -243,6 +246,7 @@ function formInstant(state: EventFormState, endpoint: "start" | "end") {
   const date = endpoint === "start" ? state.date : state.endDate;
   const time = endpoint === "start" ? state.startTime : state.endTime;
   const original = endpoint === "start" ? state.startInstant : state.endInstant;
+  if (state.timezone) return workInputInstant(`${date}T${time}`, state.timezone, original);
   if (original && format(new Date(original), "yyyy-MM-dd'T'HH:mm") === `${date}T${time}`) return original;
   return combine(date, time);
 }
@@ -568,8 +572,9 @@ export function validateFormState(
   }
   if (!state.date || !state.endDate) return "Choose a start and end date";
   if (state.endDate < state.date) return "The end date can't be before the start date";
-  if (!state.allDay && combine(state.endDate, state.endTime) <= combine(state.date, state.startTime)) {
-    return "The event must end after it starts";
+  if (!state.allDay) {
+    try { if (Date.parse(formInstant(state, "end")) <= Date.parse(formInstant(state, "start"))) return "The event must end after it starts"; }
+    catch (error) { return error instanceof Error ? error.message : "Choose valid event times"; }
   }
   // Childcare names the caregiver, so family members stay optional. So does a
   // Babysitter calendar event once a caregiver is assigned: the caregiver — not
@@ -660,7 +665,7 @@ export function EventFormFields({
   onChange: (next: EventFormState) => void;
   idPrefix?: string;
 }) {
-  const { members, styleFor, sources, categories, family } = useCalendar();
+  const { members, styleFor, sources, categories, family, caregiverShiftSettings } = useCalendar();
   // Advanced recurrence controls stay tucked away until the user asks for them.
   const [repeatOpen, setRepeatOpen] = useState(false);
   // Caregivers are family-member records internally but are not household
@@ -689,26 +694,27 @@ export function EventFormFields({
   const { canEdit } = useCalendar();
   const fetchShiftSettings = useServerFn(getShiftSettings);
   const shiftSettings = useQuery({
-    queryKey: ["shift-settings"],
+    queryKey: ["shift-settings", ...(caregiverShiftSettings ? [family?.id] : [])],
     queryFn: () => fetchShiftSettings(),
-    enabled: canEdit,
+    enabled: canEdit && !caregiverShiftSettings,
     staleTime: 5 * 60_000,
   }).data;
+  const effectiveShiftSettings = caregiverShiftSettings ?? shiftSettings;
   const showShift = onBabysitterCalendar;
   // Initialize new shifts from the household default, preserving the selection
   // when the user switches away and back.
   useEffect(() => {
-    if (!shiftSettings) return;
+    if (!effectiveShiftSettings) return;
     if (showShift && state.babysitter === undefined) {
-      const def = shiftSettings.default_member_id;
-      const ok = def && shiftSettings.caregivers.some((c) => c.family_member_id === def);
+      const def = effectiveShiftSettings.default_member_id;
+      const ok = def && effectiveShiftSettings.caregivers.some((c) => c.family_member_id === def);
       onChange({
         ...state,
         babysitter: ok ? { kind: "caregiver", family_member_id: def } : null,
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showShift, shiftSettings, state.babysitter]);
+  }, [showShift, effectiveShiftSettings, state.babysitter]);
   const shiftValue =
     state.babysitter?.kind === "caregiver"
       ? state.babysitter.family_member_id
@@ -725,9 +731,10 @@ export function EventFormFields({
       return;
     }
     try {
-      const start = combine(date, startTime);
+      const start = state.timezone ? workInputInstant(`${date}T${startTime}`, state.timezone, state.startInstant) : combine(date, startTime);
       const end = endAfterStartChange(formInstant(state, "start"), formInstant(state, "end"), start);
-      onChange({ ...state, date, startTime, startInstant: start, ...(end ? { endDate: format(new Date(end), "yyyy-MM-dd"), endTime: format(new Date(end), "HH:mm"), endInstant: end } : {}) });
+      const wallEnd = end && state.timezone ? workInput(end, state.timezone) : null;
+      onChange({ ...state, date, startTime, startInstant: start, ...(end ? { endDate: wallEnd?.slice(0, 10) ?? format(new Date(end), "yyyy-MM-dd"), endTime: wallEnd?.slice(11) ?? format(new Date(end), "HH:mm"), endInstant: end } : {}) });
     } catch { onChange({ ...state, date, startTime }); }
   };
 
@@ -855,6 +862,12 @@ export function EventFormFields({
       </div>
 
       {/* Secondary options share one quiet row beneath the prominent dates. */}
+      {state.timezone && !state.allDay && (["start", "end"] as const).map(endpoint => {
+        const wall = `${endpoint === "start" ? state.date : state.endDate}T${endpoint === "start" ? state.startTime : state.endTime}`;
+        const choices = workInputInstants(wall, state.timezone ?? "UTC");
+        if (choices.length < 2) return null;
+        return <div key={endpoint} className="flex flex-wrap items-center gap-2 text-sm"><span>{endpoint === "start" ? "Start" : "End"} time</span>{choices.map((instant, index) => <Button key={instant} variant={(endpoint === "start" ? state.startInstant : state.endInstant) === instant ? "secondary" : "outline"} size="sm" onClick={() => onChange({ ...state, [endpoint === "start" ? "startInstant" : "endInstant"]: instant })}>{index === 0 ? "First" : "Second"} · {workOffset(instant, state.timezone ?? "UTC")}</Button>)}</div>;
+      })}
       <div className="space-y-3 sm:space-y-3">
         <div className="grid min-h-12 grid-cols-2 divide-x divide-border-soft rounded-xl bg-surface-muted">
           <div className="flex min-w-0 items-center justify-between gap-2 px-3.5">
@@ -1166,22 +1179,22 @@ export function EventFormFields({
               <SelectValue placeholder="Choose a babysitter" />
             </SelectTrigger>
             <SelectContent>
-              {[...(shiftSettings?.caregivers ?? [])]
+              {[...(effectiveShiftSettings?.caregivers ?? [])]
                 .sort((a, b) =>
-                  a.family_member_id === shiftSettings?.default_member_id
+                  a.family_member_id === effectiveShiftSettings?.default_member_id
                     ? -1
-                    : b.family_member_id === shiftSettings?.default_member_id
+                    : b.family_member_id === effectiveShiftSettings?.default_member_id
                       ? 1
                       : 0,
                 )
                 .map((c) => (
                   <SelectItem key={c.family_member_id} value={c.family_member_id}>
                     {c.name}
-                    {c.family_member_id === shiftSettings?.default_member_id ? " · Default" : ""}
+                    {c.family_member_id === effectiveShiftSettings?.default_member_id ? " · Default" : ""}
                   </SelectItem>
                 ))}
               {state.babysitter?.kind === "caregiver" &&
-              !shiftSettings?.caregivers.some(
+              !effectiveShiftSettings?.caregivers.some(
                 (c) => c.family_member_id === shiftValue,
               ) ? (
                 // Legacy assignment to a caregiver no longer active: show it, never offer it.

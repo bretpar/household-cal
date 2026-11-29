@@ -157,7 +157,7 @@ type RlsDb = { from: (table: string) => any };
 export interface BabysitterSetup {
   calendars: { id: string; name: string }[];
   family_members: { id: string; name: string }[];
-  profiles: { family_user_id: string; date_scope: "all_permitted" | "shift_days_only"; calendar_ids: string[] }[];
+  profiles: { family_user_id: string; date_scope: "all_permitted" | "shift_days_only"; calendar_editable: boolean; calendar_ids: string[] }[];
 }
 
 /** Owner-only: everything needed to configure babysitter access (RLS enforces owner). */
@@ -172,7 +172,7 @@ export const getBabysitterSetup = createServerFn({ method: "GET" })
     const [cals, members, profiles, links] = await Promise.all([
       db.from("calendar_sources").select("id, name, calendar_kind, active").eq("family_id", current.familyId).order("sort_order"),
       db.from("family_members").select("id, name, active").eq("family_id", current.familyId).order("sort_order"),
-      db.from("babysitter_access_profiles").select("family_user_id, date_scope").eq("family_id", current.familyId),
+      db.from("babysitter_access_profiles").select("family_user_id, date_scope, calendar_editable").eq("family_id", current.familyId),
       db.from("babysitter_access_calendars").select("family_user_id, calendar_source_id"),
     ]);
     for (const r of [cals, members, profiles, links]) if (r.error) throw r.error;
@@ -184,6 +184,7 @@ export const getBabysitterSetup = createServerFn({ method: "GET" })
       profiles: (profiles.data ?? []).map((p: any) => ({
         family_user_id: p.family_user_id,
         date_scope: p.date_scope,
+        calendar_editable: p.calendar_editable === true,
         calendar_ids: (links.data ?? [])
           .filter((l: any) => l.family_user_id === p.family_user_id)
           .map((l: any) => l.calendar_source_id),
@@ -200,12 +201,14 @@ export const setBabysitterAccess = createServerFn({ method: "POST" })
     family_member_id?: string | null;
     date_scope?: string;
     calendar_ids?: string[];
+    calendar_editable?: boolean;
   }) => ({
     membership_id: String(d.membership_id),
     enabled: Boolean(d.enabled),
     family_member_id: d.family_member_id ? String(d.family_member_id) : null,
     date_scope: d.date_scope === "all_permitted" ? ("all_permitted" as const) : ("shift_days_only" as const),
     calendar_ids: Array.isArray(d.calendar_ids) ? d.calendar_ids.map(String) : [],
+    ...(typeof d.calendar_editable === "boolean" ? { calendar_editable: d.calendar_editable } : {}),
   }))
   .handler(async ({ data, context }) => {
     const db = context.supabase as unknown as RlsDb;
@@ -241,5 +244,9 @@ export const setBabysitterAccess = createServerFn({ method: "POST" })
       _calendar_ids: data.calendar_ids,
     });
     if (rpcError) throw new Error(rpcError.message);
+    if (data.calendar_editable !== undefined) {
+      const permission = await db.from("babysitter_access_profiles").update({ calendar_editable: data.calendar_editable }).eq("family_user_id", fu.id).eq("family_id", fu.family_id);
+      if (permission.error) throw new Error(permission.error.message);
+    }
     return { ok: true };
   });

@@ -136,6 +136,11 @@ export interface EventParticipant {
 }
 
 export interface CalendarEvent {
+  /** Server-sanitized connected-caregiver occurrence identity; never a recurring master. */
+  caregiver_event_id?: string;
+  caregiver_occurrence_day?: string;
+  caregiver_single_occurrence?: boolean;
+  caregiver_full_span?: boolean;
   /** Independent caregiver workspace zone; absent for existing household calendars. */
   work_timezone?: string;
   id: string;

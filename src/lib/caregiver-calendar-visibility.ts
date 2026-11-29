@@ -13,6 +13,9 @@ export function authorizedCalendarSlices(events: CalendarEvent[], dates: Set<str
       const dayStart = fromZonedTime(`${key}T00:00:00`, timezone).getTime();
       const dayEnd = fromZonedTime(`${next}T00:00:00`, timezone).getTime();
       return { ...event, id: `${event.id}::visible:${key}`, read_only: true, shift_gate: false, work_timezone: timezone,
+        caregiver_event_id: event.caregiver_event_id ?? event.id,
+        caregiver_occurrence_day: event.caregiver_occurrence_day ?? key,
+        caregiver_full_span: event.all_day ? first === key && last === key : start >= dayStart && end <= dayEnd,
         start_at: event.all_day ? `${key}T00:00:00Z` : new Date(Math.max(start, dayStart)).toISOString(),
         end_at: event.all_day ? `${key}T23:59:59Z` : new Date(Math.min(end, dayEnd)).toISOString() };
     });

@@ -95,6 +95,7 @@ export async function loadSecureCaregiverOccurrences(
   trace?: VisibilityTrace,
   range?: { from: string; to: string },
   standalone = false,
+  authorizedDates?: Set<string>,
 ): Promise<CalendarEvent[]> {
   const note = (id: string, why: string) => { if (trace && !trace.decisions[id]) trace.decisions[id] = why; };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -141,6 +142,7 @@ export async function loadSecureCaregiverOccurrences(
     for (const d of dates) for (const k of spanKeys(d, e, tz)) authorized.add(k);
   }
   if (trace) { trace.authorized = authorized.has(trace.date); trace.shiftEventIds = [...ownIds]; }
+  for (const key of authorized) authorizedDates?.add(key);
   if (authorized.size === 0) return [];
 
   const evRes = await admin
@@ -183,6 +185,9 @@ export async function loadSecureCaregiverOccurrences(
       const endIso = e.all_day ? `${k}T23:59:59Z` : new Date(startMs + dur).toISOString();
       out.push({
         id: `${e.id}::${k}`,
+        caregiver_event_id: e.id,
+        caregiver_occurrence_day: k,
+        caregiver_single_occurrence: true,
         family_id: familyId,
         calendar_source_id: e.calendar_source_id,
         display_mode: source.display_mode as DisplayMode,
@@ -244,6 +249,7 @@ export async function loadSecureCaregiverOccurrences(
     const ids = ((e.event_members ?? []) as { family_member_id: string }[]).map((l) => l.family_member_id);
     out.push({
       id: e.id, family_id: familyId, calendar_source_id: e.calendar_source_id,
+      caregiver_event_id: e.id,
       display_mode: source.display_mode as DisplayMode, read_only: true,
       source_color: styled ? ((source.color ?? null) as MemberColor | null) : null,
       source_icon: styled ? (source.display_icon ?? null) : null,
