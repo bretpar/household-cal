@@ -150,6 +150,10 @@ async function resolveGuardUncached(pathname: string, gen: number) {
       setVerifiedMembership(null);
       return { user: data.user, family_id: null, independent_caregiver: true };
     }
+    // Caregivers with a private workspace use one combined Today/Calendar for every family.
+    if (resolved.independent_caregiver && resolved.role === "viewer" && (pathname === "/today" || pathname.startsWith("/calendar"))) {
+      return { redirectTo: pathname === "/today" ? ("/caregiver/today" as const) : ("/caregiver/calendar" as const) };
+    }
     if (pathname.startsWith("/caregiver")) return { redirectTo: "/onboarding" as const };
     if (!resolved.family_id && !onOnboarding) return { redirectTo: "/onboarding" as const };
     if (resolved.family_id && onOnboarding && !(resolved.role === "owner" && hasCalendarSetup(user.id, resolved.family_id))) {

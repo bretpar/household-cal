@@ -163,11 +163,15 @@ export async function loadFamilyBundle(
   userId: string,
   secureOccurrences?: (familyId: string, sources: CalendarSource[], range?: EventRange) => Promise<CalendarEvent[]>,
   range?: EventRange,
+  onlyFamilyId?: string,
 ): Promise<FamilyBundle> {
-  const { data: memberships, error: mErr } = await db
+  let membershipQuery = db
     .from("family_users")
     .select("family_id, role, families(id, name, babysitter_calendar_source_id)")
-    .eq("user_id", userId)
+    .eq("user_id", userId);
+  // Explicit household scope (still bound to the caller's own membership row).
+  if (onlyFamilyId) membershipQuery = membershipQuery.eq("family_id", onlyFamilyId);
+  const { data: memberships, error: mErr } = await membershipQuery
     .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);

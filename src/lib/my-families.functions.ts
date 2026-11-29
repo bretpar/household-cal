@@ -51,3 +51,42 @@ export const setActiveHousehold = createServerFn({ method: "POST" }).middleware(
     if (error) throw new Error("Could not switch households");
     return { ok: true };
   });
+
+export interface ConnectedHouseholdCalendar { family_id: string; name: string; events: import("@/lib/family-data").CalendarEvent[] }
+
+/**
+ * Read-only events from every household where the caller is a linked babysitter,
+ * each loaded with that household's own membership, RLS and visibility rules.
+ * Phase 3 can add per-household write permissions here without changing callers.
+ */
+export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ from: z.string().datetime(), to: z.string().datetime() }))
+  .handler(async ({ data, context }): Promise<{ households: ConnectedHouseholdCalendar[] }> => {
+    if (Date.parse(data.to) <= Date.parse(data.from) || Date.parse(data.to) - Date.parse(data.from) > 120 * 86400000) throw new Error("Choose a shorter date range");
+    const db = context.supabase;
+    const { data: rows, error } = await db.from("family_users").select("id, family_id, role, family_member_id").eq("user_id", context.userId).eq("role", "viewer");
+    if (error) throw new Error("Could not load connected families");
+    const ids = (rows ?? []).filter((r) => r.family_member_id).map((r) => r.id);
+    if (!ids.length) return { households: [] };
+    const { data: profiles, error: pErr } = await db.from("babysitter_access_profiles").select("family_user_id").in("family_user_id", ids);
+    if (pErr) throw new Error("Could not load connected families");
+    const linked = new Set((profiles ?? []).map((p) => p.family_user_id));
+    const { loadFamilyBundle } = await import("@/lib/calendar-ops");
+    const { loadSecureCaregiverOccurrences } = await import("@/lib/caregiver-occurrences.server");
+    const range = { from: data.from, to: data.to };
+    const households: ConnectedHouseholdCalendar[] = [];
+    for (const row of (rows ?? []).filter((r) => linked.has(r.id))) {
+      const bundle = await loadFamilyBundle(db as never, context.userId,
+        (familyId, sources, r) => loadSecureCaregiverOccurrences(context.userId, familyId, sources, undefined, r), range, row.family_id);
+      if (!bundle.family || bundle.family.id !== row.family_id) continue;
+      households.push({
+        family_id: row.family_id,
+        name: bundle.family.name,
+        // Fail closed: drop events that would need client-side shift-day narrowing and coverage backgrounds.
+        events: bundle.events
+          .filter((e) => !(e as { shift_gate?: boolean }).shift_gate && e.display_mode === "events")
+          .map((e) => ({ ...e, read_only: true })),
+      });
+    }
+    return { households };
+  });
