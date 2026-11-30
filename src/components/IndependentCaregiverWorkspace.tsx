@@ -275,7 +275,19 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         const { schedule, scheduleTouched, expectedSchedule, ...contact } = clientForm;
         const nextSchedule = schedule.frequency ? { frequency: schedule.frequency, anchor_date: schedule.frequency === "monthly" ? null : schedule.anchor_date || null } : null;
         // Only an explicit schedule change (or a new contact) sends schedule fields.
-        const saved = await saveClient({ data: { ...contact, ...(scheduleTouched || !contact.id ? { schedule: nextSchedule, expectedSchedule } : {}) } });
+        let saved;
+        try {
+          saved = await saveClient({ data: { ...contact, ...(scheduleTouched || !contact.id ? { schedule: nextSchedule, expectedSchedule } : {}) } });
+        } catch (error) {
+          // Schedule conflict: refetch the persisted contact so reopening shows the newer schedule; never retry or overwrite.
+          if (contact.id && error instanceof Error && error.message.includes("schedule changed elsewhere") && getVerifiedMembership() === scope) {
+            await Promise.all([
+              queryClient.invalidateQueries({ queryKey: ["caregiver-work", scope.userId] }),
+              queryClient.invalidateQueries({ queryKey: ["caregiver-timesheet", scope.userId, contact.id] }),
+            ]);
+          }
+          throw error;
+        }
         await reconcileCaregiverContact(queryClient, scope.userId, saved, () => getVerifiedMembership() === scope);
       }, "Family saved", () => setClientForm(null)); }}>
         <div className="space-y-1"><Label htmlFor="client-name">Family name</Label><Input id="client-name" className="h-12 scroll-my-32 text-base md:text-base" required maxLength={160} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} /></div>
