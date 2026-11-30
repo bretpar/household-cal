@@ -5,13 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { summarySecondaryAction } from "@/components/BabysitterTimesheetPresentation";
+import { summaryAction, summarySecondaryAction } from "@/components/BabysitterTimesheetPresentation";
 import { buildTimesheetPdf, pdfFileName, timesheetShareMessage, timesheetShareSubject, type TimesheetDoc } from "@/lib/caregiver-timesheet-pdf";
 import { canShareNativeFile, canShareWebFile, shareNativePdf } from "@/lib/native-file-share";
 
 /** Presentation-only export: the caller provides its already-authorized, saved rows. */
-export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabled = false, email = "" }: {
+export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabled = false, email = "", emailAction = false }: {
   doc: TimesheetDoc | null; statusKey: string; scopeKey: string; disabled?: boolean; email?: string;
+  /** Independent contacts: show a primary "Email timesheet" draft action. */ emailAction?: boolean;
 }) {
   const [native, setNative] = useState(false);
   const [webShare, setWebShare] = useState(false);
@@ -59,19 +60,21 @@ export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabl
     }
   };
   return <>
+    {emailAction && <Button disabled={!doc || disabled} className={summaryAction} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Email timesheet</Button>}
     <div className="grid grid-cols-2 gap-2">
       <Button variant="ghost" disabled={!doc || disabled} className={summarySecondaryAction} onClick={() => void download()}><Download className="size-4 shrink-0" />Download PDF</Button>
       {native || webShare ? <Button variant="ghost" className={summarySecondaryAction} disabled={!doc || disabled || (!native && !prepared)} onClick={share}><Share className="size-4 shrink-0" />Share PDF</Button>
-        : <Button variant="ghost" className={summarySecondaryAction} disabled={!doc || disabled} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Email PDF</Button>}
+        : emailAction ? null : <Button variant="ghost" className={summarySecondaryAction} disabled={!doc || disabled} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Email PDF</Button>}
     </div>
     {failedPreparation && <Button variant="ghost" className="w-full text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" onClick={() => setRetry(n => n + 1)}>Retry preparing PDF</Button>}
     <Dialog open={sharing !== null} onOpenChange={open => { if (!open) setSharing(null); }}>
-      <DialogContent className="sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>Email PDF</DialogTitle><DialogDescription>This browser cannot attach files automatically. Download the PDF, then attach it to the email draft before sending.</DialogDescription></DialogHeader>
+      <DialogContent className="sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{emailAction ? "Email timesheet" : "Email PDF"}</DialogTitle><DialogDescription>We'll save the PDF and open a draft in your email app. Email drafts can't attach files automatically, so attach the saved PDF yourself. Nothing is sent until you press Send in your email app.</DialogDescription></DialogHeader>
         {doc && sharing !== null && <form className="space-y-4" onSubmit={async e => {
           e.preventDefault(); if (!await download()) return;
           window.location.href = `mailto:${encodeURIComponent(sharing.trim())}?subject=${encodeURIComponent(timesheetShareSubject(doc))}&body=${encodeURIComponent(timesheetShareMessage(doc))}`;
           setSharing(null);
-        }}><div className="space-y-1"><Label htmlFor="timesheet-share-email">Send to</Label><Input id="timesheet-share-email" type="email" required value={sharing} onChange={e => setSharing(e.target.value)} /></div><Button type="submit" className="w-full" disabled={disabled}>Download PDF and open email</Button><p className="text-xs text-muted-foreground">Attach {pdfFileName(doc)} from Downloads.</p></form>}
+          toast("Email draft opened. Attach the PDF and send it from your email app.", { duration: 6000 });
+        }}><div className="space-y-1"><Label htmlFor="timesheet-share-email">Send to</Label><Input id="timesheet-share-email" type="email" required placeholder="name@example.com" value={sharing} onChange={e => setSharing(e.target.value)} /></div><Button type="submit" className="w-full" disabled={disabled}>Save PDF and open email draft</Button><p className="text-xs text-muted-foreground">Attach {pdfFileName(doc)} from {native ? "Files" : "Downloads"} before sending.{!email ? " This family has no saved email, so enter a recipient." : ""}</p></form>}
       </DialogContent>
     </Dialog>
   </>;

@@ -18,7 +18,7 @@ import { workDate, workInput, workInputInstant } from "@/lib/caregiver-timezone"
 import type { CaregiverClient, WorkShift } from "@/lib/independent-caregiver";
 import { addDaysKey, payPeriodFor, DEFAULT_PAY_SETTINGS, type PaySettings } from "@/lib/timesheet-periods";
 
-export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void }) {
+export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule, familyOptions, selectedFamily, onFamilySelect }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
   const load = useServerFn(getCaregiverTimesheet);
   const save = useServerFn(saveCaregiverActual);
   const [clientId, setClientId] = useState(() => clients.find(c => !c.archived)?.id ?? clients[0]?.id ?? "");
@@ -58,7 +58,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
   };
   if (!clients.length) return <p className="text-muted-foreground">Add a family contact in Settings to start a timesheet.</p>;
   if (!schedule) return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
-    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyPicker ? clients : []} familyId={clientId} onFamilyChange={setClientId}
+    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyOptions ?? (familyPicker ? clients : [])} familyId={familyOptions ? selectedFamily ?? clientId : clientId} onFamilyChange={familyOptions && onFamilySelect ? onFamilySelect : setClientId}
       period="No pay period yet" previous={() => {}} next={() => {}} loading={false}>
       <BabysitterTimesheetPdfActions doc={null} statusKey="" scopeKey={`${userId}:${clientId}:unconfigured`} disabled email="" />
     </TimesheetSummaryCard>
@@ -69,15 +69,15 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
     </div>
   </section>;
   return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
-    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyPicker ? clients : []} familyId={clientId} onFamilyChange={setClientId}
+    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyOptions ?? (familyPicker ? clients : [])} familyId={familyOptions ? selectedFamily ?? clientId : clientId} onFamilyChange={familyOptions && onFamilySelect ? onFamilySelect : setClientId}
       period={compactPeriod(period.start, period.end)} previous={() => setPeriodOffset(periodOffset - 1)} next={() => setPeriodOffset(periodOffset + 1)}
-      loading={!sheet.data}>
+      loading={!sheet.data && !sheet.isError}>
       <dl className="grid grid-cols-3 gap-2 sm:gap-3">
         <SummaryStat label="Total" value={`${formatHoursValue(totals.effective)} hrs`} />
         <SummaryStat label="Scheduled" value={`${formatHoursValue(totals.scheduled)} hrs`} />
         <SummaryStat label="Difference" value={`${diff > 0 ? "+" : diff < 0 ? "−" : ""}${formatHoursValue(Math.abs(diff))} hrs`} />
       </dl>
-      <BabysitterTimesheetPdfActions doc={doc} statusKey={statusKey} scopeKey={`${userId}:${clientId}:${fromIso}:${toIso}`} disabled={sheet.isFetching} email={sheet.data?.client.email ?? ""} />
+      <BabysitterTimesheetPdfActions doc={doc} statusKey={statusKey} scopeKey={`${userId}:${clientId}:${fromIso}:${toIso}`} disabled={sheet.isFetching || !sheet.data} email={sheet.data?.client.email ?? ""} emailAction />
     </TimesheetSummaryCard>
     {sheet.isError && <div role="alert" className="space-y-2 rounded-2xl border border-border-soft bg-card p-4"><p className="text-destructive">Could not load this timesheet.</p><Button variant="outline" onClick={() => void sheet.refetch()}>Try again</Button></div>}
     {sheet.data && <>

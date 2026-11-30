@@ -20,14 +20,14 @@ export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyC
   period: string; previous: () => void; next: () => void; nextDisabled?: boolean; current?: (() => void) | undefined; loading?: boolean; children: ReactNode;
 }) {
   return <div className="bg-summary space-y-3 overflow-hidden rounded-3xl p-4 text-primary-foreground sm:p-6" aria-busy={loading}>
-    <header className="grid grid-cols-1 items-start gap-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-2">
-      <div className="min-w-0">
+    <header className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0">
+      <div className="min-w-0 max-w-full flex-[1_1_12rem]">
         {families && families.length > 1 && onFamilyChange ? <Select value={familyId ?? ""} onValueChange={onFamilyChange}>
           <SelectTrigger aria-label="Family" className="h-auto min-h-11 w-auto max-w-full min-w-0 justify-start gap-1.5 border-0 bg-transparent px-0 text-left text-lg font-bold shadow-none [&>span]:line-clamp-none [&>span]:whitespace-normal [&>span]:break-words [&>svg]:shrink-0"><SelectValue /></SelectTrigger>
           <SelectContent>{families.map(f => <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>)}</SelectContent>
         </Select> : <h2 className="break-words pt-2 text-lg font-bold leading-tight sm:text-[22px]">{familyName}</h2>}
       </div>
-      <div className="min-w-0 justify-self-start text-right sm:justify-self-end">
+      <div className="ml-auto shrink-0 text-right">
         <div className="grid grid-cols-[2.75rem_auto_2.75rem] items-center">
           <Button variant="ghost" size="icon" className="size-11 hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Previous period" onClick={previous}><ChevronLeft className="size-4" /></Button>
           <span className="text-xs font-semibold tabular-nums sm:text-sm">{period || "Loading…"}</span>

@@ -59,10 +59,12 @@ export const fmtTime = (iso: string | null, tz: string) =>
 
 const SelectedFamily = createContext<{ userId: string; familyId: string; name: string } | null>(null);
 
-export function HouseholdCaregiverTimesheet({ userId, familyId, name, period }: { userId?: string; familyId?: string; name?: string; period?: string }) {
+export function HouseholdCaregiverTimesheet({ userId, familyId, name, period, familyOptions, selectedFamily, onFamilySelect }: { userId?: string; familyId?: string; name?: string; period?: string; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
   const selected = userId && familyId ? { userId, familyId, name: name ?? "Family" } : null;
-  return <SelectedFamily.Provider value={selected}><TimesheetPage key={familyId ?? "current"} period={period} /></SelectedFamily.Provider>;
+  const picker = familyOptions && onFamilySelect ? { families: familyOptions, familyId: selectedFamily ?? "", onFamilyChange: onFamilySelect } : null;
+  return <FamilyPicker.Provider value={picker}><SelectedFamily.Provider value={selected}><TimesheetPage key={familyId ?? "current"} period={period} /></SelectedFamily.Provider></FamilyPicker.Provider>;
 }
+const FamilyPicker = createContext<{ families: { id: string; name: string }[]; familyId: string; onFamilyChange: (id: string) => void } | null>(null);
 
 function TimesheetPage({ period }: { period: string | undefined }) {
   const selected = useContext(SelectedFamily);
@@ -135,6 +137,7 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
   sheet: (TimesheetView & { offset: number; can_next: boolean }) | undefined; familyName: string; scopeKey: string;
   preview: Record<string, number>; now: number; statusRevalidated: boolean; previous: () => void; next: () => void; current: () => void;
 }) {
+  const picker = useContext(FamilyPicker);
   const selected = useContext(SelectedFamily);
   const draftScope = selected ? `${selected.userId}:${selected.familyId}` : undefined;
   const qc = useQueryClient();
@@ -158,7 +161,7 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
   });
   const label = !sheet ? "Submit Timesheet" : sheet.status === "submitted" ? "Awaiting Review" : sheet.status === "needs_correction" ? "Resubmit Timesheet" : sheet.status === "approved" ? "Approved" : sheet.status === "closed" ? "Closed" : "Submit Timesheet";
   return <>
-    <TimesheetSummaryCard familyName={familyName} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={sheet?.offset !== 0 ? current : undefined} loading={!sheet}>
+    <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={sheet?.offset !== 0 ? current : undefined} loading={!sheet}>
       <dl className="grid grid-cols-3 gap-2"><SummaryStat label="Total" value={formatHoursLabel(total)} /><SummaryStat label="Scheduled" value={formatHoursLabel(scheduled)} /><SummaryStat label="Difference" value={`${total > scheduled ? "+" : ""}${formatHoursLabel(total - scheduled)}`} /></dl>
       <PaidSummary entries={entries} total={total} className="text-xs text-primary-foreground/80" />
       {!sheet?.upcoming && <Button className={summaryAction} disabled={!editable || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Submitting…" : label}</Button>}
