@@ -17,7 +17,12 @@ const rpc = vi.hoisted(() => vi.fn(async (name: string, args: Record<string, unk
   state.written = true;
   return { data: "event-new", error: null };
 }));
-vi.mock("../src/integrations/supabase/client.server", () => ({ supabaseAdmin: { rpc } }));
+vi.mock("../src/integrations/supabase/client.server", () => ({ supabaseAdmin: { rpc, from: (table: string) => {
+  const data = table === "events" ? { id: "event-original", calendar_source_id: "calendar", recurrence_rule: null }
+    : { assignment: "caregiver", assignee_member_id: "another-caregiver" };
+  const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data, error: null }) };
+  return q;
+} } }));
 vi.mock("../src/lib/calendar.functions", () => ({ shiftMembersOrNull: async () => [], openReconcile: async () => "hold", releaseReconcile: async () => {}, finishReconcile: async () => {} }));
 vi.mock("../src/lib/google/push.server", () => ({ pushWithDeadline: async () => "pending" }));
 vi.mock("../src/lib/caregiver-occurrences.server", () => ({ loadSecureCaregiverOccurrences: async () => [] }));
@@ -61,5 +66,11 @@ describe("snapshot-consistent caregiver date authorization", () => {
     state.narrowAt = "before-mutation";
     await expect(mutateCaregiverEvent(db(), "caregiver", request)).rejects.toThrow("Calendar or access changed");
     expect(state.written).toBe(false);
+  });
+  it("rejects another caregiver's shift even when the listing offers an editing hint", async () => {
+    await expect(mutateCaregiverEvent(db(), "caregiver", { ...request, event_id: "event-original" }))
+      .rejects.toThrow("Another caregiver's shift cannot be changed");
+    expect(state.written).toBe(false);
+    expect(rpc).not.toHaveBeenCalledWith("mutate_caregiver_calendar_event", expect.anything());
   });
 });

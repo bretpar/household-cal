@@ -112,11 +112,8 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
       } catch { /* Not eligible: no badge, and the timesheet endpoint still enforces access. */ }
       const { caregiverWritableSource } = await import("./caregiver-event-permissions");
       const writable = new Set(bundle.sources.filter(caregiverWritableSource).map(s => s.id));
-      // Assignment identity is used only to prevent editing another caregiver's shift.
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const assignments = await supabaseAdmin.from("babysitter_shifts").select("event_id,assignment,assignee_member_id").eq("family_id", row.family_id);
-      if (assignments.error) throw new Error("Could not verify event permissions");
-      const otherShifts = new Set(assignments.data.filter(s => s.assignment !== "caregiver" || s.assignee_member_id !== row.family_member_id).map(s => s.event_id));
+      // Listing hints use only authorized calendar/date access, never privileged
+      // assignment identities. The mutation still enforces shift ownership server-side.
       const visibleEvents = (restricted ?? bundle.events).filter((e) => e.display_mode === "events");
       const referenced = new Set(visibleEvents.flatMap((e) => e.member_ids ?? []));
       households.push({
@@ -128,7 +125,7 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
         members: bundle.members.filter((m) => referenced.has(m.id)).map((m) => ({ id: m.id, initial: m.initial, color: m.color })),
         member_count: bundle.members.length,
         events: visibleEvents
-          .map((e) => ({ ...e, read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || otherShifts.has(e.caregiver_event_id ?? e.id) || (restricted !== null && e.caregiver_full_span !== true) })),
+          .map((e) => ({ ...e, read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || (restricted !== null && e.caregiver_full_span !== true) })),
       });
     }
     if ((await readAccess()).signature !== signature) throw new Error("Calendar access changed. Refresh to load current permissions.");
