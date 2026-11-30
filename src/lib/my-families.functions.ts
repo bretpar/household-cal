@@ -52,7 +52,9 @@ export const setActiveHousehold = createServerFn({ method: "POST" }).middleware(
     return { ok: true };
   });
 
-export interface ConnectedHouseholdCalendar { family_id: string; name: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[] }
+export interface ConnectedHouseholdCalendar { family_id: string; name: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[];
+  /** Badge projection for members on authorized events only; member_count sizes this household's "All" badge. */
+  members: { id: string; initial: string; color: string }[]; member_count: number }
 
 /**
  * Authorized events from every household where the caller is a linked babysitter,
@@ -102,14 +104,17 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
       const assignments = await supabaseAdmin.from("babysitter_shifts").select("event_id,assignment,assignee_member_id").eq("family_id", row.family_id);
       if (assignments.error) throw new Error("Could not verify event permissions");
       const otherShifts = new Set(assignments.data.filter(s => s.assignment !== "caregiver" || s.assignee_member_id !== row.family_member_id).map(s => s.event_id));
+      const visibleEvents = (restricted ?? bundle.events).filter((e) => e.display_mode === "events");
+      const referenced = new Set(visibleEvents.flatMap((e) => e.member_ids ?? []));
       households.push({
         family_id: row.family_id,
         name: bundle.family.name,
         timesheets_active: timesheetsActive,
         calendar_editable: editable && writable.size > 0,
         // Restricted households use only server-authorized per-date slices, never client gates.
-        events: (restricted ?? bundle.events)
-          .filter((e) => e.display_mode === "events")
+        members: bundle.members.filter((m) => referenced.has(m.id)).map((m) => ({ id: m.id, initial: m.initial, color: m.color })),
+        member_count: bundle.members.length,
+        events: visibleEvents
           .map((e) => ({ ...e, read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || otherShifts.has(e.caregiver_event_id ?? e.id) || (restricted !== null && e.caregiver_full_span !== true) })),
       });
     }

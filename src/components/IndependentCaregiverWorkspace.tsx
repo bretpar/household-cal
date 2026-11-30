@@ -103,19 +103,51 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const timezone = zone.data;
   const anchor = selectedAnchor ?? new Date(0);
   const rangeAnchor = tab === "today" && timezone ? workDate(clock, timezone) : tab === "calendar" && view === "month" && !isMobile ? visibleMonth ?? anchor : anchor;
-  const from = tab === "today" ? startOfDay(rangeAnchor) : tab === "calendar" ? addDays(startOfWeek(startOfMonth(rangeAnchor)), -28) : startOfWeek(startOfMonth(rangeAnchor));
-  const to = tab === "today" ? addDays(from, 3) : addDays(endOfWeek(endOfMonth(rangeAnchor)), tab === "calendar" ? 29 : 1);
+  // Calendar ranges cover the whole visible grid plus a buffer; one formula keeps prefetched and
+  // displayed keys identical so cached months render immediately.
+  const rangeFor = (a: Date) => tab === "today"
+    ? { from: startOfDay(a), to: addDays(startOfDay(a), 3) }
+    : tab === "calendar" ? { from: addDays(startOfWeek(startOfMonth(a)), -28), to: addDays(endOfWeek(endOfMonth(a)), 29) }
+    : { from: startOfWeek(startOfMonth(a)), to: addDays(endOfWeek(endOfMonth(a)), 1) };
+  const { from, to } = rangeFor(rangeAnchor);
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
   const loadFamilies = useServerFn(listMyFamilies);
   const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), enabled: Boolean(identity.data) });
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
-  const connected = useQuery({ queryKey: ["caregiver-connected", identity.data, from.toISOString(), to.toISOString()],
-    queryFn: () => loadConnected({ data: { from: from.toISOString(), to: to.toISOString() } }), enabled: Boolean(identity.data && timezone), staleTime: 60_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
-  const workspace = useQuery({ queryKey: ["caregiver-work", identity.data, from.toISOString(), to.toISOString()],
-    queryFn: () => load({ data: { from: from.toISOString(), to: to.toISOString() } }), enabled: Boolean(identity.data && timezone && selectedAnchor),
+  const connectedOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-connected", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => loadConnected({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }), staleTime: 60_000, gcTime: 5 * 60_000 });
+  const workOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-work", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
+    queryFn: ({ signal }: { signal: AbortSignal }) => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }), staleTime: 60_000, gcTime: 5 * 60_000 });
+  // Rapid month taps: a cached range fetches/renders at once; an uncached one waits briefly so only
+  // the month the user stops on is requested. Separate keys mean late responses never fill another month.
+  const rangeKey = `${from.toISOString()}|${to.toISOString()}`;
+  const cached = Boolean(queryClient.getQueryData(connectedOptions({ from, to }).queryKey) && queryClient.getQueryData(workOptions({ from, to }).queryKey));
+  const [settledKey, setSettledKey] = useState(rangeKey);
+  useEffect(() => {
+    if (cached) { setSettledKey(rangeKey); return; }
+    const id = window.setTimeout(() => setSettledKey(rangeKey), 250);
+    return () => window.clearTimeout(id);
+  }, [rangeKey, cached]);
+  const rangeReady = cached || settledKey === rangeKey;
+  const sameUser = (previousQuery: { queryKey: readonly unknown[] } | undefined) => previousQuery?.queryKey[1] === identity.data;
+  const connected = useQuery({ ...connectedOptions({ from, to }), enabled: Boolean(identity.data && timezone && rangeReady), refetchInterval: 60_000, refetchOnWindowFocus: true,
+    placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
+  const workspace = useQuery({ ...workOptions({ from, to }), enabled: Boolean(identity.data && timezone && selectedAnchor && rangeReady),
     // Keep the scroller/editor mounted while its bounded window advances, but
     // never carry another account's cached rows into the next identity.
-    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === identity.data ? previous : undefined });
+    placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
+  // The displayed range is "loaded" only when both its own queries succeeded (not placeholders).
+  const rangeLoading = !connected.isSuccess || connected.isPlaceholderData || !workspace.isSuccess || workspace.isPlaceholderData;
+  // After the displayed month loads, warm previous and next two months in the background.
+  useEffect(() => {
+    if (tab !== "calendar" || rangeLoading || !identity.data) return;
+    for (const step of [-1, 1, 2]) {
+      const r = rangeFor(addMonths(rangeAnchor, step));
+      void queryClient.prefetchQuery(connectedOptions(r));
+      void queryClient.prefetchQuery(workOptions(r));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, rangeKey, rangeLoading, identity.data]);
   const clients = (workspace.data?.clients ?? []) as CaregiverClient[];
   const shifts = workspace.data?.shifts ?? [];
   const activeClients = clients.filter(c => !c.archived);
@@ -135,14 +167,17 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     submission.current = true; setBusy(true);
     try {
       await action(); close?.(); toast.success(message, { duration: 2000 });
-      try { await workspace.refetch({ throwOnError: true }); }
+      try { await queryClient.invalidateQueries({ queryKey: ["caregiver-work", identity.data] }, { throwOnError: true }); }
       catch { toast.error("Saved, but the calendar could not refresh. Reload before making another edit."); }
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save your changes"); }
     finally { submission.current = false; setBusy(false); }
   };
   const households = (families.data?.households.filter(h => h.caregiver && h.role === "viewer") ?? []).map(h =>
-    connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], timesheets_active: false, calendar_editable: false });
+    connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], members: [], member_count: 0, timesheets_active: false, calendar_editable: false });
   const events = filterCaregiverFamilies([...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))], selectedFamily);
+  // While the displayed range is still loading, show no rows from another range: dots, pills and
+  // agenda rows appear together once that range's own authorized data arrives.
+  const shownEvents = rangeLoading ? [] : events;
   const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }); };
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
@@ -205,16 +240,16 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         {tab !== "settings" && <div className="flex flex-wrap gap-2">{households.some(h => h.calendar_editable) && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
-      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily}
+      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={connected.isError || workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily}
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
-          await workspace.refetch();
+          await queryClient.invalidateQueries({ queryKey: ["caregiver-work", identity.data] });
         }}>
         {(tab === "today" || tab === "calendar") && <Select value={selectedFamily ?? "all"} onValueChange={family => setSelectedFamily(family === "all" ? null : family)}><SelectTrigger aria-label="Calendar family" className="w-full shrink-0 sm:w-64"><SelectValue placeholder="All Families" /></SelectTrigger><SelectContent><SelectItem value="all">All Families</SelectItem>{households.map(h => <SelectItem key={h.family_id} value={`household:${h.family_id}`}>{h.name}</SelectItem>)}{clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>}
         {tab === "today" && <>
-          <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{workspace.isFetching ? "Updating…" : null}</p>
-          <AgendaView anchor={today} events={events} selectedMembers={[]} days={3} />
+          <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
+          <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !connected.isError && !workspace.isError} loadError={workspace.isError || connected.isError} />
         </>}
         {tab === "calendar" && <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1 sm:gap-2"><Button size="icon" variant="ghost" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button><h2 className="min-w-0 truncate text-base font-bold sm:text-lg">{format(tab === "calendar" && view === "month" ? visibleMonth ?? anchor : anchor, tab === "calendar" && view !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h2><Button size="icon" variant="ghost" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-4" /></Button><Button variant="outline" size="sm" onClick={goToday}>Today</Button></div>
@@ -224,10 +259,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           <div className="flex flex-wrap gap-3">{activeClients.map(c => <span key={c.id} className="flex items-center gap-1.5 text-xs"><span className={cn("size-2 rounded-full", styleForColor(c.color).dot)} />{c.name}</span>)}</div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
             {view === "month" ? isMobile
-              ? <MobileMonthView selectedDay={anchor} events={events} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={workspace.isFetching} loadError={workspace.isError} />
-              : <MonthScrollView ref={monthScroll} anchor={anchor} events={events} selectedMembers={[]} onVisibleMonthChange={setVisibleMonth} onSwipeMonth={calendarStep} onSelectDay={day => { setAnchor(day); setVisibleMonth(null); setView("day"); }} onCreateAt={day => newShift(day)} />
-              : isMobile ? <DayStripView key={view} anchor={anchor} onAnchorChange={setAnchor} visibleDays={view === "week" ? 3 : 1} events={events} selectedMembers={[]} onCreateRange={(start, end) => newShift(start, end)} isBlocked={() => Boolean(shiftForm)} />
-              : <WeekView anchor={view === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={events} selectedMembers={[]} days={view === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
+              ? <MobileMonthView selectedDay={anchor} events={shownEvents} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={rangeLoading && !connected.isError && !workspace.isError} loadError={workspace.isError || connected.isError} />
+              : <MonthScrollView ref={monthScroll} anchor={anchor} events={shownEvents} selectedMembers={[]} onVisibleMonthChange={setVisibleMonth} onSwipeMonth={calendarStep} onSelectDay={day => { setAnchor(day); setVisibleMonth(null); setView("day"); }} onCreateAt={day => newShift(day)} />
+              : isMobile ? <DayStripView key={view} anchor={anchor} onAnchorChange={setAnchor} visibleDays={view === "week" ? 3 : 1} events={shownEvents} selectedMembers={[]} onCreateRange={(start, end) => newShift(start, end)} isBlocked={() => Boolean(shiftForm)} />
+              : <WeekView anchor={view === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={shownEvents} selectedMembers={[]} days={view === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}

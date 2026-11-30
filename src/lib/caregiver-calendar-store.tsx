@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { CalendarStoreAdapter, type EventDraft } from "@/lib/calendar-store";
-import { styleForColor, FALLBACK_MEMBER_STYLE, type Occurrence } from "@/lib/family-data";
+import { styleForColor, FALLBACK_MEMBER_STYLE, type Occurrence, type FamilyMember, type MemberStyle } from "@/lib/family-data";
 import type { CategoryRef } from "@/lib/event-categories";
 import type { ConnectedHouseholdCalendar } from "@/lib/my-families.functions";
 import { connectedFamilyColor } from "./caregiver-family-colors";
@@ -15,7 +15,8 @@ import { filterCaregiverFamilies } from "./caregiver-family-filter";
 
 export const householdCategoryId = (familyId: string) => `household:${familyId}`;
 
-export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], userId, openConnected, refreshConnected, selectedCategory, setSelectedCategory }: {
+export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], userId, openConnected, refreshConnected, selectedCategory, setSelectedCategory, loading = false, loadError = false }: {
+  loading?: boolean; loadError?: boolean;
   userId: string;
   clients: CaregiverClient[]; shifts: WorkShift[]; timezone: string; children: ReactNode; connected?: ConnectedHouseholdCalendar[];
   openShift: (shift: WorkShift) => void; moveShift: (shift: WorkShift, draft: EventDraft) => Promise<void>;
@@ -23,6 +24,7 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
   refreshConnected: () => Promise<unknown>;
   selectedCategory: string | null; setSelectedCategory: (family: string | null) => void;
 }) {
+  const loadingRange = loading;
   const save = useServerFn(saveCaregiverCalendarEvent);
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   // Connected households render as read-only "families" beside private contacts.
@@ -32,6 +34,19 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
     ...workEvents(shifts, clients, timezone),
     ...connected.flatMap(h => h.events.map(e => ({ ...e, category_id: householdCategoryId(h.family_id), source_color: null, source_icon: null, source_name: h.name }))),
   ];
+  // Only the badge projection the server returned for authorized events; ids are household-unique UUIDs.
+  const memberHousehold = new Map<string, string>();
+  const memberById: Record<string, FamilyMember | undefined> = {};
+  const memberStyles: Record<string, MemberStyle> = {};
+  for (const h of connected) for (const m of h.members ?? []) {
+    memberHousehold.set(m.id, h.family_id);
+    memberById[m.id] = { id: m.id, family_id: h.family_id, name: "", initial: m.initial, color: m.color as FamilyMember["color"], role: "child", access: "view_only", active: true, sort_order: 0 } as unknown as FamilyMember;
+    memberStyles[m.id] = styleForColor(m.color);
+  }
+  const memberTotalFor = (ids: string[]) => {
+    const family = memberHousehold.get(ids[0] ?? "");
+    return family && ids.every(id => memberHousehold.get(id) === family) ? connected.find(h => h.family_id === family)?.member_count ?? 0 : 0;
+  };
   const appearance = (ref: CategoryRef) => {
     const id = typeof ref === "string" ? ref : ref?.category_id;
     const client = families.find(c => c.id === id);
@@ -57,8 +72,8 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
   };
   return <CalendarStoreAdapter value={{
     workTimeZone: timezone,
-    loading: false, loadError: false, family: null, role: null, canEdit: true, isOwner: false,
-    members: [], memberById: {}, memberStyles: {}, styleFor: () => FALLBACK_MEMBER_STYLE, sources: [], activities: [],
+    loading: false, loadError, family: null, role: null, canEdit: true, isOwner: false,
+    members: [], memberById, memberStyles, memberTotalFor, styleFor: id => memberStyles[id] ?? FALLBACK_MEMBER_STYLE, sources: [], activities: [],
     events, visibleEvents: filterCaregiverFamilies(events, selectedCategory),
     categories: families.map((c, i) => ({ id: c.id, family_id: "", name: c.name, color: c.color, sort_order: i })),
     categoryAppearanceFor: appearance, resolvedCategoryIdFor: ref => typeof ref === "string" ? ref : ref?.category_id ?? null,
@@ -67,6 +82,6 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
     selectedCategory, setSelectedCategory, copiedEvent: null, copyOccurrence: () => {}, clearCopiedEvent: () => {},
     pasteDate: null, startPaste: () => {}, cancelPaste: () => {}, activeOccurrence: null, proposedStart: null,
     openOccurrence: (o, options) => { const shift = shifts.find(s => s.id === o.event.id); if (shift) openShift(shift); else if (o.event.read_only) toast.info(`${o.event.title} · managed by ${o.event.source_name ?? "the family"}`); else openConnected(o, options?.proposedStart); }, closeOccurrence: () => {},
-    setVisibleRange: () => {}, cachedAt: null, refreshing: false, refreshFailed: false, loadingRange: false,
+    setVisibleRange: () => {}, cachedAt: null, refreshing: false, refreshFailed: false, loadingRange,
   }}>{children}</CalendarStoreAdapter>;
 }

@@ -50,9 +50,9 @@ export function MemberBadgeRow({
   maxVisible?: number | undefined;
   className?: string;
 }) {
-  const { members } = useCalendar();
+  const { members, memberTotalFor } = useCalendar();
   if (ids.length === 0) return null;
-  if (isEveryoneAssigned(ids, members.length)) {
+  if (isEveryoneAssigned(ids, memberTotalFor ? memberTotalFor(ids) : members.length)) {
     return (
       <span
         title="Everyone"
