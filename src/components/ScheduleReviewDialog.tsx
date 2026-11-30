@@ -358,13 +358,13 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
 
               <section className="space-y-2 border-t border-border pt-3">
                 {readiness.ready ? (
-                  <p className="text-sm font-medium text-member-sage-ink">
-                    {result
-                      ? "Published — this draft is now on your family calendar."
-                      : gateOpen
+                  !result && (
+                    <p className="text-sm font-medium text-member-sage-ink">
+                      {gateOpen
                         ? "Review complete — this draft is ready to publish."
                         : "Review complete."}
-                  </p>
+                    </p>
+                  )
                 ) : (
                   <ul className="space-y-1 text-sm">
                     {readiness.blockers.map((b) => (
