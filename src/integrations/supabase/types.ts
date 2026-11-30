@@ -773,6 +773,7 @@ export type Database = {
           name: string
           timesheet_anchor: string | null
           timesheet_frequency: string | null
+          timesheet_schedule_customized: boolean
           user_id: string
         }
         Insert: {
@@ -784,6 +785,7 @@ export type Database = {
           name: string
           timesheet_anchor?: string | null
           timesheet_frequency?: string | null
+          timesheet_schedule_customized?: boolean
           user_id: string
         }
         Update: {
@@ -795,6 +797,7 @@ export type Database = {
           name?: string
           timesheet_anchor?: string | null
           timesheet_frequency?: string | null
+          timesheet_schedule_customized?: boolean
           user_id?: string
         }
         Relationships: [

@@ -17,6 +17,7 @@ export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabl
   const [native, setNative] = useState(false);
   const [webShare, setWebShare] = useState(false);
   const [sharing, setSharing] = useState<string | null>(null);
+  const [nativeSaveOpened, setNativeSaveOpened] = useState(false);
   const [ready, setReady] = useState<{ doc: TimesheetDoc; statusKey: string; scopeKey: string; file: File } | null>(null);
   const [failedPreparation, setFailedPreparation] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -67,14 +68,21 @@ export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabl
         : emailAction ? null : <Button variant="ghost" className={summarySecondaryAction} disabled={!doc || disabled} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Email PDF</Button>}
     </div>
     {failedPreparation && <Button variant="ghost" className="w-full text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" onClick={() => setRetry(n => n + 1)}>Retry preparing PDF</Button>}
-    <Dialog open={sharing !== null} onOpenChange={open => { if (!open) setSharing(null); }}>
+    <Dialog open={sharing !== null} onOpenChange={open => { if (!open) { setSharing(null); setNativeSaveOpened(false); } }}>
       <DialogContent className="sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{emailAction ? "Email timesheet" : "Email PDF"}</DialogTitle><DialogDescription>We'll save the PDF and open a draft in your email app. Email drafts can't attach files automatically, so attach the saved PDF yourself. Nothing is sent until you press Send in your email app.</DialogDescription></DialogHeader>
         {doc && sharing !== null && <form className="space-y-4" onSubmit={async e => {
-          e.preventDefault(); if (!await download()) return;
+          e.preventDefault();
+          // Native share can't tell saving from cancelling, so the email draft is a separate user-controlled step.
+          if (native && !nativeSaveOpened) { if (await download()) setNativeSaveOpened(true); return; }
+          if (!native && !await download()) return;
           window.location.href = `mailto:${encodeURIComponent(sharing.trim())}?subject=${encodeURIComponent(timesheetShareSubject(doc))}&body=${encodeURIComponent(timesheetShareMessage(doc))}`;
-          setSharing(null);
-          toast("Email draft opened. Attach the PDF and send it from your email app.", { duration: 6000 });
-        }}><div className="space-y-1"><Label htmlFor="timesheet-share-email">Send to</Label><Input id="timesheet-share-email" type="email" required placeholder="name@example.com" value={sharing} onChange={e => setSharing(e.target.value)} /></div><Button type="submit" className="w-full" disabled={disabled}>Save PDF and open email draft</Button><p className="text-xs text-muted-foreground">Attach {pdfFileName(doc)} from {native ? "Files" : "Downloads"} before sending.{!email ? " This family has no saved email, so enter a recipient." : ""}</p></form>}
+          setSharing(null); setNativeSaveOpened(false);
+          toast("Opening your email app. Attach the PDF and press Send there.", { duration: 6000 });
+        }}><div className="space-y-1"><Label htmlFor="timesheet-share-email">Send to</Label><Input id="timesheet-share-email" type="email" required placeholder="name@example.com" value={sharing} onChange={e => setSharing(e.target.value)} /></div>
+          {native && <p className="text-sm text-muted-foreground">{nativeSaveOpened ? <>If you chose <strong>Save to Files</strong>, continue to your email draft. If you cancelled, save the PDF again first.</> : <>First, tap below and choose <strong>Save to Files</strong> in the share sheet.</>}</p>}
+          <Button type="submit" className="w-full" disabled={disabled}>{native ? (nativeSaveOpened ? "Continue to email draft" : "Save PDF to Files") : "Save PDF and open email draft"}</Button>
+          {native && nativeSaveOpened && <Button type="button" variant="outline" className="w-full" disabled={disabled} onClick={() => void download()}>Save PDF again</Button>}
+          <p className="text-xs text-muted-foreground">Attach {pdfFileName(doc)} from {native ? "Files" : "Downloads"} before sending.{!email ? " This family has no saved email, so enter a recipient." : ""}</p></form>}
       </DialogContent>
     </Dialog>
   </>;

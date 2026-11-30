@@ -65,7 +65,7 @@ export const saveCaregiverClient = createServerFn({ method: "POST" }).middleware
   .inputValidator(clientInput).handler(async ({ data, context }) => {
     const { id, schedule, ...fields } = data;
     const values = { ...fields, email: fields.email || null,
-      ...(schedule !== undefined ? { timesheet_frequency: schedule?.frequency ?? null, timesheet_anchor: schedule && schedule.frequency !== "monthly" ? schedule.anchor_date : null } : {}) };
+      ...(schedule !== undefined ? { timesheet_frequency: schedule?.frequency ?? null, timesheet_anchor: schedule && schedule.frequency !== "monthly" ? schedule.anchor_date : null, timesheet_schedule_customized: true } : {}) };
     const result = id
       ? await context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId).select(CLIENT_COLUMNS).single()
       : await context.supabase.from("caregiver_clients").insert({ ...values, user_id: context.userId }).select(CLIENT_COLUMNS).single();

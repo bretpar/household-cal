@@ -56,7 +56,7 @@ export function ShiftStatus({ status }: { status: TimesheetRowStatus }) {
 export function ActualDateTimeFields({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
   const [date = "", time = ""] = value.split("T");
   return <fieldset className="min-w-0 space-y-2"><legend className="text-sm font-semibold">{label}</legend>
-    <div className="grid min-w-0 grid-cols-1 gap-2 min-[380px]:grid-cols-2">
+    <div className="grid min-w-0 grid-cols-1 gap-2 min-[340px]:grid-cols-2">
       <div className="min-w-0 space-y-1"><Label htmlFor={`${id}-date`} className="text-xs">Date</Label><Input id={`${id}-date`} type="date" required className="block w-full min-w-0 max-w-full appearance-none" value={date} onChange={e => onChange(`${e.target.value}T${time}`)} /></div>
       <div className="min-w-0 space-y-1"><Label htmlFor={`${id}-time`} className="text-xs">Time</Label><TimeField id={`${id}-time`} value={time} onChange={t => onChange(`${date}T${t}`)} /></div>
     </div>
