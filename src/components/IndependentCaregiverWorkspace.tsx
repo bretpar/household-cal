@@ -186,17 +186,20 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     });
   }, [fenceGeneration, identity.data, queryClient]);
   // The displayed range is "loaded" only when both its own queries succeeded (not placeholders).
-  const rangeLoading = fenced || !connected.isSuccess || connected.isPlaceholderData || !workspace.isSuccess || workspace.isPlaceholderData;
+  // Private shifts never wait on connected households: a connected failure shows private shifts only.
+  const connectedReady = !fenced && connected.isSuccess && !connected.isPlaceholderData;
+  const privateReady = workspace.isSuccess && !workspace.isPlaceholderData;
+  const rangeLoading = !privateReady || (!connectedReady && !connected.isError);
   // After the displayed month loads, warm previous and next two months in the background.
   useEffect(() => {
-    if (tab !== "calendar" || rangeLoading || !identity.data) return;
+    if (tab !== "calendar" || rangeLoading || !connectedReady || !identity.data) return;
     for (const step of [-1, 1, 2]) {
       const r = rangeFor(addMonths(rangeAnchor, step));
       void queryClient.prefetchQuery(connectedOptions(r));
       void queryClient.prefetchQuery(workOptions(r));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, rangeKey, rangeLoading, identity.data]);
+  }, [tab, rangeKey, rangeLoading, connectedReady, identity.data]);
   const clients = (workspace.data?.clients ?? []) as CaregiverClient[];
   const shifts = workspace.data?.shifts ?? [];
   const activeClients = clients.filter(c => !c.archived);
@@ -226,7 +229,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const events = filterCaregiverFamilies([...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))], selectedFamily);
   // While the displayed range is still loading, show no rows from another range: dots, pills and
   // agenda rows appear together once that range's own authorized data arrives.
-  const shownEvents = rangeLoading ? [] : events;
+  const shownEvents = rangeLoading ? [] : connectedReady ? events : filterCaregiverFamilies(workEvents(shifts, clients, timezone), selectedFamily);
   const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }); };
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
