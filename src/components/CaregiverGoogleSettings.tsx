@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { createCaregiverGoogleCalendar, getCaregiverGoogle, startCaregiverGoogle, completeCaregiverGoogle, listCaregiverGoogleCalendars, selectCaregiverGoogleCalendar, syncCaregiverGoogle, disconnectCaregiverGoogle } from "@/lib/caregiver-google.functions";
+import { CaregiverGoogleHelp } from "@/components/CaregiverGoogleHelp";
 import { waitForOAuth } from "@/components/CalendarSyncSettings";
 import { isNativeApp } from "@/lib/native-auth";
 import { createCaregiverOAuthProof, openCaregiverNativeOAuth } from "@/lib/caregiver-google-native";
@@ -65,6 +66,7 @@ export function CaregiverGoogleSettings({ userId }: { userId: string }) {
   const connection = status.data?.connection;
   return <section className="space-y-3 border-t border-border-soft pt-5">
     <h2 className="text-lg font-bold">Google Calendar</h2>
+    <CaregiverGoogleHelp />
     {status.isError ? <p role="alert" className="text-destructive">Could not load your Google connection.</p> : null}
     <p className="text-sm text-muted-foreground">{connection?.status === "connected" ? `${connection.account_email ?? "Google account"} · ${connection.calendar_name ?? "Choose a work calendar"}` : "Not connected"}</p>
     {!connection || connection.status !== "connected" ? <Button onClick={connect} disabled={busy}><Link2 className="size-4" />{connection?.status === "reconnect_required" ? "Reconnect Google" : "Connect Google"}</Button> : <>

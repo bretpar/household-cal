@@ -257,7 +257,11 @@ body:has(.app-tour-layer[data-tour-tab="/calendar"]) .app-shell-bottom-link[data
 body:has(.app-tour-layer[data-tour-tab="/activities"]) .app-shell-bottom-link[data-tour-target="/activities"],
 body:has(.app-tour-layer[data-tour-tab="/timesheet"]) .app-shell-bottom-link[data-tour-target="/timesheet"],
 body:has(.app-tour-layer[data-tour-tab="/family"]) .app-shell-bottom-link[data-tour-target="/family"],
-body:has(.app-tour-layer[data-tour-tab="/settings"]) .app-shell-bottom-link[data-tour-target="/settings"] {
+body:has(.app-tour-layer[data-tour-tab="/settings"]) .app-shell-bottom-link[data-tour-target="/settings"],
+body:has(.app-tour-layer[data-tour-tab="/caregiver/today"]) .app-shell-bottom-link[data-tour-target="/caregiver/today"],
+body:has(.app-tour-layer[data-tour-tab="/caregiver/calendar"]) .app-shell-bottom-link[data-tour-target="/caregiver/calendar"],
+body:has(.app-tour-layer[data-tour-tab="/caregiver/timesheets"]) .app-shell-bottom-link[data-tour-target="/caregiver/timesheets"],
+body:has(.app-tour-layer[data-tour-tab="/caregiver/settings"]) .app-shell-bottom-link[data-tour-target="/caregiver/settings"] {
   z-index: 1;
   background: var(--accent);
   color: var(--primary);

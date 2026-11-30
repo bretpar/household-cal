@@ -10,41 +10,63 @@ import { useCalendar } from "@/lib/calendar-store";
 import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
 import { useCaregiver } from "@/lib/use-caregiver";
-import { TOUR_VERSION, shouldAutoStartTour, tourSteps, tourStorageKey, type TourStatus } from "@/lib/app-tour";
+import { CAREGIVER_TOUR_VERSION, TOUR_VERSION, caregiverTourSteps, shouldAutoStartCaregiverTour, shouldAutoStartTour, tourSteps, tourStorageKey, type TourStatus, type TourStep } from "@/lib/app-tour";
 
 const TourContext = createContext<(() => void) | null>(null);
+
 export function AppTourProvider({ children }: { children: ReactNode }) {
-  const navigate = useNavigate();
   const onboarding = useRouterState({ select: (s) => s.location.pathname.startsWith("/onboarding") });
   const { family, isOwner } = useCalendar();
   const { resolved, failed, isCaregiver } = useCaregiver();
-  const [userId, setUserId] = useState<string | null>(null);
-  const [index, setIndex] = useState<number | null>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
-  const autoChecked = useRef<string | null>(null);
   const ts = useTimesheetsStatus();
   const steps = useMemo(() => {
     return tourSteps(isCaregiver, isOwner, hasFeature("timesheets", { familyId: family?.id }) && ts.active);
   }, [isCaregiver, isOwner, family?.id, ts.active]);
-  const step = index === null ? undefined : steps[index];
   const accessReady = resolved && !failed && !!family && !onboarding;
+  return <TourHost steps={steps} ready={accessReady} resetKey={family?.id ?? ""} version={TOUR_VERSION} home="/today"
+    shouldAuto={async (user, local) => shouldAutoStartTour(user.created_at, local)}>{children}</TourHost>;
+}
 
+/** Independent caregiver tour: same host, its own steps and saved state. */
+export function CaregiverTourProvider({ children }: { children: ReactNode }) {
+  const onboarding = useRouterState({ select: (s) => s.location.pathname.startsWith("/caregiver/onboarding") });
+  const steps = useMemo(() => caregiverTourSteps(), []);
+  return <TourHost steps={steps} ready={!onboarding} resetKey="caregiver" version={CAREGIVER_TOUR_VERSION} home="/caregiver/today"
+    shouldAuto={async (user, local) => {
+      if (local !== null) return false;
+      const { data } = await supabase.from("caregiver_workspaces").select("onboarding_finished_at").eq("user_id", user.id).maybeSingle();
+      return shouldAutoStartCaregiverTour(data?.onboarding_finished_at, local);
+    }}>{children}</TourHost>;
+}
+
+function TourHost({ steps, ready: accessReady, resetKey, version, home, shouldAuto, children }: {
+  steps: TourStep[]; ready: boolean; resetKey: string; version: number; home: "/today" | "/caregiver/today";
+  shouldAuto: (user: { id: string; created_at: string }, local: string | null) => Promise<boolean>; children: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const [userId, setUserId] = useState<string | null>(null);
+  const [index, setIndex] = useState<number | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const autoChecked = useRef<string | null>(null);
+  const shouldAutoRef = useRef(shouldAuto);
+  shouldAutoRef.current = shouldAuto;
+  const step = index === null ? undefined : steps[index];
   const start = useCallback(() => {
     if (!accessReady || !userId || getVerifiedMembership()?.userId !== userId) return;
     // Replay enters Today once; changing tips never changes the page.
-    void navigate({ to: "/today" }).then(() => setIndex(0)).catch(() => {});
-  }, [accessReady, userId, navigate]);
+    void navigate({ to: home }).then(() => setIndex(0)).catch(() => {});
+  }, [accessReady, userId, navigate, home]);
 
   const finish = useCallback((status: TourStatus) => {
     if (userId) {
-      try { localStorage.setItem(tourStorageKey(userId), JSON.stringify({ status, at: new Date().toISOString() })); } catch { /* local cache only */ }
+      try { localStorage.setItem(tourStorageKey(userId, version), JSON.stringify({ status, at: new Date().toISOString() })); } catch { /* local cache only */ }
       void supabase.from("app_tour_states").upsert(
-        { user_id: userId, tour_version: TOUR_VERSION, status, updated_at: new Date().toISOString() },
+        { user_id: userId, tour_version: version, status, updated_at: new Date().toISOString() },
         { onConflict: "user_id,tour_version" },
       ).then(() => {}, () => {});
     }
     setIndex(null);
-  }, [userId]);
+  }, [userId, version]);
 
   useEffect(() => {
     if (!accessReady) { setIndex(null); return; }
@@ -57,24 +79,26 @@ export function AppTourProvider({ children }: { children: ReactNode }) {
       if (autoChecked.current === user.id) return;
       autoChecked.current = user.id;
       let local: string | null = null;
-      try { local = localStorage.getItem(tourStorageKey(user.id)); } catch { /* ignore */ }
-      if (!shouldAutoStartTour(user.created_at, local)) return;
+      try { local = localStorage.getItem(tourStorageKey(user.id, version)); } catch { /* ignore */ }
+      void shouldAutoRef.current(user, local).then((auto) => {
+      if (!auto || cancelled) return;
       // Cross-device state: only auto-start once the backend confirms no saved row.
       void supabase.from("app_tour_states").select("status")
-        .eq("user_id", user.id).eq("tour_version", TOUR_VERSION).maybeSingle()
+        .eq("user_id", user.id).eq("tour_version", version).maybeSingle()
         .then(({ data: row, error }) => {
           if (cancelled || error || getVerifiedMembership()?.userId !== user.id) return;
           if (row) {
-            try { localStorage.setItem(tourStorageKey(user.id), JSON.stringify({ status: row.status })); } catch { /* ignore */ }
+            try { localStorage.setItem(tourStorageKey(user.id, version), JSON.stringify({ status: row.status })); } catch { /* ignore */ }
             return;
           }
-          void navigate({ to: "/today" }).then(() => {
+          void navigate({ to: home }).then(() => {
             if (!cancelled && getVerifiedMembership()?.userId === user.id) setIndex(0);
           }).catch(() => {});
         }, () => {});
+      }, () => {});
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [accessReady, family?.id, navigate]);
+  }, [accessReady, resetKey, navigate, home, version]);
 
   useEffect(() => {
     if (index === null) return;
