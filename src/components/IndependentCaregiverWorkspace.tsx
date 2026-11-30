@@ -3,7 +3,7 @@ import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
 import { Navigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
-import { useQuery } from "@tanstack/react-query";
+import { CancelledError, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfDay, startOfMonth, startOfWeek } from "date-fns";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
@@ -113,9 +113,34 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
   const loadFamilies = useServerFn(listMyFamilies);
   const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), enabled: Boolean(identity.data) });
+  const accessFence = useRef({ user: identity.data, generation: 0, signature: null as string | null, requested: 0, accepted: 0 });
+  if (accessFence.current.user !== identity.data) accessFence.current = { user: identity.data, generation: 0, signature: null, requested: 0, accepted: 0 };
+  const [fenceGeneration, setFenceGeneration] = useState(0);
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
   const connectedOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-connected", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => loadConnected({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }), staleTime: 60_000, gcTime: 5 * 60_000 });
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const fence = accessFence.current;
+      const generation = fence.generation;
+      const request = ++fence.requested;
+      const result = await loadConnected({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal });
+      // Check before touching the signature: cancelled/older requests cannot roll access back,
+      // even when they belong to a different prefetched range.
+      if (signal.aborted || fence !== accessFence.current || generation !== fence.generation) throw new CancelledError({ revert: true });
+      if (request < fence.accepted && result.permission_signature !== fence.signature) {
+        setFenceGeneration(++fence.generation);
+        throw new CancelledError({ revert: true });
+      }
+      fence.accepted = Math.max(fence.accepted, request);
+      const changed = (fence.signature !== null && fence.signature !== result.permission_signature)
+        || queryClient.getQueriesData<{ permission_signature: string }>({ queryKey: ["caregiver-connected", fence.user] })
+          .some(([, cachedRange]) => cachedRange !== undefined && cachedRange.permission_signature !== result.permission_signature);
+      fence.signature = result.permission_signature;
+      if (changed) {
+        setFenceGeneration(++fence.generation);
+        throw new CancelledError({ revert: true });
+      }
+      return { ...result, permissionGeneration: generation };
+    }, staleTime: 60_000, gcTime: 5 * 60_000 });
   const workOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-work", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
     queryFn: ({ signal }: { signal: AbortSignal }) => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }), staleTime: 60_000, gcTime: 5 * 60_000 });
   // Rapid month taps: a cached range fetches/renders at once; an uncached one waits briefly so only
@@ -136,30 +161,30 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     // Keep the scroller/editor mounted while its bounded window advances, but
     // never carry another account's cached rows into the next identity.
     placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
-  // Access fence: when the household list or a household's caregiver access changes, drop every
-  // cached connected range (cancel in-flight, discard late responses) and refetch the shown range.
-  const accessSig = families.data ? [
-    (families.data.households.filter(h => h.caregiver && h.role === "viewer").map(h => h.family_id).sort().join(",")),
-    connected.data && !connected.isPlaceholderData ? connected.data.households.map(h => `${h.family_id}:${h.calendar_editable}`).sort().join(",") : null,
-  ] : null;
-  const [fencedAt, setFencedAt] = useState(0);
-  // Suppressed until a response fetched after the fence arrives (placeholders included).
-  const fenced = fencedAt > 0 && !(connected.isSuccess && !connected.isPlaceholderData && connected.dataUpdatedAt > fencedAt);
+  const householdsSig = families.data?.households.filter(h => h.caregiver && h.role === "viewer").map(h => h.family_id).sort().join(",") ?? null;
+  const lastAccess = useRef<{ user: string | undefined; households: string } | null>(null);
+  const membershipChanged = householdsSig !== null && lastAccess.current !== null && lastAccess.current.user === identity.data && lastAccess.current.households !== householdsSig;
+  // Suppress during the detecting render, not only after the reset effect. Every post-fence
+  // range must carry the current generation and the latest server permission signature.
+  const fence = accessFence.current;
+  const fenced = membershipChanged
+    || (fence.signature !== null && connected.data?.permission_signature !== fence.signature)
+    || (fence.generation > 0 && !(connected.isSuccess && !connected.isPlaceholderData && connected.data.permissionGeneration === fence.generation));
   const connectedData = fenced ? undefined : connected.data;
-  const lastAccess = useRef<{ user: string | undefined; households: string; access: string | null } | null>(null);
   useEffect(() => {
-    if (!accessSig) return;
-    const householdsSig = accessSig[0] ?? ""; const access = accessSig[1] ?? null;
-    const prev = lastAccess.current;
-    const sameUserPrev = prev && prev.user === identity.data ? prev : null;
-    const changed = sameUserPrev !== null && (sameUserPrev.households !== householdsSig || (access !== null && sameUserPrev.access !== null && sameUserPrev.access !== access));
-    lastAccess.current = { user: identity.data, households: householdsSig, access: access ?? sameUserPrev?.access ?? null };
-    if (!changed) return;
-    setFencedAt(Date.now());
+    if (householdsSig === null) return;
+    lastAccess.current = { user: identity.data, households: householdsSig };
+    if (membershipChanged) setFenceGeneration(++accessFence.current.generation);
+  }, [householdsSig, membershipChanged, identity.data]);
+  useEffect(() => {
+    if (!identity.data || accessFence.current.generation === 0) return;
     const key = ["caregiver-connected", identity.data];
-    void queryClient.cancelQueries({ queryKey: key }).then(() => queryClient.resetQueries({ queryKey: key }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessSig?.[0], accessSig?.[1], identity.data]);
+    const currentFence = accessFence.current;
+    void queryClient.cancelQueries({ queryKey: key }).then(() => {
+      if (currentFence === accessFence.current && currentFence.generation === fenceGeneration) return queryClient.resetQueries({ queryKey: key });
+      return undefined;
+    });
+  }, [fenceGeneration, identity.data, queryClient]);
   // The displayed range is "loaded" only when both its own queries succeeded (not placeholders).
   const rangeLoading = fenced || !connected.isSuccess || connected.isPlaceholderData || !workspace.isSuccess || workspace.isPlaceholderData;
   // After the displayed month loads, warm previous and next two months in the background.

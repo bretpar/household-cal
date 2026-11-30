@@ -63,15 +63,28 @@ export interface ConnectedHouseholdCalendar { family_id: string; name: string; t
  */
 export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
   .inputValidator(z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }))
-  .handler(async ({ data, context }): Promise<{ households: ConnectedHouseholdCalendar[] }> => {
+  .handler(async ({ data, context }): Promise<{ households: ConnectedHouseholdCalendar[]; permission_signature: string }> => {
     if (Date.parse(data.to) <= Date.parse(data.from) || Date.parse(data.to) - Date.parse(data.from) > 120 * 86400000) throw new Error("Choose a shorter date range");
     const db = context.supabase;
-    const { data: rows, error } = await db.from("family_users").select("id, family_id, role, family_member_id").eq("user_id", context.userId).eq("role", "viewer");
-    if (error) throw new Error("Could not load connected families");
-    const ids = (rows ?? []).map((r) => r.id);
-    if (!ids.length) return { households: [] };
-    const { data: profiles, error: pErr } = await db.from("babysitter_access_profiles").select("family_user_id,calendar_editable").in("family_user_id", ids);
-    if (pErr) throw new Error("Could not load connected families");
+    // Read the same caller-scoped authorization inputs before and after loading events.
+    // The signature is range-independent, including households with no visible events.
+    const readAccess = async () => {
+      const { data: rows, error } = await db.from("family_users").select("id, family_id, role, family_member_id").eq("user_id", context.userId).eq("role", "viewer");
+      if (error) throw new Error("Could not load connected families");
+      const ids = (rows ?? []).map(r => r.id);
+      const { data: profiles, error: pErr } = ids.length
+        ? await db.from("babysitter_access_profiles").select("family_user_id,date_scope,calendar_editable,updated_at,babysitter_access_calendars(calendar_source_id)").in("family_user_id", ids)
+        : { data: [], error: null };
+      if (pErr) throw new Error("Could not load connected families");
+      const signature = JSON.stringify((rows ?? []).flatMap(row => {
+        const profile = profiles?.find(p => p.family_user_id === row.id);
+        return profile ? [[row.family_id, row.id, row.role, row.family_member_id, profile.date_scope,
+          profile.calendar_editable, profile.updated_at,
+          profile.babysitter_access_calendars.map(c => c.calendar_source_id).sort()]] : [];
+      }).sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+      return { rows, profiles, signature };
+    };
+    const { rows, profiles, signature } = await readAccess();
     const linked = new Set((profiles ?? []).map((p) => p.family_user_id));
     const { loadFamilyBundle } = await import("@/lib/calendar-ops");
     const { loadSecureCaregiverOccurrences } = await import("@/lib/caregiver-occurrences.server");
@@ -118,5 +131,6 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
           .map((e) => ({ ...e, read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || otherShifts.has(e.caregiver_event_id ?? e.id) || (restricted !== null && e.caregiver_full_span !== true) })),
       });
     }
-    return { households };
+    if ((await readAccess()).signature !== signature) throw new Error("Calendar access changed. Refresh to load current permissions.");
+    return { households, permission_signature: signature };
   });
