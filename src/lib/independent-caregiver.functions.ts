@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { CLIENT_COLUMNS, clientInput, shiftInput } from "./independent-caregiver";
+import { CLIENT_COLUMNS, clientInput, scheduleAnchor, shiftInput } from "./independent-caregiver";
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 type SeriesArgs = Database["public"]["Functions"]["mutate_caregiver_series"]["Args"];
@@ -63,13 +63,23 @@ export const getCaregiverWorkspace = createServerFn({ method: "GET" }).middlewar
 
 export const saveCaregiverClient = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(clientInput).handler(async ({ data, context }) => {
-    const { id, schedule, ...fields } = data;
-    const values = { ...fields, email: fields.email || null,
-      ...(schedule !== undefined ? { timesheet_frequency: schedule?.frequency ?? null, timesheet_anchor: schedule && schedule.frequency !== "monthly" ? schedule.anchor_date : null, timesheet_schedule_customized: true } : {}) };
-    const result = id
-      ? await context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId).select(CLIENT_COLUMNS).single()
+    const { id, schedule, expectedSchedule, ...fields } = data;
+    const scheduleValues = schedule !== undefined || !id
+      ? { timesheet_frequency: schedule?.frequency ?? null, timesheet_anchor: schedule && schedule.frequency !== "monthly" ? schedule.anchor_date : null, timesheet_schedule_customized: true }
+      : {};
+    // Details-only edits omit schedule fields entirely; new contacts are always independently managed.
+    const values = { ...fields, email: fields.email || null, ...scheduleValues };
+    let update = id ? context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId) : null;
+    if (update && schedule !== undefined) {
+      if (!expectedSchedule) throw new Error("Reload this family before changing its schedule");
+      update = expectedSchedule.frequency === null ? update.is("timesheet_frequency", null) : update.eq("timesheet_frequency", expectedSchedule.frequency);
+      update = expectedSchedule.anchor_date === null ? update.is("timesheet_anchor", null) : update.eq("timesheet_anchor", expectedSchedule.anchor_date);
+    }
+    const result = update
+      ? await update.select(CLIENT_COLUMNS).maybeSingle()
       : await context.supabase.from("caregiver_clients").insert({ ...values, user_id: context.userId }).select(CLIENT_COLUMNS).single();
     if (result.error) throw new Error(result.error.message);
+    if (!result.data) throw new Error("This family's schedule changed elsewhere. Close and reopen it, then try again.");
     return result.data;
   });
 export const archiveCaregiverClient = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
@@ -169,7 +179,7 @@ export const saveCaregiverActual = createServerFn({ method: "POST" }).middleware
   });
 
 export const saveCaregiverTimesheetSchedule = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ frequency: z.enum(["weekly", "biweekly", "monthly"]), anchor_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }))
+  .inputValidator(z.object({ frequency: z.enum(["weekly", "biweekly", "monthly"]), anchor_date: scheduleAnchor }))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase.from("caregiver_workspaces").update({ timesheet_frequency: data.frequency, timesheet_anchor: data.anchor_date }).eq("user_id", context.userId).select("user_id").single();
     if (error) throw new Error("Could not save timesheet schedule");

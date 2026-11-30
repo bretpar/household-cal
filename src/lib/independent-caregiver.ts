@@ -2,13 +2,16 @@ import { z } from "zod";
 import type { CalendarEvent, MemberColor } from "@/lib/family-data";
 import type { PaySettings } from "@/lib/timesheet-periods";
 
+/** Period-calculator range; matches the 0078 database rule (rejects infinity and far dates). */
+export const scheduleAnchor = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v => v >= "2000-01-01" && v <= "2099-12-31" && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), "Choose a valid date between 2000 and 2099");
 export const clientInput = z.object({
   id: z.string().uuid().optional(), name: z.string().trim().min(1).max(160),
   email: z.union([z.literal(""), z.string().email()]).optional(),
   color: z.enum(["sky", "rose", "amber", "sage", "teal", "lilac", "coral", "sand"]),
   /** Omitted = leave the saved schedule unchanged; null = unconfigured. */
-  schedule: z.object({ frequency: z.enum(["weekly", "biweekly", "monthly"]), anchor_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() })
+  schedule: z.object({ frequency: z.enum(["weekly", "biweekly", "monthly"]), anchor_date: scheduleAnchor.nullable() })
     .refine(v => v.frequency === "monthly" || Boolean(v.anchor_date), "Choose the first day of a known timesheet period").nullable().optional(),
+  expectedSchedule: z.object({ frequency: z.string().nullable(), anchor_date: z.string().nullable() }).optional(),
 });
 export const shiftInput = z.object({
   id: z.string().uuid().optional(), version: z.string().uuid().optional(), client_id: z.string().uuid(),

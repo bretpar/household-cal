@@ -85,8 +85,8 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
   const [shiftForm, setShiftForm] = useState<ShiftForm | null>(null);
-  const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft } | null>(null);
-  const editClient = (c: CaregiverClient) => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color, schedule: { frequency: (["weekly", "biweekly", "monthly"].includes(c.timesheet_frequency ?? "") ? c.timesheet_frequency : "") as ContactScheduleDraft["frequency"], anchor_date: c.timesheet_anchor ?? "" } });
+  const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft; scheduleTouched?: boolean; expectedSchedule?: { frequency: string | null; anchor_date: string | null } } | null>(null);
+  const editClient = (c: CaregiverClient) => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color, schedule: { frequency: (["weekly", "biweekly", "monthly"].includes(c.timesheet_frequency ?? "") ? c.timesheet_frequency : "") as ContactScheduleDraft["frequency"], anchor_date: c.timesheet_anchor ?? "" }, expectedSchedule: { frequency: c.timesheet_frequency ?? null, anchor_date: c.timesheet_anchor ?? null } });
   const [colorVersion, setColorVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const submission = useRef(false);
@@ -272,14 +272,16 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       {clientForm && <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => {
         const scope = getVerifiedMembership();
         if (!scope || scope.userId !== identity.data) throw new Error("Sign in before saving a family contact");
-        const { schedule, ...contact } = clientForm;
-        const saved = await saveClient({ data: { ...contact, schedule: schedule.frequency ? { frequency: schedule.frequency, anchor_date: schedule.frequency === "monthly" ? null : schedule.anchor_date || null } : null } });
+        const { schedule, scheduleTouched, expectedSchedule, ...contact } = clientForm;
+        const nextSchedule = schedule.frequency ? { frequency: schedule.frequency, anchor_date: schedule.frequency === "monthly" ? null : schedule.anchor_date || null } : null;
+        // Only an explicit schedule change (or a new contact) sends schedule fields.
+        const saved = await saveClient({ data: { ...contact, ...(scheduleTouched || !contact.id ? { schedule: nextSchedule, expectedSchedule } : {}) } });
         await reconcileCaregiverContact(queryClient, scope.userId, saved, () => getVerifiedMembership() === scope);
       }, "Family saved", () => setClientForm(null)); }}>
         <div className="space-y-1"><Label htmlFor="client-name">Family name</Label><Input id="client-name" className="h-12 scroll-my-32 text-base md:text-base" required maxLength={160} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} /></div>
         <div className="space-y-1"><Label htmlFor="client-email">Contact email (optional)</Label><Input id="client-email" aria-describedby="client-email-help" className="h-12 scroll-my-32 text-base md:text-base" type="email" value={clientForm.email} onChange={e => setClientForm({ ...clientForm, email: e.target.value })} /><p id="client-email-help" className="text-xs text-muted-foreground">Used only to prefill timesheet email drafts. It doesn't create an account or send an invitation.</p></div>
         <fieldset className="space-y-2"><legend className="text-sm font-medium">Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} type="button" size="icon" variant="outline" aria-label={color} aria-pressed={clientForm.color === color} onClick={() => setClientForm({ ...clientForm, color })} className={cn("size-11 rounded-full", clientForm.color === color && "ring-2 ring-ring")}><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>
-        <ContactScheduleFields value={clientForm.schedule} onChange={schedule => setClientForm({ ...clientForm, schedule })} timezone={timezone ?? "UTC"} disabled={busy} editingExisting={Boolean(clientForm.id)} />
+        <ContactScheduleFields value={clientForm.schedule} onChange={schedule => setClientForm({ ...clientForm, schedule, scheduleTouched: true })} timezone={timezone ?? "UTC"} disabled={busy} editingExisting={Boolean(clientForm.id)} />
         <Button type="submit" disabled={busy} className="w-full">{busy ? "Saving…" : "Save family"}</Button>
       </form>}
     </DialogContent></Dialog>
