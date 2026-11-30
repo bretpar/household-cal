@@ -17,6 +17,13 @@ export function caregiverGuardRedirectSearch(
   location: { pathname: string; href: string; search: Record<string, unknown> },
 ): CaregiverTimesheetSearch & { redirect?: string } {
   if (target === "/caregiver/timesheets") return caregiverTimesheetSearch(location.search);
+  if (target === "/auth" && location.pathname === "/activities" && location.search["tab"] === "timesheets") {
+    const timesheet = location.search["timesheet"];
+    if (typeof timesheet === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(timesheet)) {
+      const safe = sanitizeReturnPath(location.href);
+      if (safe !== "/today") return { redirect: safe };
+    }
+  }
   if (target === "/auth" && (location.pathname === "/timesheet" || location.pathname === "/caregiver/timesheets")) {
     const safe = sanitizeReturnPath(location.href);
     if (safe !== "/today") return { redirect: safe };

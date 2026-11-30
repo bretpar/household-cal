@@ -13,6 +13,7 @@ import { buildMemberStyles, type Occurrence } from "@/lib/family-data";
 import { workDate } from "@/lib/caregiver-timezone";
 import { format } from "date-fns";
 import type { ConnectedHouseholdCalendar } from "@/lib/my-families.functions";
+import { resolveConnectedCaregiverEvent } from "@/lib/connected-caregiver-event";
 
 export type ConnectedEventEditorState = { date: Date; familyId?: string; occurrence?: Occurrence; proposedStart?: Date };
 
@@ -40,7 +41,7 @@ export function ConnectedCaregiverEventEditor({ userId, state, households, close
   const styles = buildMemberStyles(bundle.members);
   const memberById = Object.fromEntries(bundle.members.map(m => [m.id, m]));
   const existing = state.occurrence;
-  const event = existing ? bundle.events.find(e => e.id === existing.event.id || (e.caregiver_event_id === existing.event.caregiver_event_id && e.caregiver_occurrence_day === existing.event.caregiver_occurrence_day)) : null;
+  const event = existing ? resolveConnectedCaregiverEvent(bundle.events, existing.event) : null;
   const occurrence = existing && event ? { ...existing, event: { ...event, read_only: false, work_timezone: bundle.timezone }, start: event.all_day ? existing.start : workDate(existing.start, bundle.timezone), end: event.all_day ? existing.end : workDate(existing.end, bundle.timezone) } : null;
   const mutate = async (draft: EventDraft | null, selected: Occurrence | null, scope: "this" | "future" | "series", deleting = false) => {
     if (getVerifiedMembership()?.userId !== userId) throw new Error("Sign in again");

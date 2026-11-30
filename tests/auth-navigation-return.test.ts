@@ -56,6 +56,7 @@ describe("post-sign-in navigation boundary", () => {
     "/timesheet?period=2026-11-02",
     "/timesheet?family_id=family-b&period=2026-11-02",
     "/caregiver/timesheets?family_id=family-b&period=2026-11-02",
+    "/activities?tab=timesheets&timesheet=123e4567-e89b-42d3-a456-426614174000",
   ])("preserves validated timesheet destination %s", async destination => {
     await postSignIn(destination);
     expect(state.navigate).toHaveBeenCalledExactlyOnceWith({ href: destination, replace: true });

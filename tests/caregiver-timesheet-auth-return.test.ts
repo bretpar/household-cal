@@ -36,6 +36,21 @@ describe("signed-out caregiver timesheet returns", () => {
     const href = "/timesheet?period=%222026-11-02%22&family_id=%22family-b%22#period";
     expect(caregiverGuardRedirectSearch("/auth", { pathname: "/timesheet", href, search: {} })).toEqual({ redirect: href });
   });
+  it("preserves the owner Activities timesheet-review destination and exact identifier", () => {
+    const id = "123e4567-e89b-42d3-a456-426614174000";
+    const href = `/activities?tab=timesheets&timesheet=${id}`;
+    expect(caregiverGuardRedirectSearch("/auth", {
+      pathname: "/activities", href, search: { tab: "timesheets", timesheet: id },
+    })).toEqual({ redirect: href });
+    expect(sanitizeReturnPath(href)).toBe(href);
+  });
+  it.each([
+    { pathname: "/activities", href: "/activities?tab=recurring", search: { tab: "recurring" } },
+    { pathname: "/activities", href: "/activities?tab=timesheets&timesheet=invalid", search: { tab: "timesheets", timesheet: "invalid" } },
+    { pathname: "/family", href: "/family", search: {} },
+  ])("does not add an unsupported owner return destination", location => {
+    expect(caregiverGuardRedirectSearch("/auth", location)).toEqual({});
+  });
   it("does not add a return destination to ordinary sign-in", () => {
     expect(caregiverGuardRedirectSearch("/auth", { pathname: "/today", href: "/today", search: {} })).toEqual({});
     expect(sanitizeReturnPath(undefined)).toBe("/today");
