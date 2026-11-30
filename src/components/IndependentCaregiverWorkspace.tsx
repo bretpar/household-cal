@@ -34,9 +34,8 @@ import { countMyTimesheetActions } from "@/lib/timesheets.functions";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { useAppResume } from "@/lib/use-app-resume";
 import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
-import { CaregiverTimesheetSchedule } from "./CaregiverTimesheetSchedule";
+import { ContactScheduleFields, type ContactScheduleDraft } from "./ContactScheduleFields";
 import { endAfterStartChange } from "@/lib/event-duration";
-import type { PaySettings } from "@/lib/timesheet-periods";
 import { Checkbox } from "./ui/checkbox";
 import { CaregiverCalendarStore } from "@/lib/caregiver-calendar-store";
 import { getCaregiverWorkTimezone, getCaregiverWorkspace, saveCaregiverShift, deleteCaregiverShift, saveCaregiverClient, archiveCaregiverClient } from "@/lib/independent-caregiver.functions";
@@ -86,7 +85,8 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
   const [shiftForm, setShiftForm] = useState<ShiftForm | null>(null);
-  const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"] } | null>(null);
+  const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft } | null>(null);
+  const editClient = (c: CaregiverClient) => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color, schedule: { frequency: (["weekly", "biweekly", "monthly"].includes(c.timesheet_frequency ?? "") ? c.timesheet_frequency : "") as ContactScheduleDraft["frequency"], anchor_date: c.timesheet_anchor ?? "" } });
   const [colorVersion, setColorVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const submission = useRef(false);
@@ -156,7 +156,6 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError));
   useAppResume(() => { void families.refetch(); void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 0);
 
-  const paySettings: PaySettings = { frequency: (workspace.data?.workspace.timesheet_frequency ?? "weekly") as PaySettings["frequency"], anchor_date: workspace.data?.workspace.timesheet_anchor ?? "2026-01-05", semimonthly_first_end: 15 };
   const changeStart = (start: string, occurrence?: string) => {
     if (!shiftForm || !timezone) return;
     let next = { ...shiftForm, start, startOccurrence: occurrence };
@@ -232,18 +231,14 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
-        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
+        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} onSetupSchedule={id => { const c = clients.find(x => x.id === id); if (c) editClient(c); }} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
-          <MyFamiliesSection context="private" />
+          <MyFamiliesSection context="private" privateContacts={{ clients, busy, onAdd: () => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky", schedule: { frequency: "", anchor_date: "" } }), onEdit: editClient, onArchive: c => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived") }} />
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {
             try { saveConnectedFamilyColor(identity.data, h.family_id, color); setColorVersion(v => v + 1); } catch { toast.error("Could not save calendar color"); }
           }} className="size-8 rounded-full"><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>)}
           <AppBadgeToggle />
           {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
-          <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="text-lg font-bold">Family contacts</h2><Button size="sm" onClick={() => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky" })}><Plus className="size-4" />Add family</Button></div>
-            {clients.map(c => <div key={c.id} className="flex items-center justify-between gap-2 border-b border-border-soft py-3"><div className="min-w-0"><p className="flex items-center gap-2 font-semibold"><span className={cn("size-2 shrink-0 rounded-full", styleForColor(c.color).dot)} />{c.name}{c.archived ? " · Archived" : ""}</p><p className="truncate text-sm text-muted-foreground">{c.email}</p></div><div className="flex shrink-0 gap-1"><Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color })}><Pencil className="size-4" /></Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived")}>{c.archived ? "Restore" : "Archive"}</Button></div></div>)}
-          </section>
-          <CaregiverTimesheetSchedule settings={paySettings} timezone={timezone} reload={() => workspace.refetch()} />
           <CaregiverGoogleSettings userId={identity.data} />
           <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><p className="text-sm text-muted-foreground">Work time zone: {workspace.data.workspace.timezone}</p><ChangePasswordDialog /><ReplayAppTour /><SignOutButton /><AccountDeletion /></section>
         </div>}
@@ -277,12 +272,14 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       {clientForm && <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => {
         const scope = getVerifiedMembership();
         if (!scope || scope.userId !== identity.data) throw new Error("Sign in before saving a family contact");
-        const saved = await saveClient({ data: clientForm });
+        const { schedule, ...contact } = clientForm;
+        const saved = await saveClient({ data: { ...contact, schedule: schedule.frequency ? { frequency: schedule.frequency, anchor_date: schedule.frequency === "monthly" ? null : schedule.anchor_date || null } : null } });
         await reconcileCaregiverContact(queryClient, scope.userId, saved, () => getVerifiedMembership() === scope);
       }, "Family saved", () => setClientForm(null)); }}>
         <div className="space-y-1"><Label htmlFor="client-name">Family name</Label><Input id="client-name" className="h-12 scroll-my-32 text-base md:text-base" required maxLength={160} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} /></div>
         <div className="space-y-1"><Label htmlFor="client-email">Contact email (optional)</Label><Input id="client-email" aria-describedby="client-email-help" className="h-12 scroll-my-32 text-base md:text-base" type="email" value={clientForm.email} onChange={e => setClientForm({ ...clientForm, email: e.target.value })} /><p id="client-email-help" className="text-xs text-muted-foreground">Used only to prefill timesheet email drafts. It doesn't create an account or send an invitation.</p></div>
         <fieldset className="space-y-2"><legend className="text-sm font-medium">Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} type="button" size="icon" variant="outline" aria-label={color} aria-pressed={clientForm.color === color} onClick={() => setClientForm({ ...clientForm, color })} className={cn("size-11 rounded-full", clientForm.color === color && "ring-2 ring-ring")}><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>
+        <ContactScheduleFields value={clientForm.schedule} onChange={schedule => setClientForm({ ...clientForm, schedule })} timezone={timezone ?? "UTC"} disabled={busy} editingExisting={Boolean(clientForm.id)} />
         <Button type="submit" disabled={busy} className="w-full">{busy ? "Saving…" : "Save family"}</Button>
       </form>}
     </DialogContent></Dialog>

@@ -1,10 +1,14 @@
 import { z } from "zod";
 import type { CalendarEvent, MemberColor } from "@/lib/family-data";
+import type { PaySettings } from "@/lib/timesheet-periods";
 
 export const clientInput = z.object({
   id: z.string().uuid().optional(), name: z.string().trim().min(1).max(160),
   email: z.union([z.literal(""), z.string().email()]).optional(),
   color: z.enum(["sky", "rose", "amber", "sage", "teal", "lilac", "coral", "sand"]),
+  /** Omitted = leave the saved schedule unchanged; null = unconfigured. */
+  schedule: z.object({ frequency: z.enum(["weekly", "biweekly", "monthly"]), anchor_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() })
+    .refine(v => v.frequency === "monthly" || Boolean(v.anchor_date), "Choose the first day of a known timesheet period").nullable().optional(),
 });
 export const shiftInput = z.object({
   id: z.string().uuid().optional(), version: z.string().uuid().optional(), client_id: z.string().uuid(),
@@ -14,7 +18,15 @@ export const shiftInput = z.object({
   until_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   scope: z.enum(["only", "future"]).optional(),
 }).refine(s => Date.parse(s.end_at) > Date.parse(s.start_at), "End time must be after start time");
-export interface CaregiverClient { id: string; name: string; email: string | null; color: MemberColor; archived: boolean }
+export interface CaregiverClient { id: string; name: string; email: string | null; color: MemberColor; archived: boolean; timesheet_frequency?: string | null; timesheet_anchor?: string | null }
+export const CLIENT_COLUMNS = "id,name,email,color,archived,timesheet_frequency,timesheet_anchor";
+/** A contact's own pay-period settings, or null when it has no valid schedule yet. */
+export function clientPaySettings(c: Pick<CaregiverClient, "timesheet_frequency" | "timesheet_anchor">): PaySettings | null {
+  const f = c.timesheet_frequency;
+  if (f === "monthly") return { frequency: "monthly", anchor_date: c.timesheet_anchor ?? "2026-01-01", semimonthly_first_end: 15 };
+  if ((f === "weekly" || f === "biweekly") && c.timesheet_anchor) return { frequency: f, anchor_date: c.timesheet_anchor, semimonthly_first_end: 15 };
+  return null;
+}
 export interface WorkShift { id: string; user_id: string; client_id: string; start_at: string; end_at: string; notes: string | null; version: string; deleted_at: string | null; series_id?: string | null; occurrence_date?: string | null; is_exception?: boolean }
 export function workEvents(shifts: WorkShift[], clients: CaregiverClient[], timezone?: string): CalendarEvent[] {
   return shifts.filter(s => !s.deleted_at).map(s => {

@@ -771,6 +771,8 @@ export type Database = {
           email: string | null
           id: string
           name: string
+          timesheet_anchor: string | null
+          timesheet_frequency: string | null
           user_id: string
         }
         Insert: {
@@ -780,6 +782,8 @@ export type Database = {
           email?: string | null
           id?: string
           name: string
+          timesheet_anchor?: string | null
+          timesheet_frequency?: string | null
           user_id: string
         }
         Update: {
@@ -789,6 +793,8 @@ export type Database = {
           email?: string | null
           id?: string
           name?: string
+          timesheet_anchor?: string | null
+          timesheet_frequency?: string | null
           user_id?: string
         }
         Relationships: [

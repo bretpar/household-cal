@@ -16,9 +16,9 @@ import { buildTimesheetRows, formatHoursValue, sortTimesheetRows, timesheetTotal
 import { type TimesheetDoc } from "@/lib/caregiver-timesheet-pdf";
 import { workDate, workInput, workInputInstant } from "@/lib/caregiver-timezone";
 import type { CaregiverClient, WorkShift } from "@/lib/independent-caregiver";
-import { addDaysKey, payPeriodFor, type PaySettings } from "@/lib/timesheet-periods";
+import { addDaysKey, payPeriodFor, DEFAULT_PAY_SETTINGS, type PaySettings } from "@/lib/timesheet-periods";
 
-export function CaregiverTimesheets({ userId, clients, timezone, settings, familyPicker = true }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings; familyPicker?: boolean }) {
+export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void }) {
   const load = useServerFn(getCaregiverTimesheet);
   const save = useServerFn(saveCaregiverActual);
   const [clientId, setClientId] = useState(() => clients.find(c => !c.archived)?.id ?? clients[0]?.id ?? "");
@@ -26,13 +26,15 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings, famil
   const [now, setNow] = useState(() => Date.now());
   const today = format(workDate(now, timezone), "yyyy-MM-dd");
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
+  // Unconfigured contacts never load or total a period; the fallback only keeps hooks stable.
+  const settings = schedule ?? DEFAULT_PAY_SETTINGS;
   const period = payPeriodFor(settings, today, periodOffset);
   const weekStart = new Date(workInputInstant(`${period.start}T00:00`, timezone));
   const [editing, setEditing] = useState<{ row: TimesheetRow; start: string; end: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!clients.some(c => c.id === clientId)) setClientId(clients.find(c => !c.archived)?.id ?? ""); }, [clients, clientId]);
   const weekEnd = new Date(workInputInstant(`${addDaysKey(period.end, 1)}T00:00`, timezone));
-  const sheet = useQuery({ queryKey: ["caregiver-timesheet", userId, clientId, weekStart.toISOString(), weekEnd.toISOString()], enabled: Boolean(clientId),
+  const sheet = useQuery({ queryKey: ["caregiver-timesheet", userId, clientId, weekStart.toISOString(), weekEnd.toISOString()], enabled: Boolean(clientId && schedule),
     queryFn: () => load({ data: { client_id: clientId, from: weekStart.toISOString(), to: weekEnd.toISOString() } }) });
   const fromIso = weekStart.toISOString();
   const toIso = weekEnd.toISOString();
@@ -55,6 +57,17 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings, famil
     finally { setBusy(false); }
   };
   if (!clients.length) return <p className="text-muted-foreground">Add a family contact in Settings to start a timesheet.</p>;
+  if (!schedule) return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
+    <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyPicker ? clients : []} familyId={clientId} onFamilyChange={setClientId}
+      period="No pay period yet" previous={() => {}} next={() => {}} loading={false}>
+      <BabysitterTimesheetPdfActions doc={null} statusKey="" scopeKey={`${userId}:${clientId}:unconfigured`} disabled email="" />
+    </TimesheetSummaryCard>
+    <div role="status" className="space-y-2 rounded-2xl border border-border-soft bg-card p-4">
+      <p className="font-semibold">Set up this family's timesheet schedule</p>
+      <p className="text-sm text-muted-foreground">Choose how often this family's pay periods repeat. You can keep scheduling shifts in the meantime; timesheet exports turn on once a schedule is set.</p>
+      {onSetupSchedule && <Button size="sm" onClick={onSetupSchedule}>Set up schedule</Button>}
+    </div>
+  </section>;
   return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
     <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyPicker ? clients : []} familyId={clientId} onFamilyChange={setClientId}
       period={compactPeriod(period.start, period.end)} previous={() => setPeriodOffset(periodOffset - 1)} next={() => setPeriodOffset(periodOffset + 1)}

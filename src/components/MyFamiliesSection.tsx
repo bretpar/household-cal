@@ -6,12 +6,19 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { listMyFamilies, setActiveHousehold } from "@/lib/my-families.functions";
 import { createCaregiverWorkspace } from "@/lib/independent-caregiver.functions";
+import { Pencil, Plus } from "lucide-react";
+import type { CaregiverClient } from "@/lib/independent-caregiver";
+import { styleForColor } from "@/lib/family-data";
+import { cn } from "@/lib/utils";
+import { contactScheduleSummary } from "./ContactScheduleFields";
+
+interface PrivateContacts { clients: CaregiverClient[]; busy: boolean; onAdd: () => void; onEdit: (c: CaregiverClient) => void; onArchive: (c: CaregiverClient) => void }
 
 /**
  * Shared "My Families" list for every caregiver: connected households (read-only
  * access decided by each household) plus privately managed family contacts.
  */
-export function MyFamiliesSection({ context }: { context: "household" | "private" }) {
+export function MyFamiliesSection({ context, privateContacts }: { context: "household" | "private"; privateContacts?: PrivateContacts }) {
   const load = useServerFn(listMyFamilies);
   const activate = useServerFn(setActiveHousehold);
   const createWorkspace = useServerFn(createCaregiverWorkspace);
@@ -44,7 +51,8 @@ export function MyFamiliesSection({ context }: { context: "household" | "private
   const contacts = data?.contacts.filter((c) => !c.archived) ?? [];
   return (
     <section className="space-y-2" aria-labelledby="my-families-heading">
-      <h2 id="my-families-heading" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">My Families</h2>
+      <div className="flex items-center justify-between gap-2"><h2 id="my-families-heading" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">My Families</h2>
+        {privateContacts && <Button size="sm" onClick={privateContacts.onAdd}><Plus className="size-4" />Add family</Button>}</div>
       <div className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">
         {families.isError ? (
           <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
@@ -68,7 +76,19 @@ export function MyFamiliesSection({ context }: { context: "household" | "private
                 )}
               </div>
             ))}
-            {contacts.map((c) => (
+            {privateContacts ? privateContacts.clients.map((c) => (
+              <div key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="flex min-w-0 items-center gap-2 text-sm font-semibold"><span className={cn("size-2 shrink-0 rounded-full", styleForColor(c.color).dot)} /><span className="truncate">{c.name}{c.archived ? " · Archived" : ""}</span></p>
+                  {c.email ? <p className="truncate text-xs text-muted-foreground">{c.email}</p> : null}
+                  <p className="text-xs text-muted-foreground">{contactScheduleSummary(c)}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button variant="ghost" size="sm" disabled={privateContacts.busy} onClick={() => privateContacts.onArchive(c)}>{c.archived ? "Restore" : "Archive"}</Button>
+                  <Button variant="ghost" size="icon" aria-label={`Edit ${c.name}`} onClick={() => privateContacts.onEdit(c)}><Pencil className="size-4" /></Button>
+                </div>
+              </div>
+            )) : contacts.map((c) => (
               <div key={c.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{c.name}</p>
@@ -76,7 +96,7 @@ export function MyFamiliesSection({ context }: { context: "household" | "private
                 </div>
               </div>
             ))}
-            {data.households.length === 0 && contacts.length === 0 ? (
+            {data.households.length === 0 && (privateContacts ? privateContacts.clients.length : contacts.length) === 0 ? (
               <p className="px-4 py-3 text-sm text-muted-foreground">No families yet.</p>
             ) : null}
             {data.workspace && context === "household" ? (

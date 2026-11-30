@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { clientInput, shiftInput } from "./independent-caregiver";
+import { CLIENT_COLUMNS, clientInput, shiftInput } from "./independent-caregiver";
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 type SeriesArgs = Database["public"]["Functions"]["mutate_caregiver_series"]["Args"];
@@ -49,7 +49,7 @@ export const getCaregiverWorkspace = createServerFn({ method: "GET" }).middlewar
     await ensureCaregiverOccurrences(context.userId, data.from, data.to);
     const [workspace, clients, shifts] = await Promise.all([
       context.supabase.from("caregiver_workspaces").select("user_id,timezone,onboarding_finished_at,timesheet_frequency,timesheet_anchor").eq("user_id", context.userId).maybeSingle(),
-      context.supabase.from("caregiver_clients").select("id,name,email,color,archived").eq("user_id", context.userId).order("name"),
+      context.supabase.from("caregiver_clients").select(CLIENT_COLUMNS).eq("user_id", context.userId).order("name"),
       context.supabase.from("caregiver_work_shifts").select("*").eq("user_id", context.userId).is("deleted_at", null).lt("start_at", data.to).gt("end_at", data.from).order("start_at"),
     ]);
     for (const result of [workspace, clients, shifts]) if (result.error) throw new Error(result.error.message);
@@ -63,11 +63,12 @@ export const getCaregiverWorkspace = createServerFn({ method: "GET" }).middlewar
 
 export const saveCaregiverClient = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(clientInput).handler(async ({ data, context }) => {
-    const { id, ...fields } = data;
-    const values = { ...fields, email: fields.email || null };
+    const { id, schedule, ...fields } = data;
+    const values = { ...fields, email: fields.email || null,
+      ...(schedule !== undefined ? { timesheet_frequency: schedule?.frequency ?? null, timesheet_anchor: schedule && schedule.frequency !== "monthly" ? schedule.anchor_date : null } : {}) };
     const result = id
-      ? await context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId).select("id,name,email,color,archived").single()
-      : await context.supabase.from("caregiver_clients").insert({ ...values, user_id: context.userId }).select("id,name,email,color,archived").single();
+      ? await context.supabase.from("caregiver_clients").update(values).eq("id", id).eq("user_id", context.userId).select(CLIENT_COLUMNS).single()
+      : await context.supabase.from("caregiver_clients").insert({ ...values, user_id: context.userId }).select(CLIENT_COLUMNS).single();
     if (result.error) throw new Error(result.error.message);
     return result.data;
   });
@@ -129,7 +130,7 @@ export const getCaregiverTimesheet = createServerFn({ method: "GET" }).middlewar
     const { ensureCaregiverOccurrences } = await import("./caregiver-recurrence.server");
     await ensureCaregiverOccurrences(context.userId, data.from, data.to);
     const [client, shifts, profile] = await Promise.all([
-      context.supabase.from("caregiver_clients").select("id,name,email,color,archived").eq("id", data.client_id).eq("user_id", context.userId).single(),
+      context.supabase.from("caregiver_clients").select(CLIENT_COLUMNS).eq("id", data.client_id).eq("user_id", context.userId).single(),
       context.supabase.from("caregiver_work_shifts").select("*").eq("user_id", context.userId).eq("client_id", data.client_id).gte("start_at", data.from).lt("start_at", data.to).order("start_at"),
       context.supabase.from("profiles").select("display_name").eq("id", context.userId).maybeSingle(),
     ]);

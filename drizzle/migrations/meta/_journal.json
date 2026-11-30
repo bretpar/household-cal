@@ -533,6 +533,13 @@
       "when": 1795969377513,
       "tag": "0075_bind_caregiver_mutation_date_authorization",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796023184056,
+      "tag": "0076_caregiver_client_timesheet_schedules",
+      "breakpoints": true
     }
   ]
 }
