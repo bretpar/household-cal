@@ -136,8 +136,32 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     // Keep the scroller/editor mounted while its bounded window advances, but
     // never carry another account's cached rows into the next identity.
     placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
+  // Access fence: when the household list or a household's caregiver access changes, drop every
+  // cached connected range (cancel in-flight, discard late responses) and refetch the shown range.
+  const accessSig = families.data ? [
+    (families.data.households.filter(h => h.caregiver && h.role === "viewer").map(h => h.family_id).sort().join(",")),
+    connected.data && !connected.isPlaceholderData ? connected.data.households.map(h => `${h.family_id}:${h.calendar_editable}`).sort().join(",") : null,
+  ] : null;
+  const [fencedAt, setFencedAt] = useState(0);
+  // Suppressed until a response fetched after the fence arrives (placeholders included).
+  const fenced = fencedAt > 0 && !(connected.isSuccess && !connected.isPlaceholderData && connected.dataUpdatedAt > fencedAt);
+  const connectedData = fenced ? undefined : connected.data;
+  const lastAccess = useRef<{ user: string | undefined; households: string; access: string | null } | null>(null);
+  useEffect(() => {
+    if (!accessSig) return;
+    const householdsSig = accessSig[0] ?? ""; const access = accessSig[1] ?? null;
+    const prev = lastAccess.current;
+    const sameUserPrev = prev && prev.user === identity.data ? prev : null;
+    const changed = sameUserPrev !== null && (sameUserPrev.households !== householdsSig || (access !== null && sameUserPrev.access !== null && sameUserPrev.access !== access));
+    lastAccess.current = { user: identity.data, households: householdsSig, access: access ?? sameUserPrev?.access ?? null };
+    if (!changed) return;
+    setFencedAt(Date.now());
+    const key = ["caregiver-connected", identity.data];
+    void queryClient.cancelQueries({ queryKey: key }).then(() => queryClient.resetQueries({ queryKey: key }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessSig?.[0], accessSig?.[1], identity.data]);
   // The displayed range is "loaded" only when both its own queries succeeded (not placeholders).
-  const rangeLoading = !connected.isSuccess || connected.isPlaceholderData || !workspace.isSuccess || workspace.isPlaceholderData;
+  const rangeLoading = fenced || !connected.isSuccess || connected.isPlaceholderData || !workspace.isSuccess || workspace.isPlaceholderData;
   // After the displayed month loads, warm previous and next two months in the background.
   useEffect(() => {
     if (tab !== "calendar" || rangeLoading || !identity.data) return;
@@ -173,7 +197,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     finally { submission.current = false; setBusy(false); }
   };
   const households = (families.data?.households.filter(h => h.caregiver && h.role === "viewer") ?? []).map(h =>
-    connected.data?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], members: [], member_count: 0, timesheets_active: false, calendar_editable: false });
+    connectedData?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], members: [], member_count: 0, timesheets_active: false, calendar_editable: false });
   const events = filterCaregiverFamilies([...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))], selectedFamily);
   // While the displayed range is still loading, show no rows from another range: dots, pills and
   // agenda rows appear together once that range's own authorized data arrives.
@@ -240,7 +264,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         {tab !== "settings" && <div className="flex flex-wrap gap-2">{households.some(h => h.calendar_editable) && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
-      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={connected.isError || workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connected.data?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily}
+      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={connected.isError || workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connectedData?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily}
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
