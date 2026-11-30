@@ -41,7 +41,9 @@ export function ConnectedCaregiverEventEditor({ userId, state, households, close
   const styles = buildMemberStyles(bundle.members);
   const memberById = Object.fromEntries(bundle.members.map(m => [m.id, m]));
   const existing = state.occurrence;
-  const event = existing ? resolveConnectedCaregiverEvent(bundle.events, existing.event) : null;
+  const occurrenceDay = existing && Number.isFinite(existing.start.getTime())
+    ? format(existing.event.all_day ? existing.start : workDate(existing.start, bundle.timezone), "yyyy-MM-dd") : undefined;
+  const event = existing ? resolveConnectedCaregiverEvent(bundle.events, existing.event, occurrenceDay) : null;
   const occurrence = existing && event ? { ...existing, event: { ...event, read_only: false, work_timezone: bundle.timezone }, start: event.all_day ? existing.start : workDate(existing.start, bundle.timezone), end: event.all_day ? existing.end : workDate(existing.end, bundle.timezone) } : null;
   const mutate = async (draft: EventDraft | null, selected: Occurrence | null, scope: "this" | "future" | "series", deleting = false) => {
     if (getVerifiedMembership()?.userId !== userId) throw new Error("Sign in again");

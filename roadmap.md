@@ -40,3 +40,4 @@
 - [x] Reconcile saved independent contacts across workspace and timesheet caches
 - [x] Resolve connected caregiver events by exact identity without unsafe metadata fallbacks
 - [x] Preserve validated owner Activities timesheet-review destinations through authentication
+- [x] Restore exact recurring-master resolution alongside caregiver slices with occurrence-only regression coverage
