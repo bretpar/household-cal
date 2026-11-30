@@ -118,11 +118,29 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
       // (parent work calendars). Other caregivers' shifts never leave the server.
       const myMember = row.family_member_id as string | null;
       const babysitterSource = bundle.family.babysitter_calendar_source_id ?? null;
-      const visibleEvents = (restricted ?? bundle.events).flatMap((e) => {
+      const candidate = restricted ?? bundle.events;
+      const baseId = (e: (typeof candidate)[number]) => e.caregiver_event_id ?? e.id;
+      // Authoritative assignment ownership, read server-side and never returned.
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const ids = [...new Set(candidate.map(baseId))];
+      const shiftRows: { event_id: string; assignment: string | null; assignee_member_id: string | null; family_user_id: string | null }[] = [];
+      for (let i = 0; i < ids.length; i += 200) {
+        const res = await supabaseAdmin.from("babysitter_shifts").select("event_id, assignment, assignee_member_id, family_user_id")
+          .eq("family_id", row.family_id).in("event_id", ids.slice(i, i + 200));
+        if (res.error) throw res.error;
+        shiftRows.push(...(res.data ?? []));
+      }
+      const shiftById = new Map(shiftRows.map((s) => [s.event_id, s]));
+      const visibleEvents = candidate.flatMap((e) => {
+        if (e.display_mode !== "events" && e.display_mode !== "coverage_background") return [];
+        const shift = shiftById.get(baseId(e));
+        const isShift = !!shift;
+        if (isShift) {
+          const mine = !!shift && shift.assignment === "caregiver" &&
+            (shift.family_user_id === row.id || (!!myMember && shift.assignee_member_id === myMember));
+          return mine ? [{ ...e, is_my_shift: true, shift_assignment: null }] : [];
+        }
         if (e.display_mode === "events") return [e];
-        if (e.display_mode !== "coverage_background") return [];
-        const mine = e.is_my_shift === true || (!!myMember && e.shift_assignment?.kind === "caregiver" && e.shift_assignment.family_member_id === myMember);
-        if (mine) return [{ ...e, is_my_shift: true, shift_assignment: null }];
         if (e.shift_assignment || e.shift_gate || (babysitterSource && e.calendar_source_id === babysitterSource)) return [];
         return [{ ...e, shift_assignment: null }];
       });
