@@ -15,3 +15,4 @@
 - Independent caregivers share ShellChrome, SyncStatusControl, AgendaView and responsive Month/DayStrip/Week renderers via their private adapter; household hooks remain in ShellFrame only. Why: identical OFC presentation without household queries or sync actions.
 - Unpublished draft proposals on past dates show a Discard control (draft-only removal). Why: planPublish blocks them and the locked editor otherwise left the month unpublishable.
 - Babysitter timesheet cards, statuses and PDF controls share presentation only; each caller supplies scoped saved rows and retains its own editing/submission gates. Why: consistent iPhone layouts without mixing household and independent workflows.
+- Caregiver shell derives its tab and Timesheet search from the committed leaf match (useMatches) in _caregiverApp.tsx and passes search down; never useSearch({from}) a child route from the shared shell. Why: pending navigations threw the useSearch invariant.

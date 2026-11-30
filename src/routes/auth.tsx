@@ -56,7 +56,11 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const navigate = useNavigate();
   const { redirect, mode: initialMode, email: initialEmail } = Route.useSearch();
+  const navigated = useRef(false);
   const goHome = () => {
+    // getSession and INITIAL_SESSION/SIGNED_IN can all fire; navigate exactly once.
+    if (navigated.current) return;
+    navigated.current = true;
     // Search merging can retain raw values rejected by validateSearch.
     // Revalidate at the navigation boundary, including the default dashboard.
     const destination = sanitizeReturnPath(redirect);

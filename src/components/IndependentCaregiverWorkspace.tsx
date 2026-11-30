@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
-import { Navigate, useSearch } from "@tanstack/react-router";
+import { Navigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -50,6 +50,8 @@ import { ConnectedCaregiverEventEditor, type ConnectedEventEditorState } from ".
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateTimesheetQueries } from "@/lib/calendar-store";
 import { reconcileCaregiverContact } from "@/lib/caregiver-contact-cache";
+import type { CaregiverTimesheetSearch } from "@/lib/caregiver-timesheet-links";
+import { ActualDateTimeFields } from "./BabysitterTimesheetPresentation";
 
 export type CaregiverTab = "today" | "calendar" | "timesheets" | "settings";
 type ShiftForm = { original: WorkShift | null; client_id: string; start: string; end: string; notes: string; startOccurrence?: string | undefined; endOccurrence?: string | undefined; weekdays: string[]; until: string; scope: "only" | "future" };
@@ -57,9 +59,17 @@ const recurrenceDays = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 const recurrenceDayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 
-export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
+/** Wall-clock duration between two "YYYY-MM-DDTHH:mm" values; null when incomplete or not after start. */
+function shiftDurationLabel(start: string, end: string): string | null {
+  const ms = (v: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v); return m ? Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!) : NaN; };
+  const minutes = Math.round((ms(end) - ms(start)) / 60000);
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return [h ? `${h} hr` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
+export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: CaregiverTab; timesheetSearch: CaregiverTimesheetSearch }) {
   const queryClient = useQueryClient();
-  const search = useSearch({ strict: false });
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [connectedEditor, setConnectedEditor] = useState<ConnectedEventEditorState | null>(null);
   const load = useServerFn(getCaregiverWorkspace);
@@ -222,7 +232,7 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
-        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${search.family_id ?? ""}:${search.period ?? ""}`} userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
+        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} settings={paySettings} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" />
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {
@@ -251,8 +261,8 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
         <div className="space-y-1"><Label>Family</Label><Select value={shiftForm.client_id} onValueChange={client_id => setShiftForm({ ...shiftForm, client_id })}><SelectTrigger><SelectValue placeholder="Choose family" /></SelectTrigger><SelectContent>{clients.filter(c => !c.archived || c.id === shiftForm.original?.client_id).map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select></div>
         {!activeClients.length && <p className="text-sm text-muted-foreground">Add an active family contact in Settings before scheduling.</p>}
         {shiftForm.original?.series_id && <div className="space-y-1"><Label>Apply changes to</Label><Select value={shiftForm.scope} onValueChange={scope => setShiftForm({ ...shiftForm, scope: scope as "only" | "future" })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="only">This shift only</SelectItem><SelectItem value="future">This and future shifts</SelectItem></SelectContent></Select></div>}
-        <div className="min-w-0 space-y-1"><Label htmlFor="work-start">Start</Label><Input className="w-full min-w-0 max-w-full [.native-shell_&]:appearance-none [.native-shell_&::-webkit-date-and-time-value]:min-w-0 [.native-shell_&::-webkit-date-and-time-value]:text-left [.native-shell_&::-webkit-datetime-edit]:min-w-0" id="work-start" required type="datetime-local" value={shiftForm.start} onChange={e => changeStart(e.target.value)} />{repeatedTimeControl("start")}</div>
-        <div className="min-w-0 space-y-1"><Label htmlFor="work-end">End</Label><Input className="w-full min-w-0 max-w-full [.native-shell_&]:appearance-none [.native-shell_&::-webkit-date-and-time-value]:min-w-0 [.native-shell_&::-webkit-date-and-time-value]:text-left [.native-shell_&::-webkit-datetime-edit]:min-w-0" id="work-end" required type="datetime-local" value={shiftForm.end} onChange={e => setShiftForm({ ...shiftForm, end: e.target.value, endOccurrence: undefined })} />{repeatedTimeControl("end")}</div>
+        <div className="min-w-0 space-y-1"><ActualDateTimeFields id="work-start" label="Start" value={shiftForm.start} onChange={changeStart} />{repeatedTimeControl("start")}</div>
+        <div className="min-w-0 space-y-1"><ActualDateTimeFields id="work-end" label="End" value={shiftForm.end} onChange={end => setShiftForm({ ...shiftForm, end, endOccurrence: undefined })} />{repeatedTimeControl("end")}{shiftDurationLabel(shiftForm.start, shiftForm.end) && <p className="text-xs text-muted-foreground">Duration: {shiftDurationLabel(shiftForm.start, shiftForm.end)}</p>}</div>
         {(!shiftForm.original?.series_id || shiftForm.scope === "future") && <div className="space-y-3"><Label>Repeats</Label><Select value={shiftForm.weekdays.length ? "weekly" : "none"} onValueChange={repeat => setShiftForm({ ...shiftForm, weekdays: repeat === "weekly" ? [recurrenceDays[(new Date(`${shiftForm.start.slice(0, 10)}T12:00:00Z`).getUTCDay() + 6) % 7] ?? "MO"] : [] })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Single shift</SelectItem><SelectItem value="weekly">Weekly</SelectItem></SelectContent></Select>
           {shiftForm.weekdays.length > 0 && <><fieldset className="flex flex-wrap gap-3"><legend className="mb-2 text-sm">Weekdays</legend>{recurrenceDays.map((day, i) => <label key={day} className="flex items-center gap-1 text-sm"><Checkbox checked={shiftForm.weekdays.includes(day)} onCheckedChange={checked => setShiftForm({ ...shiftForm, weekdays: checked ? [...shiftForm.weekdays, day] : shiftForm.weekdays.length > 1 ? shiftForm.weekdays.filter(d => d !== day) : shiftForm.weekdays })} />{recurrenceDayLabels[i]}</label>)}</fieldset><Label htmlFor="work-until">Repeat end date (optional)</Label><Input id="work-until" type="date" min={shiftForm.start.slice(0, 10)} value={shiftForm.until} onChange={e => setShiftForm({ ...shiftForm, until: e.target.value })} /><p className="text-xs text-muted-foreground">Weekly · {recurrenceDays.filter(d => shiftForm.weekdays.includes(d)).map(d => recurrenceDayLabels[recurrenceDays.indexOf(d)]).join(" / ")} · {shiftForm.until ? `until ${shiftForm.until}` : "no end date"}</p></>}
         </div>}
@@ -270,9 +280,9 @@ export function IndependentCaregiverWorkspace({ tab }: { tab: CaregiverTab }) {
         const saved = await saveClient({ data: clientForm });
         await reconcileCaregiverContact(queryClient, scope.userId, saved, () => getVerifiedMembership() === scope);
       }, "Family saved", () => setClientForm(null)); }}>
-        <div className="space-y-1"><Label htmlFor="client-name">Family name</Label><Input id="client-name" required maxLength={160} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} /></div>
-        <div className="space-y-1"><Label htmlFor="client-email">Contact email (optional)</Label><Input id="client-email" type="email" value={clientForm.email} onChange={e => setClientForm({ ...clientForm, email: e.target.value })} /></div>
-        <fieldset className="space-y-2"><legend className="text-sm font-medium">Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} type="button" size="icon" variant="outline" aria-label={color} aria-pressed={clientForm.color === color} onClick={() => setClientForm({ ...clientForm, color })} className={cn("size-8 rounded-full", clientForm.color === color && "ring-2 ring-ring")}><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>
+        <div className="space-y-1"><Label htmlFor="client-name">Family name</Label><Input id="client-name" className="h-12 scroll-my-32 text-base md:text-base" required maxLength={160} value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} /></div>
+        <div className="space-y-1"><Label htmlFor="client-email">Contact email (optional)</Label><Input id="client-email" aria-describedby="client-email-help" className="h-12 scroll-my-32 text-base md:text-base" type="email" value={clientForm.email} onChange={e => setClientForm({ ...clientForm, email: e.target.value })} /><p id="client-email-help" className="text-xs text-muted-foreground">Used only to prefill timesheet email drafts. It doesn't create an account or send an invitation.</p></div>
+        <fieldset className="space-y-2"><legend className="text-sm font-medium">Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} type="button" size="icon" variant="outline" aria-label={color} aria-pressed={clientForm.color === color} onClick={() => setClientForm({ ...clientForm, color })} className={cn("size-11 rounded-full", clientForm.color === color && "ring-2 ring-ring")}><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>
         <Button type="submit" disabled={busy} className="w-full">{busy ? "Saving…" : "Save family"}</Button>
       </form>}
     </DialogContent></Dialog>

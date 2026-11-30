@@ -1,11 +1,21 @@
-import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatches } from "@tanstack/react-router";
 import { IndependentCaregiverWorkspace, type CaregiverTab } from "@/components/IndependentCaregiverWorkspace";
+import { caregiverTimesheetSearch } from "@/lib/caregiver-timesheet-links";
+
+const TABS: Record<string, CaregiverTab> = {
+  "/_authenticated/_caregiverApp/caregiver/today": "today",
+  "/_authenticated/_caregiverApp/caregiver/calendar": "calendar",
+  "/_authenticated/_caregiverApp/caregiver/timesheets": "timesheets",
+  "/_authenticated/_caregiverApp/caregiver/settings": "settings",
+};
 
 // One persistent workspace + shell for all four caregiver tabs; children only own head().
+// Tab and search come from the same committed leaf match, so a pending navigation keeps
+// the previous tab and never reads search from a route that is not matched yet.
 function CaregiverAppLayout() {
-  const pathname = useLocation({ select: l => l.pathname });
-  const segment = pathname.replace(/\/+$/, "").split("/").pop();
-  const tab: CaregiverTab = segment === "calendar" || segment === "timesheets" || segment === "settings" ? segment : "today";
-  return <><IndependentCaregiverWorkspace tab={tab} /><Outlet /></>;
+  const tab = useMatches({ select: ms => TABS[ms[ms.length - 1]?.routeId ?? ""] ?? "today" });
+  const familyId = useMatches({ select: ms => { const m = ms[ms.length - 1]; return m && TABS[m.routeId] === "timesheets" ? caregiverTimesheetSearch(m.search as Record<string, unknown>).family_id : undefined; } });
+  const period = useMatches({ select: ms => { const m = ms[ms.length - 1]; return m && TABS[m.routeId] === "timesheets" ? caregiverTimesheetSearch(m.search as Record<string, unknown>).period : undefined; } });
+  return <><IndependentCaregiverWorkspace tab={tab} timesheetSearch={{ ...(familyId ? { family_id: familyId } : {}), ...(period ? { period } : {}) }} /><Outlet /></>;
 }
 export const Route = createFileRoute("/_authenticated/_caregiverApp")({ component: CaregiverAppLayout });

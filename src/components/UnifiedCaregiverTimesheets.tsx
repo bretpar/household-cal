@@ -1,17 +1,15 @@
 import { useState } from "react";
-import { useSearch } from "@tanstack/react-router";
-import { timesheetLinkFamily } from "@/lib/caregiver-timesheet-links";
+import { timesheetLinkFamily, type CaregiverTimesheetSearch } from "@/lib/caregiver-timesheet-links";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { CaregiverTimesheets } from "./CaregiverTimesheets";
 import { HouseholdCaregiverTimesheet } from "./HouseholdCaregiverTimesheet";
 import type { CaregiverClient } from "@/lib/independent-caregiver";
 import type { PaySettings } from "@/lib/timesheet-periods";
 
-export function UnifiedCaregiverTimesheets({ userId, clients, households, timezone, settings }: {
-  userId: string; clients: CaregiverClient[]; households: { family_id: string; name: string }[]; timezone: string; settings: PaySettings;
+export function UnifiedCaregiverTimesheets({ userId, clients, households, timezone, settings, search }: {
+  search: CaregiverTimesheetSearch; userId: string; clients: CaregiverClient[]; households: { family_id: string; name: string }[]; timezone: string; settings: PaySettings;
 }) {
   const families = [...households.map(h => ({ id: `household:${h.family_id}`, name: h.name })), ...clients.map(c => ({ id: c.id, name: c.name }))];
-  const search = useSearch({ from: "/_authenticated/_caregiverApp/caregiver/timesheets" });
   const [picked, setSelection] = useState<string | null>(null);
   const selection = picked ?? timesheetLinkFamily(search, households, clients);
   const household = households.find(h => `household:${h.family_id}` === selection);
