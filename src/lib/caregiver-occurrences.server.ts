@@ -259,7 +259,8 @@ export async function loadSecureCaregiverOccurrences(
       recurrence_rule: null, recurrence_until: null, excluded_dates: [], needs_family_assignment: false,
       created_at: null, external_event_id: null, external_recurring_event_id: null,
       participants: ids.map((id) => ({ member_id: id, weekdays: null })), member_ids: ids,
-      shift_assignment: null, shift_gate: true,
+      shift_assignment: null,
+      ...(ownIds.has(e.id) ? { is_my_shift: true } : { shift_gate: true }),
     } as CalendarEvent);
   }
   if (standalone) {

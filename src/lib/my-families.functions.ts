@@ -114,7 +114,18 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
       const writable = new Set(bundle.sources.filter(caregiverWritableSource).map(s => s.id));
       // Listing hints use only authorized calendar/date access, never privileged
       // assignment identities. The mutation still enforces shift ownership server-side.
-      const visibleEvents = (restricted ?? bundle.events).filter((e) => e.display_mode === "events");
+      // Coverage pills: the caller's own assigned shifts plus non-shift schedule rows
+      // (parent work calendars). Other caregivers' shifts never leave the server.
+      const myMember = row.family_member_id as string | null;
+      const babysitterSource = bundle.family.babysitter_calendar_source_id ?? null;
+      const visibleEvents = (restricted ?? bundle.events).flatMap((e) => {
+        if (e.display_mode === "events") return [e];
+        if (e.display_mode !== "coverage_background") return [];
+        const mine = e.is_my_shift === true || (!!myMember && e.shift_assignment?.kind === "caregiver" && e.shift_assignment.family_member_id === myMember);
+        if (mine) return [{ ...e, is_my_shift: true, shift_assignment: null }];
+        if (e.shift_assignment || e.shift_gate || (babysitterSource && e.calendar_source_id === babysitterSource)) return [];
+        return [{ ...e, shift_assignment: null }];
+      });
       const referenced = new Set(visibleEvents.flatMap((e) => e.member_ids ?? []));
       households.push({
         family_id: row.family_id,
