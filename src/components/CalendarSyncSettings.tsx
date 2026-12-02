@@ -36,9 +36,11 @@ import {
   setMainCalendarSlot,
   setGoogleEventTitleInitials,
   startGoogleCalendarConnect,
-  syncNow,
 } from "@/lib/google.functions";
 import { invalidateTimesheetQueries } from "@/lib/calendar-store";
+import type { SyncSettings } from "@/lib/google.functions";
+import { requestManualGoogleSync } from "@/lib/manual-google-sync";
+import { useAppResume } from "@/lib/use-app-resume";
 import { cn } from "@/lib/utils";
 
 export const SYNC_KEY = ["calendar-sync"] as const;
@@ -77,11 +79,14 @@ export function waitForOAuth(popup: Window): Promise<string | null> {
 
 function useGoogleSettings() {
   const load = useServerFn(getSyncSettings);
+  const queryClient = useQueryClient();
+  useAppResume(() => { void queryClient.invalidateQueries({ queryKey: SYNC_KEY }); }, 0);
   return useQuery({
     queryKey: SYNC_KEY,
     queryFn: () => load(),
+    refetchOnMount: "always",
     refetchInterval: (query) =>
-      query.state.data?.connection?.manual_sync_running ? 1_500 : false,
+      query.state.data?.connection?.manual_sync_running ? 1_500 : 60_000,
   });
 }
 
@@ -103,7 +108,6 @@ export function GoogleAccountSettings({ initiallyExpanded = false }: { initially
   const complete = useServerFn(completeGoogleCalendarConnection);
   const setTitleInitials = useServerFn(setGoogleEventTitleInitials);
   const disconnect = useServerFn(disconnectGoogleAccount);
-  const runSync = useServerFn(syncNow);
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [connecting, setConnecting] = useState(false);
   const wasSyncing = useRef(false);
@@ -114,9 +118,12 @@ export function GoogleAccountSettings({ initiallyExpanded = false }: { initially
     onError: (error: Error) => toast.error(error.message),
   });
   const syncMutation = useMutation({
-    mutationFn: () => runSync({ data: {} }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: SYNC_KEY }),
-    onError: () => toast.error("Couldn’t start sync. Try again."),
+    mutationFn: () => requestManualGoogleSync(),
+    onSuccess: (result) => {
+      queryClient.setQueryData<SyncSettings>(SYNC_KEY, (previous) => previous?.connection ? { ...previous, connection: { ...previous.connection, manual_sync_attempt_id: result.attempt_id, manual_sync_running: true, manual_sync_status: "queued", manual_sync_error: null } } : previous);
+      void queryClient.invalidateQueries({ queryKey: SYNC_KEY });
+    },
+    onError: (error: Error) => toast.error(error.message),
   });
   const disconnectMutation = useMutation({
     mutationFn: () => disconnect(),
@@ -197,7 +204,7 @@ export function GoogleAccountSettings({ initiallyExpanded = false }: { initially
               <p className="text-xs text-muted-foreground">
                 {connection.last_synced_at ? `Last synced ${formatDistanceToNow(new Date(connection.last_synced_at), { addSuffix: true })}` : "Not synced yet"}
               </p>
-              {connection.manual_sync_error ? <p className="text-xs font-semibold text-destructive">{connection.manual_sync_error}</p> : null}
+              {!syncing && connection.manual_sync_error ? <p className="text-xs font-semibold text-destructive">{connection.manual_sync_error}</p> : null}
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border-soft pt-3">
                 <Label htmlFor="google-event-title-initials" className="min-w-0 text-sm font-semibold">
                   Include family initials in Google event titles
@@ -249,7 +256,7 @@ export function GoogleCalendarControls({ sourceId }: { sourceId: string }) {
         <div className="min-w-0">
           <p className="text-xs font-semibold">Google calendar</p>
           <p className="truncate text-[11px] text-muted-foreground">
-            {slot.sync_status === "needs_attention" ? "Sync needs attention" : slot.last_synced_at ? `Synced ${formatDistanceToNow(new Date(slot.last_synced_at), { addSuffix: true })}` : "Not synced yet"}
+            {slot.sync_status === "needs_attention" || slot.sync_error ? "Sync needs attention" : slot.last_synced_at ? `Synced ${formatDistanceToNow(new Date(slot.last_synced_at), { addSuffix: true })}` : "Not synced yet"}
           </p>
         </div>
         {slot.is_main ? <span className="flex shrink-0 items-center gap-1 text-xs font-bold"><Star className="h-3.5 w-3.5" aria-hidden /> Main</span> : null}

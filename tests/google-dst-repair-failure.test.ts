@@ -78,6 +78,7 @@ function makeAdmin(updates: Update[]) {
     from(table: string) {
       const builder: Record<string, unknown> = {
         select: () => builder,
+        throwOnError: () => builder,
         eq: () => builder,
         order: () => builder,
         maybeSingle: async () => ({ data: Array.isArray(tableData[table]) ? (tableData[table] as unknown[])[0] ?? null : tableData[table] ?? null }),

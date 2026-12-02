@@ -64,6 +64,9 @@ export interface SyncSettings {
     manual_sync_started_at: string | null;
     manual_sync_error: string | null;
     manual_sync_running: boolean;
+    manual_sync_attempt_id: string | null;
+    manual_sync_status: string | null;
+    pending_outbound: boolean;
   } | null;
   calendars: CalendarSlot[];
   max_calendars: number;
@@ -88,14 +91,21 @@ export const getSyncSettings = createServerFn({ method: "GET" })
       };
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: connection } = await supabaseAdmin
+    const { data: connection, error: connectionError } = await supabaseAdmin
       .from("google_connections")
       .select(
-        "account_email, status, last_error, last_synced_at, manual_sync_started_at, manual_sync_error",
+        "account_email, status, last_error, last_synced_at, manual_sync_started_at, manual_sync_error, manual_sync_attempt_id",
       )
       .eq("family_id", family)
       .maybeSingle();
-    const { data: calendars } = await supabaseAdmin
+    if (connectionError) throw new Error(connectionError.message);
+    const { data: attempt, error: attemptError } = connection?.manual_sync_attempt_id
+      ? await supabaseAdmin.from("google_sync_attempts").select("status, error, finished_at").eq("id", connection.manual_sync_attempt_id).eq("family_id", family).maybeSingle()
+      : { data: null, error: null };
+    if (attemptError) throw new Error(attemptError.message);
+    const { data: pending, error: pendingError } = await supabaseAdmin.from("google_sync_outbox").select("id").eq("family_id", family).in("status", ["pending", "needs_attention"]).limit(1);
+    if (pendingError) throw new Error(pendingError.message);
+    const { data: calendars, error: calendarError } = await supabaseAdmin
       .from("calendar_sources")
       .select(
         "id, name, external_calendar_id, is_main, display_mode, last_synced_at, sync_status, sync_error, google_time_zone, app_managed_calendar",
@@ -103,6 +113,7 @@ export const getSyncSettings = createServerFn({ method: "GET" })
       .eq("family_id", family)
       .eq("provider", "google")
       .order("sort_order", { ascending: true });
+    if (calendarError) throw new Error(calendarError.message);
     const { normalizeTimeZone } = await import("@/lib/google/timezone");
     const { data: familyRow } = await supabaseAdmin
       .from("families")
@@ -114,10 +125,10 @@ export const getSyncSettings = createServerFn({ method: "GET" })
       connection: connection
         ? {
             ...connection,
-            manual_sync_running: Boolean(
-              connection.manual_sync_started_at &&
-                Date.now() - Date.parse(connection.manual_sync_started_at) < 10 * 60_000,
-            ),
+            manual_sync_error: attempt?.error && (!connection.last_synced_at || !attempt.finished_at || Date.parse(attempt.finished_at) > Date.parse(connection.last_synced_at)) ? attempt.error : connection.manual_sync_error,
+            manual_sync_status: attempt?.status ?? null,
+            pending_outbound: Boolean(pending?.length),
+            manual_sync_running: attempt ? ["queued", "running"].includes(attempt.status) : Boolean(connection.manual_sync_started_at && Date.now() - Date.parse(connection.manual_sync_started_at) < 10 * 60_000),
           }
         : null,
       calendars: (calendars ?? []) as CalendarSlot[],
@@ -330,68 +341,42 @@ export const disconnectGoogleAccount = createServerFn({ method: "POST" })
 
 export const syncNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { initial?: boolean } | undefined) => input ?? {})
+  .inputValidator((input: { initial?: boolean; attempt_id?: string } | undefined) => {
+    if (input?.initial !== undefined && typeof input.initial !== "boolean") throw new Error("Invalid sync mode");
+    if (input?.attempt_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.attempt_id)) throw new Error("Invalid sync attempt");
+    return input ?? {};
+  })
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
     if (!family) throw new Error("Only household owners can run calendar sync");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const staleBefore = new Date(Date.now() - 10 * 60_000).toISOString();
-    const { data: locks, error } = await supabaseAdmin.rpc("try_start_google_manual_sync", {
-      _family_id: family,
-      _stale_before: staleBefore,
-    });
-    if (error) {
-      console.error("[google-sync] could not acquire manual sync lock", error);
-      throw new Error("Couldn’t start sync. Try again.");
-    }
-    const lock = locks?.[0];
-    if (!lock?.accepted || !lock.attempt_id) return { accepted: true, already_running: true };
-
-    console.log("[google-sync] manual sync accepted", {
-      familyId: family,
-      attemptId: lock.attempt_id,
-    });
     const request = getRequest();
+    if (!request) throw new Error("Sync must start from an app request");
     const { trustedAppOrigin } = await import("@/lib/app-origin.server");
-    const callbackUrl = request
-      ? new URL("/api/public/google-calendar/manual-sync", trustedAppOrigin(request)).toString()
-      : null;
-    const { error: enqueueError } = callbackUrl
-      ? await supabaseAdmin.rpc("enqueue_google_manual_sync", {
-          _callback_url: callbackUrl,
-          _family_id: family,
-          _attempt_id: lock.attempt_id,
-          _initial: data.initial ?? false,
-        })
-      : { error: new Error("Manual sync callback URL is unavailable") };
-    if (enqueueError) {
-      console.error("[google-sync] could not enqueue accepted manual sync", enqueueError);
-      const { data: released, error: releaseError } = await supabaseAdmin
-        .from("google_connections")
-        .update({
-          manual_sync_started_at: null,
-          manual_sync_error: "Couldn’t start sync. Try again.",
-        })
-        .eq("family_id", family)
-        .eq("manual_sync_attempt_id", lock.attempt_id)
-        .select("id");
-      const affectedRows = released?.length ?? 0;
-      console.log("[google-sync] failed enqueue release attempted", {
-        familyId: family,
-        attemptId: lock.attempt_id,
-        affectedRows,
-      });
-      if (releaseError) console.error("[google-sync] failed enqueue release failed", releaseError);
-      if (affectedRows === 0) console.warn("[google-sync] failed enqueue release affected 0 rows");
-      throw new Error("Couldn’t start sync. Try again.");
-    }
-    // The durable callback can sit in the database HTTP queue for minutes, so
-    // run the accepted attempt right here too. The callback stays as a backup
-    // and skips itself once this attempt has been released.
-    const { runAcceptedManualSync } = await import("@/lib/google/sync.server");
-    await runAcceptedManualSync(supabaseAdmin, family, lock.attempt_id, data.initial ?? false);
-    return { accepted: true, already_running: false };
+    const { data: attempt, error } = await supabaseAdmin.rpc("accept_google_sync_attempt", {
+      _family_id: family, _attempt_id: data.attempt_id ?? crypto.randomUUID(),
+      _callback_url: new URL("/api/public/google-calendar/manual-sync", trustedAppOrigin(request)).toString(),
+      _initial: data.initial ?? false,
+    });
+    if (error || !attempt) throw new Error("Couldn’t queue sync. Try again.");
+    return { accepted: true, attempt_id: attempt };
+  });
+
+export const getManualSyncAttempt = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { attempt_id: string }) => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input?.attempt_id ?? "")) throw new Error("Invalid sync attempt");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
+    const family = await resolveOwnedFamily(context.supabase, context.userId);
+    if (!family) throw new Error("Only household owners can check sync");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: attempt, error } = await supabaseAdmin.from("google_sync_attempts").select("id, status, error").eq("family_id", family).eq("id", data.attempt_id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return attempt;
   });
 
 /**

@@ -7,8 +7,11 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { getSyncSettings, syncNow } from "@/lib/google.functions";
+import { getSyncSettings } from "@/lib/google.functions";
 import { invalidateTimesheetQueries } from "@/lib/calendar-store";
+import type { SyncSettings } from "@/lib/google.functions";
+import { requestManualGoogleSync } from "@/lib/manual-google-sync";
+import { useAppResume } from "@/lib/use-app-resume";
 
 const SYNC_KEY = ["calendar-sync"] as const;
 
@@ -20,11 +23,12 @@ const SYNC_KEY = ["calendar-sync"] as const;
 export function SyncStatusIndicator() {
   const queryClient = useQueryClient();
   const load = useServerFn(getSyncSettings);
-  const runSync = useServerFn(syncNow);
+  useAppResume(() => { void queryClient.invalidateQueries({ queryKey: SYNC_KEY }); }, 0);
   const wasSyncing = useRef(false);
   const { data } = useQuery({
     queryKey: SYNC_KEY,
     queryFn: () => load(),
+    refetchOnMount: "always",
     // Shared across tabs: a remounted header reuses the cached status instead of refetching.
     staleTime: 30_000,
     refetchInterval: (query) =>
@@ -32,11 +36,12 @@ export function SyncStatusIndicator() {
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => runSync({ data: {} }),
-    onSuccess: () => {
+    mutationFn: () => requestManualGoogleSync(),
+    onSuccess: (result) => {
+      queryClient.setQueryData<SyncSettings>(SYNC_KEY, (previous) => previous?.connection ? { ...previous, connection: { ...previous.connection, manual_sync_attempt_id: result.attempt_id, manual_sync_running: true, manual_sync_status: "queued", manual_sync_error: null } } : previous);
       void queryClient.invalidateQueries({ queryKey: SYNC_KEY });
     },
-    onError: () => toast.error("Couldn’t start sync. Try again."),
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const syncing = syncMutation.isPending || Boolean(data?.connection?.manual_sync_running);
@@ -57,6 +62,7 @@ export function SyncStatusIndicator() {
   const connected = Boolean(connection) && connection?.status === "connected";
   const calendarError = data.calendars.find((calendar) => calendar.sync_error)?.sync_error;
   const error = connection?.manual_sync_error ?? connection?.last_error ?? calendarError ?? null;
+  const pending = connection.pending_outbound;
   const needsSync =
     !connection ||
     !connected ||
@@ -66,13 +72,17 @@ export function SyncStatusIndicator() {
     ? { label: "Syncing…", dot: "bg-warning", tone: "text-warning-foreground" }
     : error
       ? { label: "Sync issue", dot: "bg-destructive", tone: "text-destructive" }
+      : pending
+        ? { label: "Changes pending", dot: "bg-warning", tone: "text-warning-foreground" }
       : needsSync
         ? { label: "Needs sync", dot: "bg-warning", tone: "text-warning-foreground" }
         : { label: "Synced", dot: "bg-success", tone: "text-foreground" };
   const lastSync = connection?.last_synced_at
     ? `Last successful sync ${formatDistanceToNow(new Date(connection.last_synced_at), { addSuffix: true })}`
     : "No successful sync yet";
-  const detail = error
+  const detail = pending && !error
+    ? "Saved changes are waiting for verified Google delivery"
+    : error
     ? error
     : connection
       ? connected

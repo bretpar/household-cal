@@ -5,6 +5,7 @@
  * Server-only. The connection key and the workspace token never reach the
  * browser; callers get plain data back.
  */
+import { assertGoogleSyncRunner } from "@/lib/google/runner.server";
 import { callAsAppUser } from "@/integrations/lovable/appUserConnector";
 import {
   classifyGoogleFailure,
@@ -50,12 +51,26 @@ export function googleFailure(status: number, body: string, context: string): Er
   return new Error(message);
 }
 
+export async function requestGoogle(input: Parameters<typeof callAsAppUser>[0]): Promise<Response> {
+  const read = !input.init?.method || input.init.method === "GET";
+  for (let retry = 0; ; retry++) {
+    await assertGoogleSyncRunner();
+    const response = await callAsAppUser({ ...input, init: { ...input.init, signal: AbortSignal.timeout(30_000) } });
+    await assertGoogleSyncRunner();
+    if (response.ok || !read || retry >= 2) return response;
+    const body = await response.clone().text();
+    if (classifyGoogleFailure(response.status, body) !== "transient" || !(response.status === 403 || response.status === 429 || response.status >= 500)) return response;
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** retry));
+  }
+}
+
 async function call<T>(
   connectionAPIKey: string,
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await callAsAppUser({
+  const res = await requestGoogle({
     gatewayBaseUrl: GATEWAY_BASE_URL,
     connectionAPIKey,
     connectorId: CONNECTOR_ID,
@@ -220,7 +235,7 @@ export async function getEventState(
   calendarId: string,
   eventId: string,
 ): Promise<"live" | "cancelled" | "missing"> {
-  const res = await callAsAppUser({
+  const res = await requestGoogle({
     gatewayBaseUrl: GATEWAY_BASE_URL,
     connectionAPIKey,
     connectorId: CONNECTOR_ID,
@@ -247,7 +262,7 @@ export async function findEventsByPrivateProperties(
   for (const [key, value] of Object.entries(props)) {
     params.append("privateExtendedProperty", `${key}=${value}`);
   }
-  const res = await callAsAppUser({
+  const res = await requestGoogle({
     gatewayBaseUrl: GATEWAY_BASE_URL,
     connectionAPIKey,
     connectorId: CONNECTOR_ID,
@@ -268,7 +283,7 @@ export async function deleteEvent(
   calendarId: string,
   eventId: string,
 ): Promise<void> {
-  const res = await callAsAppUser({
+  const res = await requestGoogle({
     gatewayBaseUrl: GATEWAY_BASE_URL,
     connectionAPIKey,
     connectorId: CONNECTOR_ID,
@@ -324,7 +339,7 @@ export async function listEvents(
     }
     if (pageToken) params.set("pageToken", pageToken);
 
-    const res = await callAsAppUser({
+    const res = await requestGoogle({
       gatewayBaseUrl: GATEWAY_BASE_URL,
       connectionAPIKey,
       connectorId: CONNECTOR_ID,
@@ -355,7 +370,7 @@ export async function calendarHasEvents(
   calendarId: string,
 ): Promise<boolean> {
   const params = new URLSearchParams({ maxResults: "1", showDeleted: "false" });
-  const res = await callAsAppUser({
+  const res = await requestGoogle({
     gatewayBaseUrl: GATEWAY_BASE_URL,
     connectionAPIKey,
     connectorId: CONNECTOR_ID,
@@ -426,7 +441,7 @@ export async function stopChannel(
   channelId: string,
   resourceId: string,
 ): Promise<void> {
-  const res = await callAsAppUser({
+  const res = await requestGoogle({
     gatewayBaseUrl: GATEWAY_BASE_URL,
     connectionAPIKey,
     connectorId: CONNECTOR_ID,
@@ -458,7 +473,7 @@ export async function findLiveOccurrence(
   do {
     const params = new URLSearchParams({ maxResults: "250", showDeleted: "true" });
     if (pageToken) params.set("pageToken", pageToken);
-    const res = await callAsAppUser({
+    const res = await requestGoogle({
       gatewayBaseUrl: GATEWAY_BASE_URL,
       connectionAPIKey,
       connectorId: CONNECTOR_ID,

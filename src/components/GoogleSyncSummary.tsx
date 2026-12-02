@@ -6,8 +6,11 @@ import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { getSyncSettings, syncNow } from "@/lib/google.functions";
+import { getSyncSettings } from "@/lib/google.functions";
 import { invalidateTimesheetQueries } from "@/lib/calendar-store";
+import type { SyncSettings } from "@/lib/google.functions";
+import { requestManualGoogleSync } from "@/lib/manual-google-sync";
+import { useAppResume } from "@/lib/use-app-resume";
 
 const SYNC_KEY = ["calendar-sync"] as const;
 
@@ -19,22 +22,24 @@ const SYNC_KEY = ["calendar-sync"] as const;
 export function GoogleSyncSummary() {
   const queryClient = useQueryClient();
   const load = useServerFn(getSyncSettings);
-  const runSync = useServerFn(syncNow);
+  useAppResume(() => { void queryClient.invalidateQueries({ queryKey: SYNC_KEY }); }, 0);
   const wasSyncing = useRef(false);
 
   const { data, isPending } = useQuery({
     queryKey: SYNC_KEY,
     queryFn: () => load(),
+    refetchOnMount: "always",
     refetchInterval: (query) =>
-      query.state.data?.connection?.manual_sync_running ? 1_500 : false,
+      query.state.data?.connection?.manual_sync_running ? 1_500 : 60_000,
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => runSync({ data: {} }),
-    onSuccess: () => {
+    mutationFn: () => requestManualGoogleSync(),
+    onSuccess: (result) => {
+      queryClient.setQueryData<SyncSettings>(SYNC_KEY, (previous) => previous?.connection ? { ...previous, connection: { ...previous.connection, manual_sync_attempt_id: result.attempt_id, manual_sync_running: true, manual_sync_status: "queued", manual_sync_error: null } } : previous);
       void queryClient.invalidateQueries({ queryKey: SYNC_KEY });
     },
-    onError: () => toast.error("Couldn’t start sync. Try again."),
+    onError: (error: Error) => toast.error(error.message),
   });
 
   const syncing = syncMutation.isPending || Boolean(data?.connection?.manual_sync_running);
@@ -51,7 +56,7 @@ export function GoogleSyncSummary() {
 
   const connection = data.connection;
   const connected = Boolean(connection) && connection?.status === "connected";
-  const needsAttention = (data.calendars ?? []).some((c) => c.sync_status === "needs_attention");
+  const needsAttention = (data.calendars ?? []).some((c) => c.sync_status === "needs_attention" || c.sync_error) || Boolean(connection?.manual_sync_error || connection?.last_error);
 
   const statusLabel = !connection
     ? "Not connected"
@@ -61,7 +66,9 @@ export function GoogleSyncSummary() {
         ? "Syncing…"
       : needsAttention
         ? "Needs attention"
-        : "Connected";
+        : connection?.pending_outbound
+          ? "Changes pending"
+          : "Connected";
 
   const lastSync = connection?.last_synced_at
     ? `Last synced ${formatDistanceToNow(new Date(connection.last_synced_at), { addSuffix: true })}`
@@ -92,7 +99,7 @@ export function GoogleSyncSummary() {
           <p className="mt-0.5 text-xs text-muted-foreground">
             {connection ? lastSync : "Connect Google in Calendar sync details to start syncing"}
           </p>
-          {connection?.manual_sync_error ? (
+          {!syncing && connection?.manual_sync_error ? (
             <p className="mt-1 text-xs font-semibold text-destructive">
               {connection.manual_sync_error}
             </p>

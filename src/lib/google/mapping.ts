@@ -867,6 +867,9 @@ const AUTH_HINTS = [
  * else is transient and must be retried instead of pausing sync.
  */
 export function classifyGoogleFailure(status: number, body = ""): GoogleFailureKind {
+  // Google commonly uses 403 for quotas, not a loss of calendar access.
+  const throttled = /rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded|RESOURCE_EXHAUSTED/i.test(body);
+  if (status === 429 || status >= 500 || (status === 403 && throttled)) return "transient";
   const hasAuthHint = AUTH_HINTS.some((hint) =>
     body.toLowerCase().includes(hint.toLowerCase()),
   );

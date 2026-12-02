@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 
-import { syncNow } from "@/lib/google.functions";
+import { requestManualGoogleSync } from "@/lib/manual-google-sync";
 
 /**
  * Saved vs. Google Synced feedback.
@@ -24,7 +24,7 @@ function retryAction() {
   return {
     label: "Retry",
     onClick: () => {
-      void syncNow({ data: {} }).catch(() => toast.error("Couldn’t start sync. Try again."));
+      void requestManualGoogleSync().catch((error: Error) => toast.error(error.message));
     },
   };
 }

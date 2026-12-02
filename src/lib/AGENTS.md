@@ -21,3 +21,5 @@
 - Unified caregiver Today and every calendar renderer use the same controlled family filter over already authorized events. Why: changing views must not bypass the selected family or visibility rules.
 - Saved caregiver contacts reconcile every cached workspace window and selected-contact timesheet for the unchanged verified user before the editor closes; cancel older reads first. Why: reopening and PDF email recipients must use persisted contact details without changing shifts or actuals.
 - Connected caregiver event resolution accepts exact ordinary master IDs with a selected occurrence date or defined master/day slice identities, never missing-metadata matches. Why: full-date and restricted bundles use different legitimate representations without changing mutation scope.
+
+- Household manual sync atomically enqueues durable attempts, shares renewable runner ownership with scheduled reconciliation, and records completion only after eligible-source reconciliation with no pending/failing deliveries; UI checks attempts after lost responses and on resume. Why: app closure and temporary Google failures must not cause false completion or disconnects.

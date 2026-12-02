@@ -23,6 +23,7 @@ import {
   calendarNameChange,
   cancellationAction,
   computeBranches,
+  classifyGoogleFailure,
   exceptionCancellationAction,
   exceptionEventFields,
   fromGoogleRecurrence,
@@ -66,6 +67,8 @@ import {
 
 import { remoteMatchesDelivery, deliveryRemoteId, legacyMatchesBranch, uniqueLegacyBranch } from "@/lib/google/delivery";
 import * as outbox from "@/lib/google/outbox.server";
+import { assertGoogleSyncRunner, completeGoogleReconciliation, GoogleSyncLeaseLost, withGoogleSyncRunner } from "@/lib/google/runner.server";
+type RunnerDb = Parameters<typeof withGoogleSyncRunner>[0];
 
 type Admin = { from: (table: string) => any };
 
@@ -176,6 +179,7 @@ export interface SourceRow {
   google_channel_resource_id: string | null;
   sync_status?: string;
   sync_failure_count?: number;
+  updated_at?: string;
   app_managed_calendar?: boolean;
   display_mode?: string;
 }
@@ -258,17 +262,19 @@ export async function markDisconnected(
     .eq("family_id", familyId);
 }
 
-async function googleSources(admin: Admin, familyId: string): Promise<SourceRow[]> {
-  const { data } = await admin
+async function googleSources(admin: Admin, familyId: string, includePaused = false): Promise<SourceRow[]> {
+  let query = admin
     .from("calendar_sources")
     .select(
-      "id, family_id, name, external_calendar_id, is_main, google_sync_token, google_channel_id, google_channel_resource_id, sync_status, sync_failure_count, app_managed_calendar, display_mode, calendar_kind",
+      "id, family_id, name, external_calendar_id, is_main, google_sync_token, google_channel_id, google_channel_resource_id, sync_status, sync_failure_count, app_managed_calendar, display_mode, calendar_kind, updated_at",
     )
     .eq("family_id", familyId)
     .eq("provider", "google")
-    .eq("sync_status", "active")
     .not("external_calendar_id", "is", null)
     .order("sort_order", { ascending: true });
+  if (!includePaused) query = query.eq("sync_status", "active");
+  const { data, error } = await query;
+  if (error) throw error;
   return (data ?? []) as SourceRow[];
 }
 
@@ -393,7 +399,8 @@ async function recordPushDiagnostic(
     await admin
       .from("calendar_sources")
       .update({
-        sync_status: "needs_attention",
+        // A temporary outbound API failure is not permanent calendar loss.
+        ...(classifyGoogleFailure(Number(/\[(\d{3})\]/.exec(reason)?.[1] ?? 500), reason) === "calendar_unavailable" ? { sync_status: "needs_attention" } : {}),
         sync_error: `Event ${eventId} did not reach Google: ${detail}`.slice(0, 500),
       })
       .eq("family_id", familyId)
@@ -1147,7 +1154,7 @@ export async function pushEvent(
     if (unfinishedError) throw unfinishedError;
     if (unfinished?.length && !operation?.calendar_source_id) throw new Error("Required Google operations remain unverified");
 
-    await touchSynced(admin, familyId);
+    // Event delivery is not an account-wide reconciliation.
     return { pushed };
   });
   const outcome = result as { pushed?: number; skipped?: string };
@@ -1279,17 +1286,6 @@ export async function linksForEvent(
     .select("google_event_id, calendar_source_id")
     .eq("event_id", eventId).throwOnError();
   return data ?? [];
-}
-
-async function touchSynced(admin: Admin, familyId: string): Promise<void> {
-  const { data: pending, error } = await admin.from("google_sync_outbox").select("id")
-    .eq("family_id", familyId).in("status", ["pending", "needs_attention"]).limit(1);
-  if (error) throw error;
-  if (pending?.length) return;
-  await admin
-    .from("google_connections")
-    .update({ last_synced_at: new Date().toISOString(), last_error: null })
-    .eq("family_id", familyId);
 }
 
 /* ------------------------------------------------------------- google -> app */
@@ -1989,9 +1985,17 @@ export async function pullSource(
   const now = new Date().toISOString();
   let applied = 0;
   try {
+    await assertGoogleSyncRunner();
+    const calendarId = source.external_calendar_id;
+    if (!calendarId) return { applied, ok: false };
+    if (source.sync_status === "needs_attention") {
+      // Read effective writer access before resuming the existing mapping.
+      const calendars = await google.listCalendars(conn.connectionKey);
+      if (!calendars.some((calendar) => calendar.id === calendarId && ["writer", "owner"].includes(calendar.accessRole ?? ""))) throw new google.GoogleCalendarUnavailableError("Google calendar writer access is still unavailable");
+    }
     // The stable calendarId is the identity: a rename in Google just refreshes
     // the local label, it never creates a new connection.
-    const remote = await google.getCalendar(conn.connectionKey, source['external_calendar_id']!);
+    const remote = await google.getCalendar(conn.connectionKey, calendarId);
     // A linked OFC calendar (calendar_kind "custom") keeps its own name as the
     // authority; only plain Google calendars follow Google's title.
     const renamed =
@@ -2004,12 +2008,12 @@ export async function pullSource(
 
     const initials = await initialsFor(admin, source.family_id);
     const window = syncWindow(new Date(), initial);
-    let res = await google.listEvents(conn.connectionKey, source['external_calendar_id']!, {
+    let res = await google.listEvents(conn.connectionKey, calendarId, {
       syncToken: initial ? null : source.google_sync_token,
       ...window,
     });
     if (res.invalidSyncToken) {
-      res = await google.listEvents(conn.connectionKey, source['external_calendar_id']!, window);
+      res = await google.listEvents(conn.connectionKey, calendarId, window);
     }
 
     let deferred = false;
@@ -2017,6 +2021,7 @@ export async function pullSource(
       // A failing item may already have committed writes; refresh conservatively.
       applied += 1;
       try {
+        await assertGoogleSyncRunner();
         await applyGoogleEvent(admin, conn, source, item, initials);
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== "PGC01") throw error;
@@ -2026,22 +2031,25 @@ export async function pullSource(
 
     // Keep the old token and diagnostics: replay these changes after outbound
     // work finishes, without reporting lease contention as an API failure.
-    if (deferred) return { applied, ok: true };
+    if (deferred) return { applied, ok: false };
 
-    await admin
+    await assertGoogleSyncRunner();
+    let update = admin
       .from("calendar_sources")
       .update({
         google_sync_token: res.nextSyncToken ?? source.google_sync_token,
-        last_synced_at: now,
+        last_synced_at: new Date().toISOString(),
         ...(renamed ? { name: renamed } : {}),
         ...(googleTimeZone ? { google_time_zone: googleTimeZone } : {}),
         ...sourceSyncPatch({ outcome: "ok", failureCount: 0, now }),
       })
-      .eq("id", source.id).throwOnError();
-
-    return { applied, ok: true };
+      .eq("id", source.id);
+    if (source.updated_at) update = update.eq("updated_at", source.updated_at);
+    const { data: updated, error: updateError } = await update.select("id");
+    if (updateError) throw updateError;
+    return { applied, ok: Boolean(updated?.length) };
   } catch (error) {
-    if (error instanceof GoogleAuthError) throw error;
+    if (error instanceof GoogleAuthError || error instanceof GoogleSyncLeaseLost) throw error;
     const unavailable = error instanceof google.GoogleCalendarUnavailableError;
     const reason = unavailable
       ? "The Google calendar connected to this family can no longer be found."
@@ -2050,7 +2058,8 @@ export async function pullSource(
         : "Temporary sync failure";
     // Pause, never mutate: local events keep their Google linkage so sync can
     // resume unchanged if access comes back.
-    await admin
+    await assertGoogleSyncRunner();
+    let failureUpdate = admin
       .from("calendar_sources")
       .update(
         sourceSyncPatch({
@@ -2061,6 +2070,8 @@ export async function pullSource(
         }),
       )
       .eq("id", source.id);
+    if (source.updated_at) failureUpdate = failureUpdate.eq("updated_at", source.updated_at);
+    await failureUpdate.throwOnError();
     console.error(
       unavailable ? "[google-sync] calendar unavailable, sync paused" : "[google-sync] transient failure",
       source.id,
@@ -2071,7 +2082,7 @@ export async function pullSource(
 }
 
 /** Pull every connected calendar for a household. */
-export async function pullHousehold(
+async function pullHouseholdOwned(
   admin: Admin,
   familyId: string,
   initial = false,
@@ -2081,16 +2092,17 @@ export async function pullHousehold(
   const result = await guard(admin, familyId, async () => {
     const conn = await getConnection(admin, familyId);
     if (!conn) return { skipped: "not_connected" };
-    const sources = await googleSources(admin, familyId);
+    const sources = await googleSources(admin, familyId, true);
+    if (sources.length === 0) return { skipped: "no_google_calendar" };
     for (const source of sources) {
       const outcome = await pullSource(admin, conn, source, initial);
       applied += outcome.applied;
       if (!outcome.ok) failed += 1;
     }
-    if (failed === 0) await touchSynced(admin, familyId);
+
     return { applied, failed };
   });
-  return { ...result, applied, failed };
+  return { applied, failed, ...result };
 }
 
 /**
@@ -2101,7 +2113,7 @@ export async function pullHousehold(
  * calendars — the pre-send refresh for emailed summaries, for instance — do not
  * have to touch the rest of the household. `sourceIds = null` means all.
  */
-export async function pullSelectedSources(
+async function pullSelectedSourcesOwned(
   admin: Admin,
   familyId: string,
   sourceIds: string[] | null,
@@ -2111,7 +2123,7 @@ export async function pullSelectedSources(
   const result = await guard(admin, familyId, async () => {
     const conn = await getConnection(admin, familyId);
     if (!conn) return { skipped: "not_connected" };
-    const all = await googleSources(admin, familyId);
+    const all = await googleSources(admin, familyId, true);
     const wanted = sourceIds ? all.filter((s) => sourceIds.includes(s.id)) : all;
     if (wanted.length === 0) return { skipped: "no_google_calendar" };
     for (const source of wanted) {
@@ -2119,10 +2131,10 @@ export async function pullSelectedSources(
       applied += outcome.applied;
       if (!outcome.ok) failed += 1;
     }
-    if (failed === 0) await touchSynced(admin, familyId);
+
     return { applied, attempted: wanted.length, failed };
   });
-  return { ...result, applied, failed };
+  return { applied, failed, ...result };
 }
 
 /* --------------------------------------------------------------- reconcile */
@@ -2132,9 +2144,10 @@ export async function pullSelectedSources(
  * app events that never reached Google, and refreshes expiring push channels.
  * Uses the same link table as live sync, so it cannot create duplicates.
  */
-export async function reconcileHousehold(
+async function reconcileHouseholdOwned(
   admin: Admin,
   familyId: string,
+  initial = false,
 ): Promise<{
   applied?: number;
   failed?: number;
@@ -2149,18 +2162,34 @@ export async function reconcileHousehold(
   const result = await guard(admin, familyId, async () => {
     const conn = await getConnection(admin, familyId);
     if (!conn) return { skipped: "not_connected" };
-    // Drain durable operations before the ordinary candidate pass, including deleted rows.
-    const replay = await outbox.replayOutbox(admin, familyId);
-    if (replay.attention || replay.skipped) failed += 1;
-    const sources = await googleSources(admin, familyId);
+    let sources = await googleSources(admin, familyId, true);
     if (sources.length === 0) return { skipped: "no_google_calendar" };
-
+    // Recover only verified writer access, retaining all identities and errors
+    // until a subsequent successful pull supersedes them.
+    const paused = sources.filter((source) => source.sync_status === "needs_attention");
+    if (paused.length) {
+      const calendars = await google.listCalendars(conn.connectionKey);
+      for (const source of paused) {
+        if (!calendars.some((calendar) => calendar.id === source.external_calendar_id && ["writer", "owner"].includes(calendar.accessRole ?? ""))) return { applied, failed: 1 };
+        if (!source.external_calendar_id) return { applied, failed: 1 };
+        await google.getCalendar(conn.connectionKey, source.external_calendar_id);
+        await assertGoogleSyncRunner();
+        let update = admin.from("calendar_sources").update({ sync_status: "active", sync_paused_at: null }).eq("id", source.id).eq("family_id", familyId);
+        if (source.updated_at) update = update.eq("updated_at", source.updated_at);
+        const { data: updated, error } = await update.select("id");
+        if (error) throw error;
+        if (!updated?.length) return { applied, failed: 1 };
+      }
+    }
+    // Preserve the existing drain-before-inbound order and version guards.
+    const replay = await outbox.replayOutbox(admin, familyId);
+    if (replay.attention || replay.skipped || replay.pending) failed += 1;
+    sources = await googleSources(admin, familyId, true);
     for (const source of sources) {
-      const outcome = await pullSource(admin, conn, source, false);
+      const outcome = await pullSource(admin, conn, source, initial);
       applied += outcome.applied;
       if (!outcome.ok) failed += 1;
     }
-    // Do not repair outbound state from an incomplete inbound view.
     if (failed > 0) return { applied, failed };
 
     // app events inside the forward window whose Google counterpart is missing.
@@ -2171,11 +2200,11 @@ export async function reconcileHousehold(
       .from("events")
       .select("id, start_at, recurrence_rule, all_day, calendar_source_id")
       .eq("family_id", familyId)
-      .lte("start_at", timeMax);
+      .lte("start_at", timeMax).throwOnError();
     const { data: linked } = await admin
       .from("event_sync_links")
       .select("event_id")
-      .eq("family_id", familyId);
+      .eq("family_id", familyId).throwOnError();
     const linkedIds = new Set((linked ?? []).map((l: { event_id: string }) => l.event_id));
     // read-only Apple/iCloud subscription events are never pushed outbound
     const subscriptionIds = await subscriptionSourceIds(admin, familyId);
@@ -2191,6 +2220,7 @@ export async function reconcileHousehold(
       all_day: boolean;
       calendar_source_id: string | null;
     }[]) {
+      await assertGoogleSyncRunner();
       if (candidate.calendar_source_id && subscriptionIds.has(candidate.calendar_source_id)) continue;
       if (!candidate.recurrence_rule && candidate.start_at < timeMin) continue;
 
@@ -2223,6 +2253,7 @@ export async function reconcileHousehold(
             candidate.id,
           );
           if (dst.repaired > 0) repaired += dst.repaired;
+          if (dst.failed > 0) { unsynced += dst.failed; failures.push(`${candidate.id}: recurring_repair_failed`); }
           continue;
         }
       }
@@ -2232,7 +2263,7 @@ export async function reconcileHousehold(
       // while the event is still missing from Google.
       try {
         const outcome = await pushEvent(admin, familyId, candidate.id);
-        if (outcome.pending) continue;
+        if (outcome.pending) { unsynced += 1; failures.push(`${candidate.id}: delivery_pending`); continue; }
         if (outcome.skipped) {
           if (!BENIGN_PUSH_SKIPS.has(outcome.skipped)) {
             unsynced += 1;
@@ -2254,117 +2285,30 @@ export async function reconcileHousehold(
 
     await ensureWatchChannels(admin, conn, sources);
     // last_synced_at only advances for a pass where every eligible event landed.
-    if (unsynced === 0) await touchSynced(admin, familyId);
+    if (unsynced === 0 && !(await completeGoogleReconciliation())) { unsynced += 1; failures.push("Account reconciliation remains incomplete"); }
     return { applied, repaired, unsynced, failures };
   });
-  return { ...result, applied, failed };
+  return { applied, failed, ...result };
 
 }
 
-/**
- * Runs an already-accepted manual sync and durably releases its lock. The
- * reconciliation itself is intentionally unchanged.
- */
-export async function runAcceptedManualSync(
-  admin: Admin,
-  familyId: string,
-  attemptId: string,
-  initial = false,
-): Promise<void> {
-  let failure: string | null = null;
-  let thrown: unknown = null;
-  try {
-    const result = initial
-      ? await pullHousehold(admin, familyId, true)
-      : await reconcileHousehold(admin, familyId);
-    if (result.skipped) {
-      failure =
-        result.skipped === "google_disconnected" || result.skipped === "not_connected"
-          ? "Reconnect Google Calendar to resume syncing."
-          : result.skipped === "no_google_calendar"
-            ? "Your connected Google calendar can’t be reached (it may have been deleted or access removed). In Settings → My Calendars, replace or disconnect it to resume syncing."
-            : "Google Calendar sync couldn’t finish. Try again.";
-      thrown = new Error(failure);
-      console.error("[google-sync] manual reconciliation failed", {
-        familyId,
-        attemptId,
-        skipped: result.skipped,
-      });
-    } else if (result.failed) {
-      failure = "Google Calendar sync couldn’t finish. Try again.";
-      thrown = new Error(failure);
-      console.error("[google-sync] manual inbound sync incomplete", { familyId, attemptId, failed: result.failed });
-    } else if ((result as { unsynced?: number }).unsynced) {
-      // A pass that pulled fine but left an eligible event out of Google is not
-      // a successful sync: keep the error so it cannot look "recently synced".
-      const detail = (result as { failures?: string[] }).failures ?? [];
-      failure = `${(result as { unsynced?: number }).unsynced} event(s) couldn’t sync to Google. Try again.`;
-      thrown = new Error(failure);
-      console.error("[google-sync] manual reconciliation incomplete", {
-        familyId,
-        attemptId,
-        failures: detail.slice(0, 20),
-      });
-    } else {
+export async function pullHousehold(admin: Admin, familyId: string, initial = false) {
+  return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, () => pullHouseholdOwned(admin, familyId, initial));
+}
+export async function pullSelectedSources(admin: Admin, familyId: string, sourceIds: string[] | null) {
+  return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, () => pullSelectedSourcesOwned(admin, familyId, sourceIds));
+}
+export async function reconcileHousehold(admin: Admin, familyId: string) {
+  return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, () => reconcileHouseholdOwned(admin, familyId));
+}
 
-      console.log("[google-sync] manual reconciliation completed", { familyId, attemptId });
-    }
-  } catch (error) {
-    thrown = error;
-    failure = "Google Calendar sync couldn’t finish. Try again.";
-    console.error("[google-sync] manual reconciliation failed", {
-      familyId,
-      attemptId,
-      error,
-    });
-  } finally {
-    // One atomic completion/release write, matched on family + attempt so one
-    // run can never clear another run's lock. Includes last_synced_at /
-    // last_error so no separate write can leave the lock stuck.
-    const completion =
-      failure === null
-        ? {
-            manual_sync_started_at: null,
-            manual_sync_error: null,
-            last_synced_at: new Date().toISOString(),
-            last_error: null,
-          }
-        : {
-            manual_sync_started_at: null,
-            manual_sync_error: failure,
-            last_error: failure,
-          };
-    console.log("[google-sync] manual sync release attempted", {
-      familyId,
-      attemptId,
-      succeeded: failure === null,
-    });
-    const { data, error } = await admin
-      .from("google_connections")
-      .update(completion)
-      .eq("family_id", familyId)
-      .eq("manual_sync_attempt_id", attemptId)
-      .select("id");
-    const affectedRows = Array.isArray(data) ? data.length : 0;
-    if (error || affectedRows === 0) {
-      // A real release failure: the lock may remain stuck for this attempt.
-      console.error("[google-sync] manual sync release failed", {
-        familyId,
-        attemptId,
-        releaseAttempted: true,
-        affectedRows,
-        error: error ? String(error.message ?? error) : null,
-      });
-    } else {
-      console.log("[google-sync] manual sync release completed", {
-        familyId,
-        attemptId,
-        affectedRows,
-      });
-    }
-  }
-
-  if (thrown) throw thrown;
+/** Callback and recovery runner share the same atomic lease and authoritative result. */
+export async function runAcceptedManualSync(admin: Admin, familyId: string, attemptId: string, _initial = false) {
+  return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, async () => {
+    const { data: attempt, error } = await admin.from("google_sync_attempts").select("initial").eq("id", attemptId).eq("family_id", familyId).single();
+    if (error) throw error;
+    return reconcileHouseholdOwned(admin, familyId, attempt.initial === true);
+  }, attemptId);
 }
 
 /* ------------------------------------------------------------ push channels */

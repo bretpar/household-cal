@@ -44,3 +44,6 @@
 - [x] Align native family/caregiver sign-out with welcome navigation
 - [x] Add native welcome-origin authentication back navigation
 - [x] Open welcome logo and Learn more links in the external browser
+- [x] Make manual Google sync durable, asynchronous, and ownership-fenced with UI status recovery
+- [x] Correct temporary Google failures and safely recheck paused calendars
+- [x] Correct account-wide and per-calendar successful sync reporting

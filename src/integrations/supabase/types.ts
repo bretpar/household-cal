@@ -39,6 +39,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           attempt_id?: string | null
           attempts?: number
@@ -102,6 +103,7 @@ export type Database = {
           schedule_label: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           created_at?: string
@@ -142,6 +144,7 @@ export type Database = {
           created_at: string
           family_member_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id: string
           created_at?: string
@@ -176,6 +179,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           status: string
           tour_version: number
@@ -196,6 +200,7 @@ export type Database = {
           created_at: string
           id: number
         }
+        ComputedFields: never
         Insert: {
           bucket: string
           created_at?: string
@@ -214,6 +219,7 @@ export type Database = {
           created_at: string
           family_user_id: string
         }
+        ComputedFields: never
         Insert: {
           calendar_source_id: string
           created_at?: string
@@ -250,6 +256,7 @@ export type Database = {
           family_user_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           calendar_editable?: boolean
           created_at?: string
@@ -294,6 +301,7 @@ export type Database = {
           parent_two_source_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           buffer_after_minutes?: number
           buffer_before_minutes?: number
@@ -340,15 +348,16 @@ export type Database = {
       }
       babysitter_schedule_drafts: {
         Row: {
-          content: Json
+          content: NonNullable<Json>
           family_id: string
           id: string
           month: string
           revision: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          content?: Json
+          content?: NonNullable<Json>
           family_id: string
           id?: string
           month: string
@@ -356,7 +365,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          content?: Json
+          content?: NonNullable<Json>
           family_id?: string
           id?: string
           month?: string
@@ -387,11 +396,12 @@ export type Database = {
           kind: string
           last_error: string | null
           op_key: string
-          payload: Json
+          payload: NonNullable<Json>
           run_id: string | null
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -405,7 +415,7 @@ export type Database = {
           kind: string
           last_error?: string | null
           op_key: string
-          payload: Json
+          payload: NonNullable<Json>
           run_id?: string | null
           status?: string
           updated_at?: string
@@ -423,7 +433,7 @@ export type Database = {
           kind?: string
           last_error?: string | null
           op_key?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           run_id?: string | null
           status?: string
           updated_at?: string
@@ -465,30 +475,31 @@ export type Database = {
           created_by: string
           draft_id: string
           draft_revision: number
-          event_versions: Json
+          event_versions: NonNullable<Json>
           family_id: string
           id: string
-          plan: Json
+          plan: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
           draft_id: string
           draft_revision: number
-          event_versions: Json
+          event_versions: NonNullable<Json>
           family_id: string
           id?: string
-          plan: Json
+          plan: NonNullable<Json>
         }
         Update: {
           created_at?: string
           created_by?: string
           draft_id?: string
           draft_revision?: number
-          event_versions?: Json
+          event_versions?: NonNullable<Json>
           family_id?: string
           id?: string
-          plan?: Json
+          plan?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -519,6 +530,7 @@ export type Database = {
           started_by: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           created_at?: string
@@ -560,15 +572,16 @@ export type Database = {
       }
       babysitter_schedule_templates: {
         Row: {
-          content: Json
+          content: NonNullable<Json>
           family_id: string
           id: string
           name: string
           revision: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          content: Json
+          content: NonNullable<Json>
           family_id: string
           id?: string
           name: string
@@ -576,7 +589,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          content?: Json
+          content?: NonNullable<Json>
           family_id?: string
           id?: string
           name?: string
@@ -604,6 +617,7 @@ export type Database = {
           family_user_id: string | null
           id: string
         }
+        ComputedFields: never
         Insert: {
           assignee_member_id?: string | null
           assignee_name?: string | null
@@ -686,6 +700,7 @@ export type Database = {
           sync_status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           app_managed_calendar?: boolean
@@ -776,6 +791,7 @@ export type Database = {
           timesheet_schedule_customized: boolean
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           archived?: boolean
           color?: string
@@ -821,6 +837,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           account_email?: string | null
           calendar_id?: string | null
@@ -867,6 +884,7 @@ export type Database = {
           user_id: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           calendar_id: string
@@ -925,6 +943,7 @@ export type Database = {
           return_secret: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           challenge: string
           code_ciphertext?: string | null
@@ -967,6 +986,7 @@ export type Database = {
           user_id: string
           work_date: string | null
         }
+        ComputedFields: never
         Insert: {
           actual_end: string
           actual_start: string
@@ -1018,6 +1038,7 @@ export type Database = {
           version: string
           weekdays: string[]
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           end_at: string
@@ -1073,6 +1094,7 @@ export type Database = {
           user_id: string
           version: string
         }
+        ComputedFields: never
         Insert: {
           client_id: string
           created_at?: string
@@ -1136,6 +1158,7 @@ export type Database = {
           timezone: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           onboarding_finished_at?: string | null
@@ -1160,6 +1183,7 @@ export type Database = {
           created_at: string
           recipient_id: string
         }
+        ComputedFields: never
         Insert: {
           calendar_source_id: string
           created_at?: string
@@ -1204,6 +1228,7 @@ export type Database = {
           user_id: string | null
           weekdays: string[]
         }
+        ComputedFields: never
         Insert: {
           content_mode?: string
           created_at?: string
@@ -1272,6 +1297,7 @@ export type Database = {
           send_time: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1317,6 +1343,7 @@ export type Database = {
           started_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           completed_at?: string | null
@@ -1369,6 +1396,7 @@ export type Database = {
           schedule_id: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           detail?: string | null
@@ -1423,6 +1451,7 @@ export type Database = {
           sort_order: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -1458,6 +1487,7 @@ export type Database = {
           family_member_id: string
           weekdays: string[] | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           event_id: string
@@ -1507,6 +1537,7 @@ export type Database = {
           sync_error: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           app_version?: number
           branch_key?: string
@@ -1595,6 +1626,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           all_day?: boolean
           calendar_source_id?: string | null
@@ -1691,6 +1723,7 @@ export type Database = {
           timezone: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           babysitter_calendar_source_id?: string | null
           created_at?: string
@@ -1766,6 +1799,7 @@ export type Database = {
           token: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           accepted_by?: string | null
@@ -1860,6 +1894,7 @@ export type Database = {
           timesheets_enabled: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access?: Database["public"]["Enums"]["member_access"]
           active?: boolean
@@ -1917,6 +1952,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           family_id: string
@@ -1961,6 +1997,7 @@ export type Database = {
           created_at: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           connection_id: string
           connection_key_ciphertext: string
@@ -1997,8 +2034,11 @@ export type Database = {
           manual_sync_error: string | null
           manual_sync_started_at: string | null
           status: string
+          sync_runner_token: string | null
+          sync_runner_until: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           account_email: string
           connected_by?: string | null
@@ -2012,6 +2052,8 @@ export type Database = {
           manual_sync_error?: string | null
           manual_sync_started_at?: string | null
           status?: string
+          sync_runner_token?: string | null
+          sync_runner_until?: string | null
           updated_at?: string
         }
         Update: {
@@ -2027,11 +2069,55 @@ export type Database = {
           manual_sync_error?: string | null
           manual_sync_started_at?: string | null
           status?: string
+          sync_runner_token?: string | null
+          sync_runner_until?: string | null
           updated_at?: string
         }
         Relationships: [
           {
             foreignKeyName: "google_connections_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      google_sync_attempts: {
+        Row: {
+          created_at: string
+          error: string | null
+          family_id: string
+          finished_at: string | null
+          id: string
+          initial: boolean
+          runs: number
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          family_id: string
+          finished_at?: string | null
+          id: string
+          initial?: boolean
+          runs?: number
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          family_id?: string
+          finished_at?: string | null
+          id?: string
+          initial?: boolean
+          runs?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_sync_attempts_family_id_fkey"
             columns: ["family_id"]
             isOneToOne: false
             referencedRelation: "families"
@@ -2054,10 +2140,11 @@ export type Database = {
           lease_token: string | null
           lease_until: string | null
           op_key: string
-          payload: Json
+          payload: NonNullable<Json>
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           calendar_source_id?: string | null
@@ -2072,7 +2159,7 @@ export type Database = {
           lease_token?: string | null
           lease_until?: string | null
           op_key: string
-          payload: Json
+          payload: NonNullable<Json>
           status?: string
           updated_at?: string
         }
@@ -2090,7 +2177,7 @@ export type Database = {
           lease_token?: string | null
           lease_until?: string | null
           op_key?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           status?: string
           updated_at?: string
         }
@@ -2112,6 +2199,7 @@ export type Database = {
           url_ciphertext: string
           url_hint: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           source_id: string
@@ -2149,6 +2237,7 @@ export type Database = {
           refresh_token_enc: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           challenge: string
           code_expires_at?: string | null
@@ -2181,6 +2270,7 @@ export type Database = {
           family_id: string
           family_member_id: string
         }
+        ComputedFields: never
         Insert: {
           email: string
           family_id: string
@@ -2223,6 +2313,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -2247,6 +2338,7 @@ export type Database = {
           note: string | null
           owner_user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           enabled?: boolean
@@ -2277,6 +2369,7 @@ export type Database = {
           token: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           name: string
           token: string
@@ -2297,6 +2390,7 @@ export type Database = {
           ran_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           detail?: string | null
           id?: string
@@ -2341,6 +2435,7 @@ export type Database = {
           updated_at: string
           work_date: string
         }
+        ComputedFields: never
         Insert: {
           actual_end: string
           actual_start: string
@@ -2433,6 +2528,7 @@ export type Database = {
           updated_at: string
           version_key: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           detail?: string | null
@@ -2493,6 +2589,7 @@ export type Database = {
           member_ids: string[]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -2535,6 +2632,7 @@ export type Database = {
           semimonthly_first_end: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           anchor_date?: string
           created_at?: string
@@ -2594,6 +2692,7 @@ export type Database = {
           submitted_snapshot: Json | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           caregiver_name: string
           closed_at?: string | null
@@ -2663,6 +2762,7 @@ export type Database = {
           user_id: string
           week_start: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           default_calendar_view?: string
@@ -2684,6 +2784,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_google_sync_attempt: {
+        Args: {
+          _attempt_id: string
+          _callback_url: string
+          _family_id: string
+          _initial?: boolean
+        }
+        Returns: string
+      }
       accept_household_invitation: {
         Args: { _invitation_id: string; _user_id: string }
         Returns: Json
@@ -2795,6 +2904,17 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_google_sync_runner: {
+        Args: { _attempt_id?: string; _family_id: string }
+        Returns: {
+          initial: boolean
+          token: string
+        }[]
+      }
+      complete_google_reconciliation: {
+        Args: { _family_id: string; _started_at: string; _token: string }
+        Returns: boolean
+      }
       complete_onboarding_invitation: {
         Args: { _actor: string; _family: string; _member: string }
         Returns: Json
@@ -2887,6 +3007,15 @@ export type Database = {
           _remote: string
           _token: string
           _version: string
+        }
+        Returns: boolean
+      }
+      finish_google_sync_runner: {
+        Args: {
+          _attempt_id?: string
+          _error?: string
+          _family_id: string
+          _token: string
         }
         Returns: boolean
       }
@@ -3022,6 +3151,10 @@ export type Database = {
       remove_google_inbound_branch: {
         Args: { _event: string; _family: string; _link: string }
         Returns: undefined
+      }
+      renew_google_sync_runner: {
+        Args: { _family_id: string; _token: string }
+        Returns: boolean
       }
       resolve_timesheet_conflict_atomic: {
         Args: {
