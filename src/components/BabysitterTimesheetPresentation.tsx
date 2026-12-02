@@ -15,9 +15,9 @@ export function compactPeriod(start: string, end: string) {
   return `${date(start, true)}–${date(end, start.slice(0, 7) !== end.slice(0, 7))}`;
 }
 
-export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyChange, period, previous, next, nextDisabled, current, loading, children }: {
+export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyChange, period, previous, previousDisabled, next, nextDisabled, current, loading, children }: {
   familyName: string; families?: { id: string; name: string }[]; familyId?: string; onFamilyChange?: (id: string) => void;
-  period: string; previous: () => void; next: () => void; nextDisabled?: boolean; current?: (() => void) | undefined; loading?: boolean; children: ReactNode;
+  period: string; previous: () => void; previousDisabled?: boolean; next: () => void; nextDisabled?: boolean; current?: (() => void) | undefined; loading?: boolean; children: ReactNode;
 }) {
   return <div className="bg-summary space-y-2.5 overflow-hidden rounded-3xl p-3.5 text-primary-foreground sm:p-6" aria-busy={loading}>
     <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
@@ -29,7 +29,7 @@ export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyC
       </div>
       <div className="-mr-2 shrink-0 text-right">
         <div className="grid grid-cols-[2.75rem_auto_2.75rem] items-center">
-          <Button variant="ghost" size="icon" className="size-11 hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Previous period" onClick={previous}><ChevronLeft className="size-4" /></Button>
+          <Button variant="ghost" size="icon" className="size-11 hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Previous period" onClick={previous} disabled={previousDisabled}><ChevronLeft className="size-4" /></Button>
           <span className="text-xs font-semibold tabular-nums sm:text-sm">{period || "Loading…"}</span>
           <Button variant="ghost" size="icon" className="size-11 hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Next period" onClick={next} disabled={nextDisabled}><ChevronRight className="size-4" /></Button>
         </div>

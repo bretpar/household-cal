@@ -1,5 +1,6 @@
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
+import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -286,7 +287,7 @@ export function OwnerTimesheets({ readOnly = false }: { readOnly?: boolean }) {
               <section className="space-y-3">
                 <SectionTitle title={current.length > 1 ? "Current pay periods" : "Current pay period"} />
                 <div className={current.length > 1 ? "grid gap-3 md:grid-cols-2" : "space-y-3"}>
-                  {current.map((t) => <ReviewCard key={t.id} sheet={t} readOnly={readOnly} variant="featured" />)}
+                  {current.map((t) => <OwnerPeriodSummary key={t.id} initial={t} sheets={data ?? []} readOnly={readOnly} />)}
                 </div>
               </section>
             ) : null}
@@ -464,7 +465,26 @@ function NotificationSettings() {
   );
 }
 
-function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: TimesheetView; readOnly?: boolean; variant?: "card" | "featured" | "row" }) {
+// The existing owner response carries the persisted member ID, even though the
+// shared caregiver view type does not declare owner-only database fields.
+function ownerMemberId(sheet: TimesheetView) {
+  return "family_member_id" in sheet && typeof sheet.family_member_id === "string" ? sheet.family_member_id : null;
+}
+
+function OwnerPeriodSummary({ initial, sheets, readOnly }: { initial: TimesheetView; sheets: TimesheetView[]; readOnly: boolean }) {
+  const [selectedId, setSelectedId] = useState(initial.id);
+  const memberId = ownerMemberId(initial);
+  const periods = sheets.filter(t => t.id === initial.id || (memberId !== null && ownerMemberId(t) === memberId))
+    .sort((a, b) => a.period_start.localeCompare(b.period_start));
+  const sheet = periods.find(t => t.id === selectedId) ?? initial;
+  const index = periods.findIndex(t => t.id === sheet.id);
+  const previous = periods[index - 1];
+  const next = periods[index + 1];
+  return <ReviewCard key={sheet.id} sheet={sheet} readOnly={readOnly} variant="featured"
+    navigation={{ previous: () => { if (previous) setSelectedId(previous.id); }, next: () => { if (next) setSelectedId(next.id); }, previousDisabled: !previous, nextDisabled: !next }} />;
+}
+
+function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: { sheet: TimesheetView; readOnly?: boolean; variant?: "card" | "featured" | "row"; navigation?: { previous: () => void; next: () => void; previousDisabled: boolean; nextDisabled: boolean } }) {
   const qc = useQueryClient();
   const review = useServerFn(reviewTimesheet);
   const resolveDuplicate = useServerFn(ownerResolveDuplicateConflict);
@@ -500,29 +520,24 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
   return (
     <div className={variant === "row" ? "text-sm" : variant === "featured" ? "overflow-hidden rounded-3xl border border-border-soft bg-card text-sm" : "space-y-2 rounded-2xl border border-border-soft bg-card p-4 text-sm"}>
       {variant === "featured" ? (
-        <div className="bg-summary space-y-5 p-5 sm:p-6 text-primary-foreground">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[13px] font-medium opacity-80">{fmtDate(sheet.period_start)} – {fmtDate(sheet.period_end)}</p>
-              <p className="mt-0.5 truncate text-[22px] font-bold leading-tight tracking-tight">{sheet.caregiver_name}</p>
-            </div>
-            <span className="shrink-0 rounded-full bg-primary-foreground/15 px-2.5 py-1 text-[11px] font-semibold">{STATUS_LABEL[sheet.status]}</span>
-          </div>
-          <dl className="grid grid-cols-2 gap-3">
-            <div className="rounded-2xl bg-primary-foreground/10 px-3.5 py-3">
+        <TimesheetSummaryCard familyName={sheet.caregiver_name} period={compactPeriod(sheet.period_start, sheet.period_end)}
+          previous={navigation?.previous ?? (() => {})} next={navigation?.next ?? (() => {})}
+          previousDisabled={navigation?.previousDisabled ?? true} nextDisabled={navigation?.nextDisabled ?? true}>
+          <span className="inline-block rounded-full bg-primary-foreground/15 px-2 py-0.5 text-[11px] font-semibold">{STATUS_LABEL[sheet.status]}</span>
+          <dl className="grid grid-cols-2 gap-2">
+            <div className="rounded-2xl bg-primary-foreground/10 px-3 py-2">
               <dt className="text-xs font-medium opacity-80">Scheduled</dt>
               <dd className="mt-0.5 text-xl font-bold leading-tight tabular-nums">{formatDisplayHours(scheduled)}</dd>
             </div>
-            <div className="rounded-2xl bg-primary-foreground/10 px-3.5 py-3">
+            <div className="rounded-2xl bg-primary-foreground/10 px-3 py-2">
               <dt className="text-xs font-medium opacity-80">Actual</dt>
               <dd className={`font-bold tabular-nums ${actualRecorded ? "mt-0.5 text-xl leading-tight" : "mt-1 text-[15px] opacity-85"}`}>{actualLabel}</dd>
             </div>
           </dl>
-          <button type="button" onClick={() => setOpen(true)}
-            className="flex min-h-11 w-full items-center justify-center gap-1 rounded-full bg-primary-foreground text-sm font-semibold text-primary transition-transform active:scale-[0.98]">
+          <Button type="button" onClick={() => setOpen(true)} className={summaryAction}>
             Review Timesheet<ChevronRight className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
+          </Button>
+        </TimesheetSummaryCard>
       ) : variant === "row" ? (
         <Button type="button" variant="ghost" onClick={() => setOpen(true)}
           className="h-auto min-h-[68px] w-full justify-start gap-3 whitespace-normal rounded-none px-4 py-3.5 text-left active:bg-surface-muted">
