@@ -22,6 +22,7 @@ import { hideNativeSplash } from "@/lib/native-splash";
 import { clearEventCache } from "@/lib/event-cache";
 import { clearCalendarAnchors } from "@/lib/calendar-anchor-session";
 import { clearTimesheetSessions } from "@/lib/timesheet-draft-session";
+import { setSessionStatus } from "@/lib/session-hint";
 
 
 function NotFoundComponent() {
@@ -191,9 +192,10 @@ function RootComponent() {
       const switched = lastUserId !== undefined && lastUserId !== userId;
       lastUserId = userId;
       if (event === "SIGNED_OUT") {
+        setSessionStatus(false);
         void dropSessionData().then(() => {
           router.invalidate();
-          if (isPrivatePath()) router.navigate({ to: "/auth", replace: true });
+          if (isPrivatePath()) router.navigate({ to: isNativeApp() ? "/" : "/auth", replace: true });
         });
         return;
       }

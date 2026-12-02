@@ -41,3 +41,6 @@
 - [x] Resolve connected caregiver events by exact identity without unsafe metadata fallbacks
 - [x] Preserve validated owner Activities timesheet-review destinations through authentication
 - [x] Restore exact recurring-master resolution alongside caregiver slices with occurrence-only regression coverage
+- [x] Align native family/caregiver sign-out with welcome navigation
+- [x] Add native welcome-origin authentication back navigation
+- [x] Open welcome logo and Learn more links in the external browser

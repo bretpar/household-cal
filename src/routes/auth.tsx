@@ -1,4 +1,5 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -21,8 +22,9 @@ export const Route = createFileRoute("/auth")({
   ssr: false,
   validateSearch: (
     search: Record<string, unknown>,
-  ): { redirect?: string; mode?: "signin" | "signup"; email?: string } => {
-    const out: { redirect?: string; mode?: "signin" | "signup"; email?: string } = {};
+  ): { redirect?: string; mode?: "signin" | "signup"; email?: string; from?: "welcome" } => {
+    const out: { redirect?: string; mode?: "signin" | "signup"; email?: string; from?: "welcome" } = {};
+    if (search["from"] === "welcome") out.from = "welcome";
     const value = search["redirect"];
     if (typeof value === "string") {
       const safe = sanitizeReturnPath(value);
@@ -55,7 +57,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const { redirect, mode: initialMode, email: initialEmail } = Route.useSearch();
+  const { redirect, mode: initialMode, email: initialEmail, from } = Route.useSearch();
   const navigated = useRef(false);
   const goHome = () => {
     // getSession and INITIAL_SESSION/SIGNED_IN can all fire; navigate exactly once.
@@ -217,9 +219,20 @@ function AuthPage() {
     goHome();
   };
 
+  const welcomeBack = isNativeApp() && from === "welcome" ? (
+    <div className="w-full max-w-sm shrink-0 pb-2">
+      <Button asChild variant="ghost" size="icon" className="h-11 w-11 rounded-full text-primary" disabled={busy}>
+        <Link to="/" replace search={{}} aria-label="Back to welcome" title="Back to welcome" aria-disabled={busy} onClick={(event) => { if (busy) event.preventDefault(); }}>
+          <ArrowLeft aria-hidden />
+        </Link>
+      </Button>
+    </div>
+  ) : null;
+
   if (mode === "forgot") {
     return (
       <div className={authPageClassName}>
+        {welcomeBack}
         <div className={authCardClassName}>
           <h1 className="font-display text-2xl font-bold">Reset your password</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -272,6 +285,7 @@ function AuthPage() {
 
   return (
     <div className={authPageClassName}>
+      {welcomeBack}
       <div className={authCardClassName}>
         <h1 className="font-display text-2xl font-bold">
           {stage === "email"

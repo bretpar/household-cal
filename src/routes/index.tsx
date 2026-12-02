@@ -244,7 +244,9 @@ function LandingPage() {
             <div className="flex min-h-full flex-col justify-center gap-5 py-1">
               <header className="text-center">
                 <div className="flex items-center justify-center gap-2">
-                  <img src={logoAsset.url} alt="Our Family Calendar logo" className="h-14 w-14 shrink-0 object-contain" />
+                  <a href="https://www.ourfamilycalendar.com" target="_blank" rel="noopener noreferrer" aria-label="Our Family Calendar website (opens in browser)" className="shrink-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <img src={logoAsset.url} alt="Our Family Calendar logo" className="h-14 w-14 object-contain" />
+                  </a>
                   <p className="font-display text-xl font-bold tracking-normal text-primary">Our Family Calendar</p>
                 </div>
                 <h1 className="mt-3 font-display text-3xl leading-tight font-bold tracking-normal text-primary">Life runs better together.</h1>
@@ -295,8 +297,9 @@ function LandingPage() {
           </div>
           <div className="w-full max-w-sm shrink-0 pt-1">
             <Button asChild size="lg" className="h-12 w-full rounded-full text-base font-bold">
-              <Link to="/auth">Continue<ArrowRight aria-hidden /></Link>
+              <Link to="/auth" search={{ from: "welcome" }}>Continue<ArrowRight aria-hidden /></Link>
             </Button>
+            <a href="https://www.ourfamilycalendar.com" target="_blank" rel="noopener noreferrer" className="mt-1 flex min-h-11 items-center justify-center rounded text-center text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Learn more at OurFamilyCalendar.com (opens in browser)">Learn more at OurFamilyCalendar.com</a>
           </div>
         </main>
       ) : null}
