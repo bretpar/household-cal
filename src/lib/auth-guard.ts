@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { ensureFamilyMembership } from "@/lib/calendar.functions";
 import { withTimeout } from "@/lib/with-timeout";
 import { hasCalendarSetup } from "@/lib/onboarding-calendar-session";
+import { isNativeApp } from "@/lib/native-auth";
 
 const AUTH_TIMEOUT_MS = 10_000;
 
@@ -50,9 +51,13 @@ let guardInFlight: {
 } | null = null;
 /** Bumped on every auth identity change; results from older generations are discarded. */
 let authGeneration = 0;
+// Keep late family re-verifications aligned with the shared sign-out button
+// and root listener. A cold signed-out deep link still goes through /auth.
+let nativeSignedOut = false;
 if (typeof window !== "undefined") {
   supabase.auth.onAuthStateChange((event) => {
     if (event !== "TOKEN_REFRESHED" && event !== "INITIAL_SESSION") {
+      nativeSignedOut = event === "SIGNED_OUT" && isNativeApp();
       authGeneration++;
       guardCache = null;
       guardInFlight = null;
@@ -122,7 +127,7 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   const user = await currentUser();
   if (!user) {
     membershipPromise.catch(() => {});
-    return { redirectTo: "/auth" as const };
+    return { redirectTo: nativeSignedOut ? "/" as const : "/auth" as const };
   }
   const data = { user };
 
