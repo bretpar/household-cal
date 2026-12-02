@@ -12,6 +12,7 @@ import { ParentOnly } from "@/components/CaregiverGate";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { MemberBadgeRow } from "@/components/MemberBadge";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useCalendar } from "@/lib/calendar-store";
 import { eventAccentClass } from "@/lib/event-colors";
@@ -96,6 +97,12 @@ function ActivitiesPage() {
             <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
               {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : "Activities"}
               {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
+              {canEdit && tab !== "timesheets" && <Popover>
+                <PopoverTrigger aria-label="About the Schedule Builder" className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary lg:hidden">
+                  <Info className="h-4 w-4" aria-hidden />
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-64 text-xs text-muted-foreground">The Babysitter Schedule Builder is available on desktop. Published babysitter shifts appear in your calendar on mobile.</PopoverContent>
+              </Popover>}
             </h1>
             {tab !== "timesheets" && <p className="mt-1 text-sm text-muted-foreground">
               {tab === "recurring"
@@ -107,7 +114,6 @@ function ActivitiesPage() {
         {/* Mobile-only Schedule Builder guidance: rendered once for the whole
             page so it also reaches owners/editors who land directly on
             Recurring Activities or have no timesheets at all. */}
-        {canEdit && <p className="text-xs text-muted-foreground lg:hidden">The Babysitter Schedule Builder is available on desktop. Published babysitter shifts appear in your calendar on mobile.</p>}
         {tab === "hub" ? (
           <div className="space-y-5">
             {showTimesheets && <Button
