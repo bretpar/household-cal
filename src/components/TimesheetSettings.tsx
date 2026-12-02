@@ -2,7 +2,7 @@ import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/Tim
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
-import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS, ownerActualSummary } from "@/components/owner-timesheet-dashboard";
+import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS, ownerActualSummary, ownerEntryActualRecorded } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -606,10 +606,13 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
               <div key={e.id} className="rounded-xl bg-surface-muted/60 p-2">
                 <div className="flex justify-between gap-2">
                   <span className="font-semibold">{fmtDate(e.work_date)}</span>
-                  <span>{formatDisplayHours(hoursBetween(e.actual_start, e.actual_end))}</span>
+                  {ownerEntryActualRecorded(sheet.status, e)
+                    ? <span>{formatDisplayHours(hoursBetween(e.actual_start, e.actual_end))}</span>
+                    : <span className="text-muted-foreground">{formatDisplayHours(hoursBetween(e.scheduled_start, e.scheduled_end))} scheduled</span>}
                 </div>
+                {!ownerEntryActualRecorded(sheet.status, e) ? <p className="text-xs font-semibold text-muted-foreground">Actual hours not confirmed</p> : null}
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-semibold">{fmtTime(e.actual_start, tz)}–{fmtTime(e.actual_end, tz)}</p>
+                  {ownerEntryActualRecorded(sheet.status, e) ? <p className="text-sm font-semibold">{fmtTime(e.actual_start, tz)}–{fmtTime(e.actual_end, tz)}</p> : null}
                   {e.caregiver_adjusted ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-destructive">
                       <Flag className="h-3 w-3" aria-hidden /> Adjusted

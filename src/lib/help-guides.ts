@@ -20,8 +20,8 @@ const timesheetGuide = (audience: TimesheetsTutorialAudience): HelpGuide => {
     summary: "Turn your scheduled work into a timesheet you can share with a family.",
     steps: [
       "Add a family contact and schedule shifts to populate the family's timesheet.",
-      "Open Review & send timesheet to check scheduled hours and adjust the hours you actually worked.",
-      "Email the timesheet or share its PDF using the existing send and More options actions.",
+      "Open Review Timesheet, then select an individual shift to adjust the hours you actually worked.",
+      "The email action prepares an email with the timesheet for the family; it does not change hours. You can also share its PDF from More options.",
     ],
   };
   if (audience === "connected") return {
