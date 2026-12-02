@@ -848,6 +848,11 @@ export function exceptionCancellationAction(input: {
 
 export type GoogleFailureKind = "auth" | "calendar_unavailable" | "transient";
 
+/** Historical success is not current eligibility to sync. */
+export function hasEligibleGoogleCalendars(calendars: readonly { external_calendar_id: string | null; sync_status: string }[]): boolean {
+  return calendars.some((calendar) => Boolean(calendar.external_calendar_id) && calendar.sync_status === "active");
+}
+
 const AUTH_HINTS = [
   "invalid_grant",
   "invalid_token",

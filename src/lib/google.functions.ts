@@ -374,9 +374,9 @@ export const getManualSyncAttempt = createServerFn({ method: "GET" })
     const family = await resolveOwnedFamily(context.supabase, context.userId);
     if (!family) throw new Error("Only household owners can check sync");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: attempt, error } = await supabaseAdmin.from("google_sync_attempts").select("id, status, error").eq("family_id", family).eq("id", data.attempt_id).maybeSingle();
+    const { data: attempts, error } = await supabaseAdmin.rpc("get_google_sync_request_attempt", { _family_id: family, _request_id: data.attempt_id });
     if (error) throw new Error(error.message);
-    return attempt;
+    return attempts?.[0] ?? null;
   });
 
 /**

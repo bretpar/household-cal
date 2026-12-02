@@ -47,3 +47,8 @@
 - [x] Make manual Google sync durable, asynchronous, and ownership-fenced with UI status recovery
 - [x] Correct temporary Google failures and safely recheck paused calendars
 - [x] Correct account-wide and per-calendar successful sync reporting
+- [x] Retire obsolete missing-event Google pushes with remote-absence and version/lease checks
+- [x] Preserve request-to-attempt recovery, including completed coalesced sync attempts
+- [x] Keep temporary deletion errors retryable and process healthy calendars despite inaccessible siblings
+- [x] Prevent green Synced status when no eligible Google calendars exist
+- [x] Run focused release-blocker regressions only; report changed files, migration needs and risks without production sync/publication

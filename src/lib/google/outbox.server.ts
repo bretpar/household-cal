@@ -4,7 +4,8 @@
  * Every row is one remote operation with its full payload, so a failed delete
  * or update can be replayed even after the local event row is gone. Status is
  * per operation (pending / synced / needs_attention) and is only ever set to
- * "synced" after Google positively acknowledged the call — never because a
+ * "synced" after Google positively acknowledged the call or a deleted event's
+ * obsolete push is verified to have no remote work left — never because a
  * foreground wait expired.
  *
  * Service-role only: the table has no RLS policies, so all access goes through
@@ -81,7 +82,7 @@ export async function setOutboxStatusByKey(
   admin: Admin,
   familyId: string,
   opKey: string,
-  status: "synced" | "needs_attention",
+  status: "synced" | "needs_attention" | "pending",
   lastError: string | null,
 ): Promise<void> {
   await admin
@@ -168,7 +169,7 @@ export async function replayOutbox(admin: Admin, familyId: string): Promise<{ sy
           local_delete: row.payload['local_delete'] === true,
           ...(typeof row.payload['branch_key'] === "string" ? { branch_key: row.payload['branch_key'] } : {}),
         }]);
-        if (outcome.skipped === "delivery_pending") { pending += 1; continue; }
+        if (outcome.skipped === "delivery_pending" || outcome.retryable) { pending += 1; continue; }
         if (!outcome.ok) throw new Error(outcome.skipped ?? "Deletion was not confirmed");
         await acknowledgeVersion(admin, row);
       } else {
@@ -176,6 +177,17 @@ export async function replayOutbox(admin: Admin, familyId: string): Promise<{ sy
         const outcome = await sync.pushEvent(admin, familyId, row.event_id, row);
         if (outcome.pending) { pending += 1; continue; }
         if (outcome.skipped && !sync.BENIGN_PUSH_SKIPS.has(outcome.skipped)) throw new Error(outcome.skipped);
+        if (outcome.skipped === "event_not_found") {
+          await sync.verifyMissingEventDelivery(admin, familyId, row);
+          // Version and lease fencing prevent an old replay from retiring a
+          // replacement operation or an active remote writer.
+          const { data: retired, error: retireError } = await admin.from("google_sync_outbox")
+            .update({ status: "synced", last_error: null })
+            .eq("id", row.id).eq("family_id", familyId).eq("delivery_version", row.delivery_version)
+            .or(`lease_until.is.null,lease_until.lte.${new Date().toISOString()}`).select("id").maybeSingle();
+          if (retireError) throw retireError;
+          if (!retired) { pending += 1; continue; }
+        }
       }
       const { data: current, error: readError } = await admin.from("google_sync_outbox").select("status")
         .eq("id", row.id).eq("family_id", familyId).single();

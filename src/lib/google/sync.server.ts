@@ -746,7 +746,7 @@ async function guard<T>(
   admin: Admin,
   familyId: string,
   work: () => Promise<T>,
-): Promise<T | { skipped: string }> {
+): Promise<T | { skipped: string; retryable?: true; calendarUnavailable?: true }> {
   try {
     return await work();
   } catch (error) {
@@ -755,6 +755,8 @@ async function guard<T>(
       return { skipped: "google_disconnected" };
     }
     if (error instanceof outbox.GoogleDeliveryPending) return { skipped: "delivery_pending" };
+    if (error instanceof Error && error.name === "GoogleRetryableError") return { skipped: error.message, retryable: true };
+    if (error instanceof google.GoogleCalendarUnavailableError) return { skipped: error.message, calendarUnavailable: true };
     console.error("[google-sync] failed", error);
     return { skipped: error instanceof Error ? error.message : "unknown_error" };
   }
@@ -1169,6 +1171,32 @@ export async function pushEvent(
   return outcome;
 }
 
+/** Missing local events retire pushes only when no remote branch remains. */
+export async function verifyMissingEventDelivery(admin: Admin, familyId: string, row: outbox.OutboxRow): Promise<void> {
+  if (!row.event_id || !["create", "update"].includes(row.kind)) throw new Error("Missing event operation is not a push");
+  if (!row.calendar_source_id) {
+    if (row.google_event_id || row.op_key !== `push:${row.event_id}`) throw new Error("Unknown missing-event delivery identity");
+    return; // Umbrella requests have no independent remote side effect.
+  }
+  const calendarId = row.payload['external_calendar_id'];
+  const branchKey = row.payload['branch_key'];
+  if (typeof calendarId !== "string" || !calendarId || typeof branchKey !== "string") throw new Error("Missing-event destination is unknown");
+  const conn = await getConnection(admin, familyId);
+  if (!conn) throw new Error("Missing-event delivery requires a connected Google account");
+  const { data: source, error } = await admin.from("calendar_sources").select("external_calendar_id")
+    .eq("family_id", familyId).eq("id", row.calendar_source_id).eq("provider", "google").single();
+  if (error) throw error;
+  if (source?.external_calendar_id !== calendarId) throw new Error("Missing-event destination changed");
+  if (row.google_event_id && await google.getEventState(conn.connectionKey, calendarId, row.google_event_id) === "live") throw new Error("Deleted event still has a remote delivery; cleanup required");
+  const generationId = await deliveryRemoteId(`${familyId}:${row.op_key}:${row.google_event_id ?? "first"}`);
+  if (await google.getEventState(conn.connectionKey, calendarId, generationId) === "live") throw new Error("Deleted event has an uncertain remote create; cleanup required");
+  // Also find successful creates whose response/remote ID was never saved.
+  const matches = await google.findEventsByPrivateProperties(conn.connectionKey, calendarId, {
+    ofc_event_id: row.event_id, ofc_family_id: familyId, ofc_branch_key: branchKey,
+  });
+  if (matches.length) throw new Error("Deleted event still has a remote delivery; cleanup required");
+}
+
 /**
  * Persists the exact remote deletion intent — destination calendar, Google
  * event id and source identity — before any local event or link row may
@@ -1191,8 +1219,8 @@ export async function pushEventDeletion(
       calendar_source_id: link.calendar_source_id, event_id: row.event_id, local_delete: true,
     }]);
     if (!outcome.ok) {
-      await outbox.setOutboxStatusByKey(admin, familyId, key, "needs_attention", outcome.skipped ?? "Deletion uncertain");
-      await admin.from("calendar_sources").update({ sync_status: "needs_attention", sync_error: outcome.skipped })
+      await outbox.setOutboxStatusByKey(admin, familyId, key, outcome.retryable || outcome.skipped === "delivery_pending" ? "pending" : "needs_attention", outcome.skipped ?? "Deletion uncertain");
+      await admin.from("calendar_sources").update({ ...(outcome.calendarUnavailable ? { sync_status: "needs_attention" } : {}), sync_error: outcome.skipped })
         .eq("family_id", familyId).eq("id", link.calendar_source_id).throwOnError();
       return outcome;
     }
@@ -1212,7 +1240,7 @@ export async function pushEventDeletionResolved(
   admin: Admin,
   familyId: string,
   ops: { google_event_id: string; external_calendar_id: string; calendar_source_id: string; event_id: string | null; local_delete: boolean; branch_key?: string }[],
-): Promise<{ ok?: true; skipped?: string }> {
+): Promise<{ ok?: true; skipped?: string; retryable?: true; calendarUnavailable?: true }> {
   if (ops.length === 0) return { skipped: "not_linked" };
   return guard(admin, familyId, async () => {
     const conn = await getConnection(admin, familyId);
@@ -2168,17 +2196,26 @@ async function reconcileHouseholdOwned(
     // until a subsequent successful pull supersedes them.
     const paused = sources.filter((source) => source.sync_status === "needs_attention");
     if (paused.length) {
-      const calendars = await google.listCalendars(conn.connectionKey);
+      let calendars: google.GoogleCalendarSummary[] = [];
+      try { calendars = await google.listCalendars(conn.connectionKey); }
+      catch (error) {
+        if (error instanceof GoogleAuthError || error instanceof GoogleSyncLeaseLost) throw error;
+        failed += 1;
+      }
       for (const source of paused) {
-        if (!calendars.some((calendar) => calendar.id === source.external_calendar_id && ["writer", "owner"].includes(calendar.accessRole ?? ""))) return { applied, failed: 1 };
-        if (!source.external_calendar_id) return { applied, failed: 1 };
+        if (!source.external_calendar_id || !calendars.some((calendar) => calendar.id === source.external_calendar_id && ["writer", "owner"].includes(calendar.accessRole ?? ""))) { failed += 1; continue; }
+        try {
         await google.getCalendar(conn.connectionKey, source.external_calendar_id);
         await assertGoogleSyncRunner();
         let update = admin.from("calendar_sources").update({ sync_status: "active", sync_paused_at: null }).eq("id", source.id).eq("family_id", familyId);
         if (source.updated_at) update = update.eq("updated_at", source.updated_at);
         const { data: updated, error } = await update.select("id");
         if (error) throw error;
-        if (!updated?.length) return { applied, failed: 1 };
+        if (!updated?.length) failed += 1;
+        } catch (error) {
+          if (error instanceof GoogleAuthError || error instanceof GoogleSyncLeaseLost) throw error;
+          failed += 1;
+        }
       }
     }
     // Preserve the existing drain-before-inbound order and version guards.
@@ -2190,7 +2227,8 @@ async function reconcileHouseholdOwned(
       applied += outcome.applied;
       if (!outcome.ok) failed += 1;
     }
-    if (failed > 0) return { applied, failed };
+    // Partial failures must not starve eligible outbound repairs below.
+    sources = await googleSources(admin, familyId, true);
 
     // app events inside the forward window whose Google counterpart is missing.
     // A link row alone is not proof of a working sync: it can point at a
@@ -2224,6 +2262,11 @@ async function reconcileHouseholdOwned(
       if (candidate.calendar_source_id && subscriptionIds.has(candidate.calendar_source_id)) continue;
       if (!candidate.recurrence_rule && candidate.start_at < timeMin) continue;
 
+      const destination = sources.find((source) => source.id === candidate.calendar_source_id) ?? sources.find((source) => source.is_main);
+      if (destination && destination.sync_status !== "active") {
+        unsynced += 1; failures.push(`${candidate.id}: calendar_unavailable`); continue;
+      }
+      try {
       if (linkedIds.has(candidate.id)) {
         const { pruned } = await pruneStaleLinks(
           admin,
@@ -2261,7 +2304,6 @@ async function reconcileHouseholdOwned(
       // One unpushable event must not abort the whole household's pass — but it
       // must never be counted as repaired either, or the run reports success
       // while the event is still missing from Google.
-      try {
         const outcome = await pushEvent(admin, familyId, candidate.id);
         if (outcome.pending) { unsynced += 1; failures.push(`${candidate.id}: delivery_pending`); continue; }
         if (outcome.skipped) {
@@ -2276,6 +2318,7 @@ async function reconcileHouseholdOwned(
           failures.push(`${candidate.id}: no_google_event_written`);
         }
       } catch (error) {
+        if (error instanceof GoogleAuthError || error instanceof GoogleSyncLeaseLost) throw error;
         unsynced += 1;
         failures.push(`${candidate.id}: ${error instanceof Error ? error.message : "unknown_error"}`);
         console.error("[google-sync] reconcile push failed", candidate.id, error);
@@ -2285,7 +2328,7 @@ async function reconcileHouseholdOwned(
 
     await ensureWatchChannels(admin, conn, sources);
     // last_synced_at only advances for a pass where every eligible event landed.
-    if (unsynced === 0 && !(await completeGoogleReconciliation())) { unsynced += 1; failures.push("Account reconciliation remains incomplete"); }
+    if (failed === 0 && unsynced === 0 && !(await completeGoogleReconciliation())) { unsynced += 1; failures.push("Account reconciliation remains incomplete"); }
     return { applied, repaired, unsynced, failures };
   });
   return { applied, failed, ...result };

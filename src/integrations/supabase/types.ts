@@ -2191,6 +2191,30 @@ export type Database = {
           },
         ]
       }
+      google_sync_requests: {
+        Row: {
+          attempt_id: string
+          request_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempt_id: string
+          request_id: string
+        }
+        Update: {
+          attempt_id?: string
+          request_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_sync_requests_attempt_id_fkey"
+            columns: ["attempt_id"]
+            isOneToOne: false
+            referencedRelation: "google_sync_attempts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ics_subscription_secrets: {
         Row: {
           created_at: string
@@ -3018,6 +3042,14 @@ export type Database = {
           _token: string
         }
         Returns: boolean
+      }
+      get_google_sync_request_attempt: {
+        Args: { _family_id: string; _request_id: string }
+        Returns: {
+          error: string
+          id: string
+          status: string
+        }[]
       }
       google_apply_exception_atomic: {
         Args: {

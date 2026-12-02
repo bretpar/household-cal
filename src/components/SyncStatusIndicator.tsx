@@ -12,6 +12,7 @@ import { invalidateTimesheetQueries } from "@/lib/calendar-store";
 import type { SyncSettings } from "@/lib/google.functions";
 import { requestManualGoogleSync } from "@/lib/manual-google-sync";
 import { useAppResume } from "@/lib/use-app-resume";
+import { hasEligibleGoogleCalendars } from "@/lib/google/mapping";
 
 const SYNC_KEY = ["calendar-sync"] as const;
 
@@ -67,6 +68,7 @@ export function SyncStatusIndicator() {
     !connection ||
     !connected ||
     !connection.last_synced_at ||
+    !hasEligibleGoogleCalendars(data.calendars) ||
     data.calendars.some((calendar) => calendar.sync_status === "needs_attention");
   const status = syncing
     ? { label: "Syncing…", dot: "bg-warning", tone: "text-warning-foreground" }

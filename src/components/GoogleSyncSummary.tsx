@@ -11,6 +11,7 @@ import { invalidateTimesheetQueries } from "@/lib/calendar-store";
 import type { SyncSettings } from "@/lib/google.functions";
 import { requestManualGoogleSync } from "@/lib/manual-google-sync";
 import { useAppResume } from "@/lib/use-app-resume";
+import { hasEligibleGoogleCalendars } from "@/lib/google/mapping";
 
 const SYNC_KEY = ["calendar-sync"] as const;
 
@@ -56,6 +57,7 @@ export function GoogleSyncSummary() {
 
   const connection = data.connection;
   const connected = Boolean(connection) && connection?.status === "connected";
+  const eligible = hasEligibleGoogleCalendars(data.calendars);
   const needsAttention = (data.calendars ?? []).some((c) => c.sync_status === "needs_attention" || c.sync_error) || Boolean(connection?.manual_sync_error || connection?.last_error);
 
   const statusLabel = !connection
@@ -68,6 +70,8 @@ export function GoogleSyncSummary() {
         ? "Needs attention"
         : connection?.pending_outbound
           ? "Changes pending"
+          : !eligible
+            ? "No active calendars"
           : "Connected";
 
   const lastSync = connection?.last_synced_at
@@ -84,7 +88,7 @@ export function GoogleSyncSummary() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-border-soft bg-card p-4 shadow-soft">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-bold">
-            {connected && !needsAttention ? (
+            {connected && eligible && !needsAttention && !syncing && !connection?.pending_outbound ? (
               <span className="bg-success h-2 w-2 shrink-0 rounded-full" aria-hidden />
             ) : (
               <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden />

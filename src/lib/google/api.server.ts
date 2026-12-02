@@ -43,12 +43,16 @@ export class GoogleCalendarUnavailableError extends Error {
 }
 
 /** Turns a failed Google response into the right typed error. */
+export class GoogleRetryableError extends Error {
+  constructor(message: string) { super(message); this.name = "GoogleRetryableError"; }
+}
+
 export function googleFailure(status: number, body: string, context: string): Error {
   const kind = classifyGoogleFailure(status, body);
   const message = `${context} [${status}]: ${body}`;
   if (kind === "auth") return new GoogleAuthError(message);
   if (kind === "calendar_unavailable") return new GoogleCalendarUnavailableError(message);
-  return new Error(message);
+  return new GoogleRetryableError(message);
 }
 
 export async function requestGoogle(input: Parameters<typeof callAsAppUser>[0]): Promise<Response> {
