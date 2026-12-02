@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupOwnerTimesheets, ownerActualHoursLabel, ownerActualHoursRecorded } from "@/components/owner-timesheet-dashboard";
+import { groupOwnerTimesheets, ownerActualHoursLabel, ownerActualHoursRecorded, ownerActualSummary } from "@/components/owner-timesheet-dashboard";
 import type { TimesheetStatus } from "@/lib/timesheet-periods";
 
 const sheet = (id: string, status: TimesheetStatus, is_current = false) => ({ id, status, is_current });
@@ -52,5 +52,30 @@ describe("owner actual-hours display", () => {
   it("preserves confirmed and approved historical actual hours", () => {
     expect(ownerActualHoursLabel("closed", [{ ...unconfirmed, owner_edited_at: "2026-12-01T00:00:00Z" }], 6.5)).toBe("6.5 h");
     expect(ownerActualHoursLabel("approved", [unconfirmed], 7)).toBe("7 h");
+  });
+});
+
+describe("owner mixed recorded/unrecorded actual hours (History and Review)", () => {
+  type E = { actual_time_confirmed: boolean; owner_edited_at: string | null; is_manual: boolean; hours: number };
+  const unconfirmed7: E = { actual_time_confirmed: false, owner_edited_at: null, is_manual: false, hours: 7 };
+  const manual4: E = { actual_time_confirmed: false, owner_edited_at: null, is_manual: true, hours: 4 };
+  const hours = (e: E) => e.hours;
+
+  it("counts only the 4 recorded hours, never 11, and flags the card as partial", () => {
+    const summary = ownerActualSummary("closed", [unconfirmed7, manual4], hours);
+    expect(summary.total).toBe(4);
+    expect(summary.state).toBe("partial");
+    expect(summary.label).toBe("4 h");
+  });
+
+  it("shows Not recorded when no entry is recorded", () => {
+    const summary = ownerActualSummary("closed", [unconfirmed7], hours);
+    expect(summary.state).toBe("none");
+    expect(summary.label).toBe("Not recorded");
+  });
+
+  it("counts everything once the caregiver submitted", () => {
+    const summary = ownerActualSummary("submitted", [unconfirmed7, manual4], hours);
+    expect(summary).toMatchObject({ total: 11, state: "full", label: "11 h" });
   });
 });
