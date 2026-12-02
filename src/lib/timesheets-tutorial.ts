@@ -6,11 +6,11 @@ export function timesheetsTutorialSteps(audience: TimesheetsTutorialAudience): {
   if (audience === "owner") return [
     { title: "Schedule once", description: "Shifts you assign to a caregiver appear on their timesheet automatically, once Timesheets are turned on for that caregiver." },
     { title: "Actual hours", description: "Caregivers can adjust each shift to match the time they actually worked." },
-    { title: "Review and confirm", description: "Open a submitted timesheet to review the hours, then approve it or ask for a correction." },
+    { title: "Review and confirm", description: "Tap Review Timesheet to see each shift, then approve it or ask for a correction." },
   ];
   return [
     { title: "Scheduled hours", description: "Your scheduled shifts appear on your timesheet automatically." },
-    { title: "Adjust your hours", description: "Tap a shift to update the hours if you worked longer or finished early." },
+    { title: "Adjust your hours", description: "Tap Review Timesheet, then tap a shift to update the hours if you worked longer or finished early." },
     audience === "independent"
       ? { title: "Review and send", description: "Review your hours, then send the timesheet to the family from your email app or share the PDF." }
       : audience === "connected"

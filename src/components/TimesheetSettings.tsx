@@ -1,4 +1,5 @@
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
+import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -548,13 +549,13 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
               <dd className={`font-bold tabular-nums ${actualRecorded ? "mt-0.5 text-xl leading-tight" : "mt-1 text-[15px] opacity-85"}`}>{actualLabel}</dd>
             </div>
           </dl>
-          <button type="button" onClick={() => setOpen((o) => !o)}
+          <button type="button" onClick={() => setOpen(true)}
             className="flex min-h-11 w-full items-center justify-center gap-1 rounded-full bg-primary-foreground text-sm font-semibold text-primary transition-transform active:scale-[0.98]">
-            {open ? "Hide Timesheet" : "View Timesheet"}{open ? null : <ChevronRight className="h-4 w-4" aria-hidden />}
+            Review Timesheet<ChevronRight className="h-4 w-4" aria-hidden />
           </button>
         </div>
       ) : variant === "row" ? (
-        <button type="button" onClick={() => setOpen((o) => !o)}
+        <button type="button" onClick={() => setOpen(true)}
           className="flex min-h-[68px] w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-surface-muted">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">{initials(sheet.caregiver_name)}</span>
           <span className="min-w-0 flex-1">
@@ -565,7 +566,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
           <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
         </button>
       ) : (
-      <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen(true)}>
         <span className="min-w-0">
           <span className="block font-bold">{sheet.caregiver_name}</span>
           <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -574,12 +575,28 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
           </span>
         </span>
         <span className="shrink-0 rounded-full bg-secondary px-3 py-1 text-xs font-semibold">
-          {open ? "Close" : sheet.status === "submitted" ? "Review" : "View"}
+          Review Timesheet
         </span>
       </button>
       )}
       {open ? (
-        <div className={variant === "card" ? "space-y-2 border-t border-border-soft pt-2" : "space-y-2 border-t border-border-soft p-4"}>
+        <TimesheetReviewModal open onOpenChange={(o) => { if (!o && !mutation.isPending) { setOpen(false); setEditing(false); } }} title={sheet.caregiver_name} period={`${fmtDate(sheet.period_start)} – ${fmtDate(sheet.period_end)}`} status={STATUS_LABEL[sheet.status]}
+          note={sheet.status === "submitted" ? "Submitted by the caregiver. Review the hours, then approve or request a correction." : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress." : sheet.status === "needs_correction" ? "Waiting for the caregiver to correct and resubmit." : undefined}
+          footer={editable && sheet.status === "submitted" ? <>
+          {editable && sheet.status === "submitted" ? (
+            <div className="space-y-2">
+              <Button variant="outline" className="min-h-11 w-full rounded-full" onClick={() => setEditing((v) => !v)}>
+                {editing ? "Done editing" : "Edit timesheet"}
+              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button className="min-h-11 rounded-full" disabled={mutation.isPending || editing} onClick={() => mutation.mutate("approve")}>Approve</Button>
+                <Button className="min-h-11 rounded-full" variant="outline" disabled={mutation.isPending || editing} onClick={() => setAskNote(true)}>
+                  Request correction
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          </> : undefined}>
           <p className="text-xs">
             Scheduled {formatDisplayHours(scheduled)} · <span className="font-semibold">Total · {actualRecorded ? formatDisplayHours(actual).replace(" h", actual === 1 ? " hour" : " hours") : "Not recorded"}</span>
           </p>
@@ -639,20 +656,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
               </Button>
             </div>
           ) : null}
-          {editable && sheet.status === "submitted" ? (
-            <div className="space-y-2 pt-1">
-              <Button size="sm" variant="outline" className="w-full" onClick={() => setEditing((v) => !v)}>
-                {editing ? "Done editing" : "Edit timesheet"}
-              </Button>
-              <div className="grid grid-cols-2 gap-2">
-                <Button size="sm" disabled={mutation.isPending || editing} onClick={() => mutation.mutate("approve")}>Approve</Button>
-                <Button size="sm" variant="outline" disabled={mutation.isPending || editing} onClick={() => setAskNote(true)}>
-                  Request correction
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </div>
+        </TimesheetReviewModal>
       ) : null}
       <Dialog open={askNote} onOpenChange={(o) => !mutation.isPending && setAskNote(o)}>
         <DialogContent className="max-w-md">
@@ -777,7 +781,7 @@ function OwnerManagedCard({ memberId, name, attention }: { memberId: string; nam
   const actual = (sheet?.entries ?? []).filter(countsTowardTotals).reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0);
   return (
     <div className="space-y-2 rounded-2xl border border-border-soft bg-card p-4 text-sm">
-      <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen(true)}>
         <span className="min-w-0">
           <span className="block font-bold">{name}</span>
           <span className="block text-xs text-muted-foreground">Owner-managed · No sign-in access</span>

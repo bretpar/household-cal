@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { format, startOfWeek } from "date-fns";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { compactPeriod, SummaryStat, summaryAction, TimesheetSummaryCard } from "@/components/BabysitterTimesheetPresentation";
 import { BabysitterTimesheetPdfActions } from "@/components/BabysitterTimesheetPdfActions";
+import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { householdTimesheetDoc, householdShiftStatus } from "@/lib/household-timesheet-pdf";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -122,24 +123,25 @@ function TimesheetPage({ period }: { period: string | undefined }) {
   return (
     <div className="mx-auto min-w-0 max-w-2xl space-y-4 pb-4 md:pb-0">
       {!selected && <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">Timesheet<TimesheetsTutorial audience="connected" /></h1>}
-      <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Adjust any hours that changed, then submit it for the family's approval.</p>
+      <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Tap Review Timesheet to adjust any hours that changed, then submit it for the family's approval.</p>
       <HouseholdSummary sheet={sheet} familyName={scopeKey ? selected?.name ?? family?.name ?? "Family" : "Family"} scopeKey={scopeKey} preview={preview} now={now}
-        statusRevalidated={timesheetStatusRevalidated(query)} previous={() => move(-1)} next={() => move(1)} current={goCurrent} />
+        statusRevalidated={timesheetStatusRevalidated(query)} previous={() => move(-1)} next={() => move(1)} current={goCurrent}
+        body={sheet ? (sheet.upcoming ? <UpcomingBody sheet={sheet} now={now} /> : <SheetBody key={`${scopeKey}:${sheet.id}`} sheet={sheet} now={now} preview={preview} setPreview={setPreview} statusRevalidated={timesheetStatusRevalidated(query)} />) : null} />
       {query.error ? (
         <p className="text-center text-sm text-destructive">
           {query.error instanceof Error ? query.error.message : "Could not load timesheet"}
         </p>
       ) : null}
       {query.error && <Button variant="outline" className="w-full" onClick={() => void query.refetch()}>Try again</Button>}
-      {sheet ? (sheet.upcoming ? <UpcomingBody sheet={sheet} now={now} /> : <SheetBody key={`${scopeKey}:${sheet.id}`} sheet={sheet} now={now} preview={preview} setPreview={setPreview} statusRevalidated={timesheetStatusRevalidated(query)} />) : null}
     </div>
   );
 }
 
-function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRevalidated, previous, next, current }: {
+function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRevalidated, previous, next, current, body }: {
   sheet: (TimesheetView & { offset: number; can_next: boolean }) | undefined; familyName: string; scopeKey: string;
-  preview: Record<string, number>; now: number; statusRevalidated: boolean; previous: () => void; next: () => void; current: () => void;
+  preview: Record<string, number>; now: number; statusRevalidated: boolean; previous: () => void; next: () => void; current: () => void; body: ReactNode;
 }) {
+  const [reviewing, setReviewing] = useState(false);
   const picker = useContext(FamilyPicker);
   const selected = useContext(SelectedFamily);
   const draftScope = selected ? `${selected.userId}:${selected.familyId}` : undefined;
@@ -163,14 +165,25 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
     onError: e => toast.error(e instanceof Error ? e.message : "Could not submit"),
   });
   const label = !sheet ? "Review & submit timesheet" : sheet.status === "submitted" ? "Awaiting Review" : sheet.status === "needs_correction" ? "Resubmit Timesheet" : sheet.status === "approved" ? "Approved" : sheet.status === "closed" ? "Closed" : "Review & submit timesheet";
+  const explain = !sheet ? "" : sheet.upcoming ? "This pay period hasn't started yet."
+    : sheet.status === "submitted" ? "Submitted. Awaiting the family's review."
+    : sheet.status === "needs_correction" ? "The family asked for a correction. Review and resubmit."
+    : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress."
+    : sheet.status === "draft" ? "Ready to review and submit." : "";
   return <>
     <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={sheet?.offset !== 0 ? current : undefined} loading={!sheet}>
       <dl className="grid grid-cols-2 gap-2"><SummaryStat label="Scheduled hours" value={formatHoursLabel(scheduled)} /><SummaryStat label="Timesheet hours" value={formatHoursLabel(total)} /></dl>
       {Math.abs(total - scheduled) >= 0.005 && <p className="text-xs text-primary-foreground/80">{total > scheduled ? "+" : "−"}{formatHoursLabel(Math.abs(total - scheduled))} compared with the schedule</p>}
       <PaidSummary entries={entries} total={total} className="text-xs text-primary-foreground/80" />
-      {!sheet?.upcoming && <Button className={summaryAction} disabled={!editable || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Submitting…" : label}</Button>}
-      <BabysitterTimesheetPdfActions doc={doc} scopeKey={`${scopeKey}:${sheet?.id ?? "loading"}`} statusKey={statuses.join(",")} disabled={!statusRevalidated || !doc?.caregiverName} />
+      {explain && <p className="text-xs text-primary-foreground/80">{explain}</p>}
+      <Button className={summaryAction} disabled={!sheet} onClick={() => setReviewing(true)}>Review Timesheet</Button>
     </TimesheetSummaryCard>
+    {sheet && <TimesheetReviewModal open={reviewing} onOpenChange={o => { if (!o && !mutation.isPending) setReviewing(false); }} title={familyName} period={compactPeriod(sheet.period_start, sheet.period_end)}
+      status={sheet.upcoming ? "Upcoming" : label === "Review & submit timesheet" ? "Draft" : label} note={<>Scheduled {formatHoursLabel(scheduled)} · Timesheet {formatHoursLabel(total)}{explain ? ` · ${explain}` : ""}</>}
+      footer={<>
+        {!sheet.upcoming && <Button className="min-h-11 w-full rounded-full" disabled={!editable || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Submitting…" : label}</Button>}
+        <BabysitterTimesheetPdfActions plain doc={doc} scopeKey={`${scopeKey}:${sheet.id}`} statusKey={statuses.join(",")} disabled={!statusRevalidated || !doc?.caregiverName} />
+      </>}>{body}</TimesheetReviewModal>}
     {sheet && <div className="grid grid-cols-2 gap-3">
       <div className="space-y-1 rounded-2xl border border-border-soft bg-card px-4 py-3"><p className="text-[13px] font-medium text-muted-foreground">Confirmed</p><p className="text-[28px] font-bold leading-none tabular-nums">{confirmed}</p></div>
       <div className="space-y-1 rounded-2xl border border-border-soft bg-card px-4 py-3"><p className="text-[13px] font-medium text-muted-foreground">Needs confirmation</p><p className="text-[28px] font-bold leading-none tabular-nums text-warning-foreground">{needs}</p></div>

@@ -11,9 +11,10 @@ import { buildTimesheetPdf, pdfFileName, timesheetShareMessage, timesheetShareSu
 import { canShareNativeFile, canShareWebFile, shareNativePdf } from "@/lib/native-file-share";
 
 /** Presentation-only export: the caller provides its already-authorized, saved rows. */
-export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabled = false, email = "", emailAction = false }: {
+export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabled = false, email = "", emailAction = false, plain = false }: {
   doc: TimesheetDoc | null; statusKey: string; scopeKey: string; disabled?: boolean; email?: string;
   /** Independent contacts: show a primary "Email timesheet" draft action. */ emailAction?: boolean;
+  /** Light surfaces (Timesheet Review footer) use standard button styles. */ plain?: boolean;
 }) {
   const [native, setNative] = useState(false);
   const [webShare, setWebShare] = useState(false);
@@ -62,16 +63,16 @@ export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabl
     }
   };
   return <>
-    {emailAction && <Button disabled={!doc || disabled} className={summaryAction} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Review & send timesheet</Button>}
+    {emailAction && <Button disabled={!doc || disabled} className={plain ? "min-h-11 w-full rounded-full" : summaryAction} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Review & send timesheet</Button>}
     <DropdownMenu>
-      <DropdownMenuTrigger asChild><Button variant="ghost" disabled={!doc || disabled} className={summarySecondaryAction}><MoreHorizontal className="size-4 shrink-0" />More options</Button></DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild><Button variant={plain ? "outline" : "ghost"} disabled={!doc || disabled} className={plain ? "min-h-11 w-full gap-1 rounded-full" : summarySecondaryAction}><MoreHorizontal className="size-4 shrink-0" />More options</Button></DropdownMenuTrigger>
       <DropdownMenuContent align="center">
         <DropdownMenuItem onSelect={() => void download()}><Download className="size-4" />Download PDF</DropdownMenuItem>
         {native || webShare ? <DropdownMenuItem disabled={!native && !prepared} onSelect={share}><Share className="size-4" />Share PDF</DropdownMenuItem>
           : emailAction ? null : <DropdownMenuItem onSelect={() => setSharing(email)}><Mail className="size-4" />Email PDF</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
-    {failedPreparation && <Button variant="ghost" className="w-full text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" onClick={() => setRetry(n => n + 1)}>Retry preparing PDF</Button>}
+    {failedPreparation && <Button variant="ghost" className={plain ? "w-full" : "w-full text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground"} onClick={() => setRetry(n => n + 1)}>Retry preparing PDF</Button>}
     <Dialog open={sharing !== null} onOpenChange={open => { if (!open) { setSharing(null); setNativeSaveOpened(false); } }}>
       <DialogContent className="sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{emailAction ? "Review & send timesheet" : "Email PDF"}</DialogTitle><DialogDescription>We'll save the PDF and open a draft in your email app. Email drafts can't attach files automatically, so attach the saved PDF yourself. Nothing is sent until you press Send in your email app.</DialogDescription></DialogHeader>
         {doc && sharing !== null && <form className="space-y-4" onSubmit={async e => {

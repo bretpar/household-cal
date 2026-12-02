@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ActualDateTimeFields, compactPeriod, SummaryStat, TimesheetSummaryCard } from "@/components/BabysitterTimesheetPresentation";
+import { ActualDateTimeFields, compactPeriod, SummaryStat, summaryAction, TimesheetSummaryCard } from "@/components/BabysitterTimesheetPresentation";
+import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { BabysitterTimesheetPdfActions } from "@/components/BabysitterTimesheetPdfActions";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getCaregiverTimesheet, saveCaregiverActual } from "@/lib/independent-caregiver.functions";
@@ -32,6 +33,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
   const weekStart = new Date(workInputInstant(`${period.start}T00:00`, timezone));
   const [editing, setEditing] = useState<{ row: TimesheetRow; start: string; end: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   useEffect(() => { if (!clients.some(c => c.id === clientId)) setClientId(clients.find(c => !c.archived)?.id ?? ""); }, [clients, clientId]);
   const weekEnd = new Date(workInputInstant(`${addDaysKey(period.end, 1)}T00:00`, timezone));
   const sheet = useQuery({ queryKey: ["caregiver-timesheet", userId, clientId, weekStart.toISOString(), weekEnd.toISOString()], enabled: Boolean(clientId && schedule),
@@ -69,7 +71,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
     </div>
   </section>;
   return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
-    <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Adjust any hours that changed, then send the timesheet to the family.</p>
+    <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Tap Review Timesheet to adjust any hours that changed, then send it to the family.</p>
     <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyOptions ?? (familyPicker ? clients : [])} familyId={familyOptions ? selectedFamily ?? clientId : clientId} onFamilyChange={familyOptions && onFamilySelect ? onFamilySelect : setClientId}
       period={compactPeriod(period.start, period.end)} previous={() => setPeriodOffset(periodOffset - 1)} next={() => setPeriodOffset(periodOffset + 1)}
       loading={!sheet.data && !sheet.isError}>
@@ -78,10 +80,14 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
         <SummaryStat label="Timesheet hours" value={`${formatHoursValue(totals.effective)} hrs`} />
       </dl>
       {Math.abs(diff) >= 0.005 && <p className="text-xs text-primary-foreground/80">{diff > 0 ? "+" : "−"}{formatHoursValue(Math.abs(diff))} hrs compared with your schedule</p>}
-      <BabysitterTimesheetPdfActions doc={doc} statusKey={statusKey} scopeKey={`${userId}:${clientId}:${fromIso}:${toIso}`} disabled={sheet.isFetching || !sheet.data} email={sheet.data?.client.email ?? ""} emailAction />
+      <p className="text-xs text-primary-foreground/80">{period.end >= today ? "This pay period is still in progress." : "This pay period has ended. Review the hours, then send the timesheet."}</p>
+      <Button className={summaryAction} disabled={!sheet.data} onClick={() => setReviewing(true)}>Review Timesheet</Button>
     </TimesheetSummaryCard>
     {sheet.isError && <div role="alert" className="space-y-2 rounded-2xl border border-border-soft bg-card p-4"><p className="text-destructive">Could not load this timesheet.</p><Button variant="outline" onClick={() => void sheet.refetch()}>Try again</Button></div>}
-    {sheet.data && <>
+    {sheet.data && <TimesheetReviewModal open={reviewing} onOpenChange={o => { if (!o) setReviewing(false); }} title={sheet.data.client.name} period={compactPeriod(period.start, period.end)}
+      status={period.end >= today ? "In progress" : "Ready to send"}
+      note={<>Scheduled {formatHoursValue(totals.scheduled)} hrs · Timesheet {formatHoursValue(totals.effective)} hrs{period.end >= today ? " · Still in progress" : ""}</>}
+      footer={<BabysitterTimesheetPdfActions plain doc={doc} statusKey={statusKey} scopeKey={`${userId}:${clientId}:${fromIso}:${toIso}`} disabled={sheet.isFetching || !sheet.data} email={sheet.data.client.email ?? ""} emailAction />}>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-1"><p className="min-w-0 text-xs text-muted-foreground">Tap a shift to adjust its hours.</p>{onAddShift && <Button size="sm" variant="outline" onClick={onAddShift}><Plus className="size-4" />Add shift</Button>}</div>
       {weeks.length ? weeks.map(w => <section key={w.key} className="space-y-2">
         <h3 className="px-1 text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">Week of {format(new Date(`${w.key}T12:00:00`), "MMM d")}</h3>
@@ -101,7 +107,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
             </Button>; })}
         </div>
       </section>) : <p className="rounded-2xl border border-border-soft bg-card p-4 text-sm text-muted-foreground">No shifts for this family this period.</p>}
-    </>}
+    </TimesheetReviewModal>}
     <Dialog open={Boolean(editing)} onOpenChange={o => { if (!o && !busy) setEditing(null); }}><DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>Edit hours</DialogTitle><DialogDescription>Times are in {timezone}.</DialogDescription></DialogHeader>
       {editing && <form className="space-y-4" onSubmit={async e => { e.preventDefault();
         try {
