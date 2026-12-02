@@ -549,7 +549,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
       </button>
       )}
       {open ? (
-        <TimesheetReviewModal open onOpenChange={(o) => { if (!o && !mutation.isPending) { setOpen(false); setEditing(false); } }} title={sheet.caregiver_name} period={`${fmtDate(sheet.period_start)} – ${fmtDate(sheet.period_end)}`} status={STATUS_LABEL[sheet.status]}
+        <TimesheetReviewModal open onOpenChange={(o) => { if (!o && !mutation.isPending) { setOpen(false); setEditing(false); } }} title={sheet.caregiver_name} period={`${fmtDate(sheet.period_start)} – ${fmtDate(sheet.period_end)}`} status={OWNER_TIMESHEET_STATUS[sheet.status]}
           note={sheet.status === "submitted" ? "Submitted by the caregiver. Review the hours, then approve or request a correction." : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress." : sheet.status === "needs_correction" ? "Waiting for the caregiver to correct and resubmit." : undefined}
           footer={editable && sheet.status === "submitted" ? <>
           {editable && sheet.status === "submitted" ? (
@@ -617,7 +617,6 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
           ) : sheet.status === "draft" ? (
             <p className="text-xs text-muted-foreground">This pay period ended without a submission.</p>
           ) : null}
-          {!readOnly && ((sheet.status === "draft" && !sheet.is_current) || sheet.status === "needs_correction") ? <CloseTimesheetButton id={sheet.id} onClosed={refresh} /> : null}
           {editable && sheet.status === "approved" ? (
             <div className="flex justify-end pt-1">
               <Button size="sm" variant="ghost" className="h-8 text-xs text-muted-foreground" onClick={() => setEditing((v) => !v)}>
