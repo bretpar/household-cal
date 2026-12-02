@@ -148,13 +148,30 @@ export async function assertDeliveryLease(admin: Admin, familyId: string, key: s
 
 /** Replay never touches lease clocks; pushEvent itself acknowledges exact operations. */
 export async function replayOutbox(admin: Admin, familyId: string): Promise<{ synced: number; attention: number; skipped: number; pending: number }> {
-  const { data: rows, error } = await admin.from("google_sync_outbox").select("*")
-    .eq("family_id", familyId).in("status", ["pending", "needs_attention"])
-    .order("created_at", { ascending: true }).limit(50);
-  if (error) throw error;
+  const { data: sources, error: sourceError } = await admin.from("calendar_sources")
+    .select("id, external_calendar_id, sync_status").eq("family_id", familyId).eq("provider", "google");
+  if (sourceError) throw sourceError;
+  const eligible = (sources ?? []).filter((source: { external_calendar_id: string | null; sync_status: string }) =>
+    source.external_calendar_id && source.sync_status === "active");
+  // Give each eligible destination (and destination-free umbrella intents) a
+  // bounded share. Paused destinations retain all operations for recovery.
+  // Usually <=50 rows; exceptionally many calendars get at most one each.
+  const destinations: (string | null)[] = [...eligible.map((source: { id: string }) => source.id), null];
+  const quota = Math.max(1, Math.floor(50 / destinations.length));
+  const rows: OutboxRow[] = [];
+  for (const destination of destinations) {
+    let query = admin.from("google_sync_outbox").select("*")
+      .eq("family_id", familyId).in("status", ["pending", "needs_attention"]);
+    query = destination === null ? query.is("calendar_source_id", null) : query.eq("calendar_source_id", destination);
+    const { data, error } = await query.order("created_at", { ascending: true }).limit(quota);
+    if (error) throw error;
+    rows.push(...(data ?? []) as OutboxRow[]);
+  }
   let synced = 0, attention = 0, skipped = 0, pending = 0;
   const sync = await import("@/lib/google/sync.server");
-  for (const row of (rows ?? []) as OutboxRow[]) {
+  const unavailable = new Set<string>();
+  for (const row of rows) {
+    if (row.calendar_source_id && unavailable.has(row.calendar_source_id)) { skipped += 1; continue; }
     try {
       if (row.kind === "delete") {
         const calendarId = row.payload['external_calendar_id'];
@@ -169,6 +186,7 @@ export async function replayOutbox(admin: Admin, familyId: string): Promise<{ sy
           local_delete: row.payload['local_delete'] === true,
           ...(typeof row.payload['branch_key'] === "string" ? { branch_key: row.payload['branch_key'] } : {}),
         }]);
+        if (outcome.calendarUnavailable && row.calendar_source_id) unavailable.add(row.calendar_source_id);
         if (outcome.skipped === "delivery_pending" || outcome.retryable) { pending += 1; continue; }
         if (!outcome.ok) throw new Error(outcome.skipped ?? "Deletion was not confirmed");
         await acknowledgeVersion(admin, row);
@@ -202,5 +220,11 @@ export async function replayOutbox(admin: Admin, familyId: string): Promise<{ sy
       attention += 1;
     }
   }
+  // Deferred destinations and work outside this bounded batch must still
+  // prevent household completion, including orphaned historical intents.
+  const { data: remaining, error: remainingError } = await admin.from("google_sync_outbox").select("id")
+    .eq("family_id", familyId).in("status", ["pending", "needs_attention"]).limit(1);
+  if (remainingError) throw remainingError;
+  if (remaining?.length) pending = Math.max(pending, 1);
   return { synced, attention, skipped, pending };
 }

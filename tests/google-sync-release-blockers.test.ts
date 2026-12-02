@@ -33,15 +33,24 @@ function database(tables: Record<string, Row[]>) {
   return { rpc, from(table: string) {
     const rows = (tables[table] ??= []);
     const filters: ((row: Row) => boolean)[] = [];
-    let values: Row | null = null, scalar = false;
+    let values: Row | null = null, scalar = false, maximum = Infinity;
+    const ordering: { key: string; ascending: boolean }[] = [];
     const run = () => {
-      const selected = rows.filter((r) => filters.every((f) => f(r)));
+      const selected = rows.filter((r) => filters.every((f) => f(r))).sort((a, b) => {
+        for (const { key, ascending } of ordering) {
+          const result = String(a[key] ?? "").localeCompare(String(b[key] ?? ""));
+          if (result) return ascending ? result : -result;
+        }
+        return 0;
+      }).slice(0, maximum);
       if (values) for (const row of selected) Object.assign(row, values);
       const copies = selected.map((row) => ({ ...row }));
       return { data: scalar ? copies[0] ?? null : copies, error: null };
     };
     const chain: any = {
-      select: () => chain, order: () => chain, limit: () => chain, throwOnError: () => chain,
+      select: () => chain, throwOnError: () => chain,
+      order: (key: string, options: { ascending: boolean }) => { ordering.push({ key, ascending: options.ascending }); return chain; },
+      limit: (value: number) => { maximum = value; return chain; },
       eq: (key: string, value: unknown) => { filters.push((r) => r[key] === value); return chain; },
       in: (key: string, value: unknown[]) => { filters.push((r) => value.includes(r[key])); return chain; },
       not: (key: string, _op: string, value: unknown) => { filters.push((r) => (r[key] ?? null) !== value); return chain; },
@@ -137,6 +146,28 @@ describe("retryable outbound deletions", () => {
     expect(tables.calendar_sources[0]?.sync_status).toBe("active");
     expect(tables.google_sync_outbox[0]?.["status"]).toBe("pending");
     expect((await replayOutbox(db, "family")).pending).toBe(1);
+  });
+});
+describe("destination-fair outbox replay", () => {
+  it.each(["active", "needs_attention"])("processes a healthy deletion behind 50 older operations on an inaccessible %s calendar", async (status) => {
+    const tables = fixtures();
+    tables.calendar_sources.push({ id: "blocked", family_id: "family", provider: "google", external_calendar_id: "blocked-calendar", sync_status: status, is_main: false, name: "Blocked" });
+    for (let index = 0; index < 50; index++) {
+      tables.google_sync_outbox.push({ ...operation({ id: `blocked-${index}`, kind: "delete", op_key: `delete:blocked:${index}`, google_event_id: `remote-${index}`, calendar_source_id: "blocked", payload: { committed: true, local_delete: true, external_calendar_id: "blocked-calendar" } }), created_at: "2026-01-01" });
+    }
+    tables.google_sync_outbox.push({ ...operation({ id: "healthy-delete", kind: "delete", op_key: "delete:healthy:remote", google_event_id: "remote", calendar_source_id: "healthy", payload: { committed: true, local_delete: true, external_calendar_id: "healthy-calendar" } }), created_at: "2026-12-02" });
+    // A foreign household must not be selected even with a matching source id.
+    tables.google_sync_outbox.push(operation({ id: "foreign", family_id: "other", kind: "delete", calendar_source_id: "healthy" }));
+    vi.mocked(google.deleteEvent).mockImplementation(async (_key, calendar) => {
+      if (calendar === "blocked-calendar") throw new google.GoogleCalendarUnavailableError("calendar unavailable");
+    });
+    const result = await replayOutbox(database(tables), "family");
+    expect(tables.google_sync_outbox.find((row) => row["id"] === "healthy-delete")?.["status"]).toBe("synced");
+    expect(tables.google_sync_outbox.filter((row) => row["calendar_source_id"] === "blocked" && row["status"] !== "synced")).toHaveLength(50);
+    expect(tables.google_sync_outbox.find((row) => row["id"] === "foreign")?.["status"]).toBe("pending");
+    expect(result.synced).toBe(1);
+    expect(result.attention + result.skipped + result.pending).toBeGreaterThan(0);
+    expect(google.deleteEvent).toHaveBeenCalledTimes(status === "active" ? 2 : 1);
   });
 });
 describe("partial household reconciliation", () => {

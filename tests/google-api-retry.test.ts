@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/integrations/lovable/appUserConnector", () => ({ callAsAppUser: vi.fn() }));
 import { callAsAppUser } from "@/integrations/lovable/appUserConnector";
-import { requestGoogle } from "@/lib/google/api.server";
+import { deleteEvent, GoogleCalendarUnavailableError, GoogleRetryableError, requestGoogle } from "@/lib/google/api.server";
 const transport = vi.mocked(callAsAppUser);
 const input = { gatewayBaseUrl: "https://example.invalid", connectionAPIKey: "test-only", connectorId: "google_calendar", path: "/calendar/v3/calendars/example" };
 afterEach(() => { vi.resetAllMocks(); vi.useRealTimers(); });
@@ -26,5 +26,33 @@ describe("bounded Google transport recovery", () => {
     transport.mockResolvedValue(new Response('backendError', { status: 503 }));
     expect((await requestGoogle({ ...input, init: { method: "POST" } })).status).toBe(503);
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Google deletion absence proof", () => {
+  it("does not acknowledge DELETE 404 plus event GET 404 when the calendar is inaccessible", async () => {
+    transport.mockImplementation(async () => new Response('notFound', { status: 404 }));
+    await expect(deleteEvent("test-only", "blocked", "event")).rejects.toBeInstanceOf(GoogleCalendarUnavailableError);
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(transport.mock.calls[2]?.[0].path).toBe("/calendar/v3/calendars/blocked/events?maxResults=1&showDeleted=false");
+  });
+  it("acknowledges an absent event only after a successful calendar event-list read", async () => {
+    transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ kind: "calendar#events", items: [] })));
+    await expect(deleteEvent("test-only", "accessible", "event")).resolves.toBeUndefined();
+    expect(transport).toHaveBeenCalledTimes(3);
+  });
+  it("keeps an ambiguous successful access response retryable", async () => {
+    transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response('{}'));
+    await expect(deleteEvent("test-only", "calendar", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+  });
+  it("does not complete a deletion when Google still returns the live event", async () => {
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: "confirmed" })));
+    await expect(deleteEvent("test-only", "calendar", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+    expect(transport).toHaveBeenCalledTimes(2);
   });
 });

@@ -294,9 +294,22 @@ export async function deleteEvent(
     path: `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
     init: { method: "DELETE" },
   });
-  // 404/410 means it is already gone on Google's side, which is the goal.
+  // Event-level 404/410 can also mask a calendar we can no longer access.
   if (!res.ok && res.status !== 404 && res.status !== 410) {
     throw googleFailure(res.status, await res.text(), "Google event delete failed");
+  }
+  const state = await getEventState(connectionAPIKey, calendarId, eventId);
+  if (state === "live") throw new GoogleRetryableError("Google deletion was not verified");
+  if (state === "missing") {
+    // A successful event-list read, not a second event 404, proves access to
+    // this exact destination. Never change its mapping to make deletion pass.
+    const calendar = await call<{ kind?: string; items?: unknown }>(
+      connectionAPIKey,
+      `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?maxResults=1&showDeleted=false`,
+    );
+    if (calendar.kind !== "calendar#events" || (calendar.items !== undefined && !Array.isArray(calendar.items))) {
+      throw new GoogleRetryableError("Google calendar access was not verified; deletion remains unresolved");
+    }
   }
 }
 

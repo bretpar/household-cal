@@ -1232,9 +1232,9 @@ export async function pushEventDeletion(
 /**
  * Retries a stored deletion against its explicitly recorded destination
  * identity, independent of which sources are currently eligible for sync.
- * Used by outbox replay after the local rows are gone. A 404/410 on the exact
- * stored calendar/event identity is confirmed remote absence and counts as
- * success; not_connected, timeouts and unknown results stay retryable.
+ * Used by outbox replay after the local rows are gone. The API verifies remote
+ * absence and calendar access before returning; ambiguous missing responses,
+ * not_connected, timeouts and unknown results remain unresolved.
  */
 export async function pushEventDeletionResolved(
   admin: Admin,
@@ -1286,7 +1286,6 @@ export async function pushEventDeletionResolved(
         }
         await outbox.assertDeliveryLease(admin, familyId, key, claim);
         await google.deleteEvent(conn.connectionKey, op.external_calendar_id, op.google_event_id);
-        if (await google.getEventState(conn.connectionKey, op.external_calendar_id, op.google_event_id) === "live") throw new Error("Google deletion was not verified");
         // Completion atomically checks the event/member operation version. Any
         // reversal stays unsynced and queues the normal idempotent restoration.
         deletionFinished = true;
@@ -1298,7 +1297,6 @@ export async function pushEventDeletionResolved(
         }
       }
       await google.deleteEvent(conn.connectionKey, op['external_calendar_id'], op.google_event_id);
-      if (await google.getEventState(conn.connectionKey, op['external_calendar_id'], op.google_event_id) === "live") throw new Error("Google deletion was not verified");
     }
     return { ok: true as const };
   });
