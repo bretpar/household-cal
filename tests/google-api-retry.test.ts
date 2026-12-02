@@ -43,6 +43,18 @@ describe("Google deletion absence proof", () => {
     await expect(deleteEvent("test-only", "accessible", "event")).resolves.toBeUndefined();
     expect(transport).toHaveBeenCalledTimes(3);
   });
+  it("never acknowledges when the access listing still contains the exact live event", async () => {
+    transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ kind: "calendar#events", items: [{ id: "event", status: "confirmed" }] })));
+    await expect(deleteEvent("test-only", "accessible", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+  });
+  it("acknowledges when the listing holds only a different event", async () => {
+    transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response('notFound', { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ kind: "calendar#events", items: [{ id: "event-other", status: "confirmed" }] })));
+    await expect(deleteEvent("test-only", "accessible", "event")).resolves.toBeUndefined();
+  });
   it("keeps an ambiguous successful access response retryable", async () => {
     transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))
       .mockResolvedValueOnce(new Response('notFound', { status: 404 }))

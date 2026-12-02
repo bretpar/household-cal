@@ -303,12 +303,16 @@ export async function deleteEvent(
   if (state === "missing") {
     // A successful event-list read, not a second event 404, proves access to
     // this exact destination. Never change its mapping to make deletion pass.
-    const calendar = await call<{ kind?: string; items?: unknown }>(
+    const calendar = await call<{ kind?: string; items?: Array<{ id?: unknown; status?: unknown }> }>(
       connectionAPIKey,
       `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?maxResults=1&showDeleted=false`,
     );
     if (calendar.kind !== "calendar#events" || (calendar.items !== undefined && !Array.isArray(calendar.items))) {
       throw new GoogleRetryableError("Google calendar access was not verified; deletion remains unresolved");
+    }
+    // The listing must not contradict the 404s: an exact-ID live match keeps the intent pending.
+    if ((calendar.items ?? []).some((item) => !item || typeof item.id !== "string" || (item.id === eventId && item.status !== "cancelled"))) {
+      throw new GoogleRetryableError("Google still lists the target event; deletion remains unresolved");
     }
   }
 }
