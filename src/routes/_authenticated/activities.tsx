@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
+import { HelpGuides } from "@/components/HelpGuides";
 import { OwnerTimesheets, usePendingTimesheetCount } from "@/components/TimesheetSettings";
 import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
@@ -98,10 +99,13 @@ function ActivitiesPage() {
               {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : "Activities"}
               {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
               {canEdit && tab !== "timesheets" && <Popover>
-                <PopoverTrigger aria-label="About the Schedule Builder" className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary lg:hidden">
+                <PopoverTrigger aria-label={tab === "recurring" ? "About Recurring Activities" : "About the Schedule Builder"} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary lg:hidden">
                   <Info className="h-4 w-4" aria-hidden />
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-64 text-xs text-muted-foreground">The Babysitter Schedule Builder is available on desktop. Published babysitter shifts appear in your calendar on mobile.</PopoverContent>
+                <PopoverContent align="start" className="w-64 text-xs text-muted-foreground">
+                  <p>{tab === "recurring" ? "Find repeating events here, then choose Edit to manage an event or its repeat pattern." : "The Babysitter Schedule Builder is available on desktop. Published babysitter shifts appear in your calendar on mobile."}</p>
+                  {isOwner && <HelpGuides audience="owner" initialGuide={tab === "recurring" ? "recurring-activities" : "schedule-builder"} variant="link" />}
+                </PopoverContent>
               </Popover>}
             </h1>
             {tab !== "timesheets" && <p className="mt-1 text-sm text-muted-foreground">
@@ -160,6 +164,7 @@ function ActivitiesPage() {
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><CalendarDays className="h-4 w-4" aria-hidden /></span>
                   <span className="min-w-0"><span className="block text-sm font-bold">Babysitter Schedule</span><span className="block text-xs text-muted-foreground">Build monthly shifts</span></span>
                 </Button>}
+                {isOwner && <HelpGuides audience="owner" variant="tile" />}
               </div>
             </section>
           </div>

@@ -31,6 +31,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { CaregiverGoogleSettings } from "./CaregiverGoogleSettings";
 import { UnifiedCaregiverTimesheets } from "./UnifiedCaregiverTimesheets";
 import { TimesheetsTutorial } from "./TimesheetsTutorial";
+import { HelpGuides } from "./HelpGuides";
 import { AppBadgeToggle, useNativeReviewBadge, MY_TIMESHEET_ACTIONS_KEY } from "./TimesheetSettings";
 import { countMyTimesheetActions } from "@/lib/timesheets.functions";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
@@ -343,6 +344,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {
             try { saveConnectedFamilyColor(identity.data, h.family_id, color); setColorVersion(v => v + 1); } catch { toast.error("Could not save calendar color"); }
           }} className="size-8 rounded-full"><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>)}
+          <section className="space-y-3" aria-label="Help & Guides">
+            <h2 className="text-lg font-bold">Help & Guides</h2>
+            <HelpGuides audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} />
+          </section>
           <section className="space-y-3" aria-label="Timesheet Settings">
             <h2 className="text-lg font-bold">Timesheets</h2>
             <AppBadgeToggle />

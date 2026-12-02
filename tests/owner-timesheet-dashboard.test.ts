@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupOwnerTimesheets } from "@/components/owner-timesheet-dashboard";
+import { groupOwnerTimesheets, ownerActualHoursLabel, ownerActualHoursRecorded } from "@/components/owner-timesheet-dashboard";
 import type { TimesheetStatus } from "@/lib/timesheet-periods";
 
 const sheet = (id: string, status: TimesheetStatus, is_current = false) => ({ id, status, is_current });
@@ -32,5 +32,25 @@ describe("owner open timesheets", () => {
     const grouped = groupOwnerTimesheets([sheet("closed", "closed")]);
     expect(grouped.open).toEqual([]);
     expect(grouped.history.map((item) => item.id)).toEqual(["closed"]);
+  });
+});
+
+describe("owner actual-hours display", () => {
+  const unconfirmed = { actual_time_confirmed: false, owner_edited_at: null, is_manual: false };
+
+  it("shows Not recorded instead of seven mirrored scheduled hours on a closed unsubmitted card", () => {
+    expect(ownerActualHoursRecorded("closed", [unconfirmed])).toBe(false);
+    expect(ownerActualHoursLabel("closed", [unconfirmed], 7)).toBe("Not recorded");
+  });
+
+  it("preserves a legitimate confirmed zero-hour entry", () => {
+    const confirmedZero = { ...unconfirmed, actual_time_confirmed: true };
+    expect(ownerActualHoursRecorded("closed", [confirmedZero])).toBe(true);
+    expect(ownerActualHoursLabel("closed", [confirmedZero], 0)).toBe("0 h");
+  });
+
+  it("preserves confirmed and approved historical actual hours", () => {
+    expect(ownerActualHoursLabel("closed", [{ ...unconfirmed, owner_edited_at: "2026-12-01T00:00:00Z" }], 6.5)).toBe("6.5 h");
+    expect(ownerActualHoursLabel("approved", [unconfirmed], 7)).toBe("7 h");
   });
 });

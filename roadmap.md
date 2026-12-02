@@ -56,3 +56,5 @@
 - [x] Select bounded outbox work across destinations without inaccessible-calendar starvation
 - [x] Consolidate owner outstanding cards into Open Timesheets, preserving current summaries, review modal and attention badges
 - [x] Replace Timesheets heading paragraphs with role-specific information tips and move tutorial replay to Settings, preserving first-use persistence
+- [x] Keep closed Timesheets history from presenting unconfirmed scheduled hours as actual hours
+- [x] Add role-specific Help & Guides entries and connect existing contextual tips

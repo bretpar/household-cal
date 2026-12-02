@@ -11,6 +11,7 @@ import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
+import { HelpGuides } from "@/components/HelpGuides";
 import { calendarIconComponent } from "@/lib/calendar-icons";
 import { useCalendar } from "@/lib/calendar-store";
 import { hasFeature } from "@/lib/features";
@@ -95,6 +96,11 @@ function CaregiverSettings() {
               })
             )}
           </div>
+        </section>
+
+        <section className="space-y-3" aria-label="Help & Guides">
+          <h2 className="text-sm font-bold">Help & Guides</h2>
+          <HelpGuides audience="connected" />
         </section>
 
         <section className="space-y-3" aria-label="Timesheet Settings">

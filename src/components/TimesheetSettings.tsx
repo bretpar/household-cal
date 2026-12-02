@@ -2,7 +2,7 @@ import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/Tim
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
-import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS } from "@/components/owner-timesheet-dashboard";
+import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS, ownerActualHoursLabel, ownerActualHoursRecorded } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -496,11 +496,10 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
   const tz = sheet.time_zone;
   const scheduled = sheet.entries.filter(countsTowardTotals).reduce((n, e) => n + hoursBetween(e.scheduled_start, e.scheduled_end), 0);
   const actual = sheet.entries.filter(countsTowardTotals).reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0);
-  // Draft actual times mirror the schedule until confirmed; only submitted/finalized or confirmed entries count as recorded.
+  // Draft and closed-unsubmitted actual times mirror the schedule until confirmed.
   const counted = sheet.entries.filter(countsTowardTotals);
-  const actualRecorded = counted.length > 0 && (sheet.status === "submitted" || sheet.status === "approved" || sheet.status === "closed"
-    || counted.some((e) => e.actual_time_confirmed || !!e.owner_edited_at || e.is_manual));
-  const actualLabel = actualRecorded ? formatDisplayHours(actual) : "Not recorded";
+  const actualRecorded = ownerActualHoursRecorded(sheet.status, counted);
+  const actualLabel = ownerActualHoursLabel(sheet.status, counted, actual);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["household-timesheets"] });
     void qc.invalidateQueries({ queryKey: PENDING_TIMESHEETS_KEY });
@@ -544,7 +543,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">{initials(sheet.caregiver_name)}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-semibold leading-snug">{sheet.caregiver_name}</span>
-            <span className="mt-0.5 block text-[13px] tabular-nums text-muted-foreground">{fmtDate(sheet.period_start)} – {fmtDate(sheet.period_end)} · {actualRecorded ? actualLabel : `${formatDisplayHours(scheduled)} scheduled`}</span>
+            <span className="mt-0.5 block text-[13px] tabular-nums text-muted-foreground">{fmtDate(sheet.period_start)} – {fmtDate(sheet.period_end)} · {actualRecorded ? actualLabel : `${formatDisplayHours(scheduled)} scheduled · Actual: Not recorded`}</span>
             <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[sheet.status] ?? STATUS_TONE["draft"]}`}>{OWNER_TIMESHEET_STATUS[sheet.status]}</span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -582,7 +581,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
           ) : null}
           </> : undefined}>
           <p className="text-xs">
-            Scheduled {formatDisplayHours(scheduled)} · <span className="font-semibold">Total · {actualRecorded ? formatDisplayHours(actual).replace(" h", actual === 1 ? " hour" : " hours") : "Not recorded"}</span>
+            Scheduled {formatDisplayHours(scheduled)} · <span className="font-semibold">Actual · {actualRecorded ? formatDisplayHours(actual).replace(" h", actual === 1 ? " hour" : " hours") : "Not recorded"}</span>
           </p>
           <PaidSummary entries={sheet.entries} total={actual} />
           <TimesheetConflicts

@@ -1,4 +1,18 @@
 import type { TimesheetStatus } from "@/lib/timesheet-periods";
+import { formatDisplayHours } from "@/lib/timesheet-periods";
+import type { TimesheetEntry } from "@/lib/timesheets.functions";
+
+type ActualEntry = Pick<TimesheetEntry, "actual_time_confirmed" | "owner_edited_at" | "is_manual">;
+
+/** Closing an unsubmitted card does not confirm the scheduled times mirrored into Actual. */
+export function ownerActualHoursRecorded(status: TimesheetStatus, entries: readonly ActualEntry[]) {
+  return entries.length > 0 && (status === "submitted" || status === "approved"
+    || entries.some((entry) => entry.actual_time_confirmed || !!entry.owner_edited_at || entry.is_manual));
+}
+
+export function ownerActualHoursLabel(status: TimesheetStatus, entries: readonly ActualEntry[], actualHours: number) {
+  return ownerActualHoursRecorded(status, entries) ? formatDisplayHours(actualHours) : "Not recorded";
+}
 
 type DashboardSheet = { status: TimesheetStatus; is_current?: boolean };
 

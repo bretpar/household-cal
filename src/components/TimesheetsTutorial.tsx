@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { supabase } from "@/integrations/supabase/client";
 import { TIMESHEETS_TUTORIAL_VERSION, timesheetsTutorialSteps, type TimesheetsTutorialAudience } from "@/lib/timesheets-tutorial";
 import { tourStorageKey, type TourStatus } from "@/lib/app-tour";
+import { HelpGuides } from "@/components/HelpGuides";
 
 /** Heading tips auto-start the existing tutorial once; Settings offers manual replay only. */
 export function TimesheetsTutorial({ audience, replay = false }: { audience: TimesheetsTutorialAudience; replay?: boolean }) {
@@ -46,7 +47,10 @@ export function TimesheetsTutorial({ audience, replay = false }: { audience: Tim
   return <>
     {replay ? <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setIndex(0)}><RotateCcw className="size-4" aria-hidden />Replay Timesheets tutorial</Button> : <Popover>
       <PopoverTrigger asChild><Button variant="ghost" size="icon" className="size-9 shrink-0 rounded-full text-muted-foreground" aria-label="How timesheets work"><Info className="size-4" aria-hidden /></Button></PopoverTrigger>
-      <PopoverContent className="max-w-[calc(100vw-2rem)] text-sm font-normal leading-relaxed" align="start" aria-label="How timesheets work">{tip}</PopoverContent>
+      <PopoverContent className="max-w-[calc(100vw-2rem)] text-sm font-normal leading-relaxed" align="start" aria-label="How timesheets work">
+        <p>{tip}</p>
+        <HelpGuides audience={audience} initialGuide="timesheets" variant="link" />
+      </PopoverContent>
     </Popover>}
     <Dialog open={!!step} onOpenChange={o => { if (!o) finish("dismissed"); }}>
       <DialogContent className="sm:max-w-sm">
