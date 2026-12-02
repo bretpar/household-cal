@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { OwnerTimesheets, usePendingTimesheetCount } from "@/components/TimesheetSettings";
 import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
@@ -92,12 +93,13 @@ function ActivitiesPage() {
             </button>
           ) : null}
           <div>
-            <h1 className="text-2xl font-bold sm:text-3xl">
+            <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
               {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : "Activities"}
+              {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
               {tab === "timesheets"
-                ? "Review caregiver timesheets."
+                ? "Assigned shifts fill in each enabled caregiver's timesheet. Review submitted hours and approve them or ask for a correction."
                 : tab === "recurring"
                   ? "Repeating events on the family calendar."
                   : "Family schedules & more."}

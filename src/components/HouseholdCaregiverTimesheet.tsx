@@ -8,6 +8,7 @@ import { format, startOfWeek } from "date-fns";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { compactPeriod, SummaryStat, summaryAction, TimesheetSummaryCard } from "@/components/BabysitterTimesheetPresentation";
 import { BabysitterTimesheetPdfActions } from "@/components/BabysitterTimesheetPdfActions";
+import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { householdTimesheetDoc, householdShiftStatus } from "@/lib/household-timesheet-pdf";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -120,6 +121,8 @@ function TimesheetPage({ period }: { period: string | undefined }) {
 
   return (
     <div className="mx-auto min-w-0 max-w-2xl space-y-4 pb-4 md:pb-0">
+      {!selected && <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">Timesheet<TimesheetsTutorial audience="connected" /></h1>}
+      <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Adjust any hours that changed, then submit it for the family's approval.</p>
       <HouseholdSummary sheet={sheet} familyName={scopeKey ? selected?.name ?? family?.name ?? "Family" : "Family"} scopeKey={scopeKey} preview={preview} now={now}
         statusRevalidated={timesheetStatusRevalidated(query)} previous={() => move(-1)} next={() => move(1)} current={goCurrent} />
       {query.error ? (
@@ -159,10 +162,11 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
     onSuccess: () => { toast.success("Timesheet submitted"); void qc.invalidateQueries({ queryKey: ["my-timesheet"] }); void qc.invalidateQueries({ queryKey: MY_TIMESHEET_ACTIONS_KEY }); },
     onError: e => toast.error(e instanceof Error ? e.message : "Could not submit"),
   });
-  const label = !sheet ? "Submit Timesheet" : sheet.status === "submitted" ? "Awaiting Review" : sheet.status === "needs_correction" ? "Resubmit Timesheet" : sheet.status === "approved" ? "Approved" : sheet.status === "closed" ? "Closed" : "Submit Timesheet";
+  const label = !sheet ? "Review & submit timesheet" : sheet.status === "submitted" ? "Awaiting Review" : sheet.status === "needs_correction" ? "Resubmit Timesheet" : sheet.status === "approved" ? "Approved" : sheet.status === "closed" ? "Closed" : "Review & submit timesheet";
   return <>
     <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={sheet?.offset !== 0 ? current : undefined} loading={!sheet}>
-      <dl className="grid grid-cols-3 gap-2"><SummaryStat label="Total" value={formatHoursLabel(total)} /><SummaryStat label="Scheduled" value={formatHoursLabel(scheduled)} /><SummaryStat label="Difference" value={`${total > scheduled ? "+" : ""}${formatHoursLabel(total - scheduled)}`} /></dl>
+      <dl className="grid grid-cols-2 gap-2"><SummaryStat label="Scheduled hours" value={formatHoursLabel(scheduled)} /><SummaryStat label="Timesheet hours" value={formatHoursLabel(total)} /></dl>
+      {Math.abs(total - scheduled) >= 0.005 && <p className="text-xs text-primary-foreground/80">{total > scheduled ? "+" : "−"}{formatHoursLabel(Math.abs(total - scheduled))} compared with the schedule</p>}
       <PaidSummary entries={entries} total={total} className="text-xs text-primary-foreground/80" />
       {!sheet?.upcoming && <Button className={summaryAction} disabled={!editable || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Submitting…" : label}</Button>}
       <BabysitterTimesheetPdfActions doc={doc} scopeKey={`${scopeKey}:${sheet?.id ?? "loading"}`} statusKey={statuses.join(",")} disabled={!statusRevalidated || !doc?.caregiverName} />
@@ -242,6 +246,7 @@ function SheetBody({ sheet, statusRevalidated, preview, setPreview, now }: { she
         } : undefined}
       />
 
+      {editable && sheet.entries.length > 0 && <p className="px-1 text-xs text-muted-foreground">Tap a shift to adjust its hours.</p>}
       {groupEntries(sheet.entries).map(([week, entries]) => <section key={week} className="space-y-2">
         <h3 className="px-1 text-[13px] font-semibold uppercase text-muted-foreground">Week of {fmtDate(week)}</h3>
         <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">{entries.map(e => <EntryCard key={e.id} entry={e} sheet={sheet} now={now} editable={editable} hours={hoursFor(e)} onPreview={h => setPreviewFor(e.id, h)} onSaved={async () => { await refresh(); setPreviewFor(e.id, null); }} />)}</ul>

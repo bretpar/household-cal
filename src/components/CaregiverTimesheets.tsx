@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format, startOfWeek } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import { workDate, workInput, workInputInstant } from "@/lib/caregiver-timezone"
 import type { CaregiverClient, WorkShift } from "@/lib/independent-caregiver";
 import { addDaysKey, payPeriodFor, DEFAULT_PAY_SETTINGS, type PaySettings } from "@/lib/timesheet-periods";
 
-export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule, familyOptions, selectedFamily, onFamilySelect }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
+export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule, onAddShift, familyOptions, selectedFamily, onFamilySelect }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void; onAddShift?: () => void; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
   const load = useServerFn(getCaregiverTimesheet);
   const save = useServerFn(saveCaregiverActual);
   const [clientId, setClientId] = useState(() => clients.find(c => !c.archived)?.id ?? clients[0]?.id ?? "");
@@ -69,18 +69,20 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
     </div>
   </section>;
   return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
+    <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Adjust any hours that changed, then send the timesheet to the family.</p>
     <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyOptions ?? (familyPicker ? clients : [])} familyId={familyOptions ? selectedFamily ?? clientId : clientId} onFamilyChange={familyOptions && onFamilySelect ? onFamilySelect : setClientId}
       period={compactPeriod(period.start, period.end)} previous={() => setPeriodOffset(periodOffset - 1)} next={() => setPeriodOffset(periodOffset + 1)}
       loading={!sheet.data && !sheet.isError}>
-      <dl className="grid grid-cols-3 gap-2 sm:gap-3">
-        <SummaryStat label="Total" value={`${formatHoursValue(totals.effective)} hrs`} />
-        <SummaryStat label="Scheduled" value={`${formatHoursValue(totals.scheduled)} hrs`} />
-        <SummaryStat label="Difference" value={`${diff > 0 ? "+" : diff < 0 ? "−" : ""}${formatHoursValue(Math.abs(diff))} hrs`} />
+      <dl className="grid grid-cols-2 gap-2 sm:gap-3">
+        <SummaryStat label="Scheduled hours" value={`${formatHoursValue(totals.scheduled)} hrs`} />
+        <SummaryStat label="Timesheet hours" value={`${formatHoursValue(totals.effective)} hrs`} />
       </dl>
+      {Math.abs(diff) >= 0.005 && <p className="text-xs text-primary-foreground/80">{diff > 0 ? "+" : "−"}{formatHoursValue(Math.abs(diff))} hrs compared with your schedule</p>}
       <BabysitterTimesheetPdfActions doc={doc} statusKey={statusKey} scopeKey={`${userId}:${clientId}:${fromIso}:${toIso}`} disabled={sheet.isFetching || !sheet.data} email={sheet.data?.client.email ?? ""} emailAction />
     </TimesheetSummaryCard>
     {sheet.isError && <div role="alert" className="space-y-2 rounded-2xl border border-border-soft bg-card p-4"><p className="text-destructive">Could not load this timesheet.</p><Button variant="outline" onClick={() => void sheet.refetch()}>Try again</Button></div>}
     {sheet.data && <>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-1"><p className="min-w-0 text-xs text-muted-foreground">Tap a shift to adjust its hours.</p>{onAddShift && <Button size="sm" variant="outline" onClick={onAddShift}><Plus className="size-4" />Add shift</Button>}</div>
       {weeks.length ? weeks.map(w => <section key={w.key} className="space-y-2">
         <h3 className="px-1 text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">Week of {format(new Date(`${w.key}T12:00:00`), "MMM d")}</h3>
         <div className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">

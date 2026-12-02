@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Download, Mail, Share } from "lucide-react";
+import { Download, Mail, MoreHorizontal, Share } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -61,15 +62,18 @@ export function BabysitterTimesheetPdfActions({ doc, statusKey, scopeKey, disabl
     }
   };
   return <>
-    {emailAction && <Button disabled={!doc || disabled} className={summaryAction} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Email timesheet</Button>}
-    <div className="grid grid-cols-2 gap-2">
-      <Button variant="ghost" disabled={!doc || disabled} className={summarySecondaryAction} onClick={() => void download()}><Download className="size-4 shrink-0" />Download PDF</Button>
-      {native || webShare ? <Button variant="ghost" className={summarySecondaryAction} disabled={!doc || disabled || (!native && !prepared)} onClick={share}><Share className="size-4 shrink-0" />Share PDF</Button>
-        : emailAction ? null : <Button variant="ghost" className={summarySecondaryAction} disabled={!doc || disabled} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Email PDF</Button>}
-    </div>
+    {emailAction && <Button disabled={!doc || disabled} className={summaryAction} onClick={() => setSharing(email)}><Mail className="size-4 shrink-0" />Review & send timesheet</Button>}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="ghost" disabled={!doc || disabled} className={summarySecondaryAction}><MoreHorizontal className="size-4 shrink-0" />More options</Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="center">
+        <DropdownMenuItem onSelect={() => void download()}><Download className="size-4" />Download PDF</DropdownMenuItem>
+        {native || webShare ? <DropdownMenuItem disabled={!native && !prepared} onSelect={share}><Share className="size-4" />Share PDF</DropdownMenuItem>
+          : emailAction ? null : <DropdownMenuItem onSelect={() => setSharing(email)}><Mail className="size-4" />Email PDF</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
     {failedPreparation && <Button variant="ghost" className="w-full text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground" onClick={() => setRetry(n => n + 1)}>Retry preparing PDF</Button>}
     <Dialog open={sharing !== null} onOpenChange={open => { if (!open) { setSharing(null); setNativeSaveOpened(false); } }}>
-      <DialogContent className="sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{emailAction ? "Email timesheet" : "Email PDF"}</DialogTitle><DialogDescription>We'll save the PDF and open a draft in your email app. Email drafts can't attach files automatically, so attach the saved PDF yourself. Nothing is sent until you press Send in your email app.</DialogDescription></DialogHeader>
+      <DialogContent className="sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{emailAction ? "Review & send timesheet" : "Email PDF"}</DialogTitle><DialogDescription>We'll save the PDF and open a draft in your email app. Email drafts can't attach files automatically, so attach the saved PDF yourself. Nothing is sent until you press Send in your email app.</DialogDescription></DialogHeader>
         {doc && sharing !== null && <form className="space-y-4" onSubmit={async e => {
           e.preventDefault();
           // Native share can't tell saving from cancelling, so the email draft is a separate user-controlled step.

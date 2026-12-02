@@ -110,7 +110,7 @@ export function TimesheetsMasterToggle({ active, disabled }: { active: boolean; 
         <span className="block font-semibold">Enable Timesheets</span>
         <span className="block text-xs text-muted-foreground">
           {active
-            ? "Track babysitter hours, caregiver time cards and approvals."
+            ? "Tracks hours for caregivers with Timesheets turned on: their assigned shifts fill in their timesheet automatically, and they submit it for your approval."
             : "Off. Previous time cards stay available to view."}
         </span>
       </span>
@@ -478,6 +478,7 @@ function NotificationSettings() {
   return (
     <div className="space-y-3 rounded-2xl border border-border-soft bg-card p-4">
       <p className="text-sm font-bold">Email notifications</p>
+      <p className="text-xs text-muted-foreground">These emails only notify people. They never submit or approve a timesheet; caregivers submit their own, and you approve it in Activities.</p>
       {NOTIFY_LABELS.map(([key, label]) => (
         <label key={key} className="flex items-center justify-between gap-3 text-sm">
           <span>{label}</span>
