@@ -46,8 +46,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
   const doc: TimesheetDoc | null = useMemo(() => sheet.data ? { caregiverName: sheet.data.caregiverName, familyName: sheet.data.client.name, from: new Date(fromIso), to: new Date(toIso), timezone, rows } : null, [sheet.data, userId, clientId, fromIso, toIso, timezone, rows]);
   const rowStatus = (r: TimesheetRow) => timesheetRowStatus(r, now);
   const statusKey = rows.map(rowStatus).join(",");
-  const diff = totals.effective - totals.scheduled;
-  const weeks: { key: string; rows: TimesheetRow[] }[] = [];
+    const weeks: { key: string; rows: TimesheetRow[] }[] = [];
   for (const r of rows) { const key = format(startOfWeek(new Date(`${r.workDate}T12:00:00`), { weekStartsOn: 1 }), "yyyy-MM-dd"); const last = weeks[weeks.length - 1];
     if (last?.key === key) last.rows.push(r); else weeks.push({ key, rows: [r] }); }
   const time = (iso: string) => formatInTimeZone(iso, timezone, "h:mm a");
@@ -78,8 +77,6 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
         <SummaryStat label="Scheduled hours" value={`${formatHoursValue(totals.scheduled)} hrs`} />
         <SummaryStat label="Timesheet hours" value={`${formatHoursValue(totals.effective)} hrs`} />
       </dl>
-      {Math.abs(diff) >= 0.005 && <p className="text-xs text-primary-foreground/80">{diff > 0 ? "+" : "−"}{formatHoursValue(Math.abs(diff))} hrs compared with your schedule</p>}
-      <p className="text-xs text-primary-foreground/80">{period.end >= today ? "This pay period is still in progress." : "This pay period has ended. Review the hours, then send the timesheet."}</p>
       <Button className={summaryAction} disabled={!sheet.data} onClick={() => setReviewing(true)}>Review Timesheet</Button>
     </TimesheetSummaryCard>
     {sheet.isError && <div role="alert" className="space-y-2 rounded-2xl border border-border-soft bg-card p-4"><p className="text-destructive">Could not load this timesheet.</p><Button variant="outline" onClick={() => void sheet.refetch()}>Try again</Button></div>}

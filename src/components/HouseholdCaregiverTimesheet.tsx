@@ -172,9 +172,7 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
   return <>
     <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={sheet?.offset !== 0 ? current : undefined} loading={!sheet}>
       <dl className="grid grid-cols-2 gap-2"><SummaryStat label="Scheduled hours" value={formatHoursLabel(scheduled)} /><SummaryStat label="Timesheet hours" value={formatHoursLabel(total)} /></dl>
-      {Math.abs(total - scheduled) >= 0.005 && <p className="text-xs text-primary-foreground/80">{total > scheduled ? "+" : "−"}{formatHoursLabel(Math.abs(total - scheduled))} compared with the schedule</p>}
       <PaidSummary entries={entries} total={total} className="text-xs text-primary-foreground/80" />
-      {explain && <p className="text-xs text-primary-foreground/80">{explain}</p>}
       <Button className={summaryAction} disabled={!sheet} onClick={() => setReviewing(true)}>Review Timesheet</Button>
     </TimesheetSummaryCard>
     {sheet && <TimesheetReviewModal open={reviewing} onOpenChange={o => { if (!o && !mutation.isPending) setReviewing(false); }} title={familyName} period={compactPeriod(sheet.period_start, sheet.period_end)}
