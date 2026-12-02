@@ -480,11 +480,13 @@ function OwnerPeriodSummary({ initial, sheets, readOnly }: { initial: TimesheetV
   const index = periods.findIndex(t => t.id === sheet.id);
   const previous = periods[index - 1];
   const next = periods[index + 1];
+  const latest = periods[periods.length - 1];
   return <ReviewCard key={sheet.id} sheet={sheet} readOnly={readOnly} variant="featured"
-    navigation={{ previous: () => { if (previous) setSelectedId(previous.id); }, next: () => { if (next) setSelectedId(next.id); }, previousDisabled: !previous, nextDisabled: !next }} />;
+    navigation={{ previous: () => { if (previous) setSelectedId(previous.id); }, next: () => { if (next) setSelectedId(next.id); }, previousDisabled: !previous, nextDisabled: !next,
+      current: latest && sheet.id !== latest.id ? () => setSelectedId(latest.id) : undefined }} />;
 }
 
-function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: { sheet: TimesheetView; readOnly?: boolean; variant?: "card" | "featured" | "row"; navigation?: { previous: () => void; next: () => void; previousDisabled: boolean; nextDisabled: boolean } }) {
+function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: { sheet: TimesheetView; readOnly?: boolean; variant?: "card" | "featured" | "row"; navigation?: { previous: () => void; next: () => void; previousDisabled: boolean; nextDisabled: boolean; current?: (() => void) | undefined } }) {
   const qc = useQueryClient();
   const review = useServerFn(reviewTimesheet);
   const resolveDuplicate = useServerFn(ownerResolveDuplicateConflict);
@@ -521,7 +523,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
       {variant === "featured" ? (
         <TimesheetSummaryCard familyName={sheet.caregiver_name} period={compactPeriod(sheet.period_start, sheet.period_end)}
           previous={navigation?.previous ?? (() => {})} next={navigation?.next ?? (() => {})}
-          previousDisabled={navigation?.previousDisabled ?? true} nextDisabled={navigation?.nextDisabled ?? true}>
+          previousDisabled={navigation?.previousDisabled ?? true} nextDisabled={navigation?.nextDisabled ?? true} current={navigation?.current}>
           <span className="inline-block rounded-full bg-primary-foreground/15 px-2 py-0.5 text-[11px] font-semibold">{STATUS_LABEL[sheet.status]}</span>
           <dl className="grid grid-cols-2 gap-2">
             <div className="rounded-2xl bg-primary-foreground/10 px-3 py-2">
