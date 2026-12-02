@@ -30,7 +30,7 @@ const timesheetGuide = (audience: TimesheetsTutorialAudience): HelpGuide => {
     summary: "Review your scheduled and actual hours before submitting them.",
     steps: [
       "Your family's assigned shifts appear as scheduled hours when Timesheets are enabled.",
-      "Open Review & submit timesheet to check or adjust the hours you actually worked.",
+      "Open Review Timesheet, then select an individual shift to adjust the hours you actually worked.",
       "Submit the timesheet for family approval. If the family requests a correction, update and resubmit it.",
     ],
   };
@@ -40,8 +40,8 @@ const timesheetGuide = (audience: TimesheetsTutorialAudience): HelpGuide => {
     summary: "Review hours for connected families and families you added yourself.",
     steps: [
       "Assigned shifts from connected families and shifts you schedule for your own family contacts populate timesheets.",
-      "Review each family's scheduled hours and adjust the hours you actually worked.",
-      "Submit timesheets to connected families for approval. For families you added yourself, email the timesheet or share its PDF.",
+      "Open Review Timesheet for a family, then select an individual shift to adjust the hours you actually worked.",
+      "Submit timesheets to connected families for approval. For families you added yourself, the email action prepares an email with the timesheet; it does not change hours.",
     ],
   };
 };
