@@ -15,6 +15,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { supabase } from "@/integrations/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
+import { PreviewAccountSwitcher } from "@/components/PreviewAccountSwitcher";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { installNativeAuthListener, isNativeApp } from "@/lib/native-auth";
 import { sanitizeReturnPath } from "@/lib/return-path";
@@ -247,6 +248,7 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster />
+      <PreviewAccountSwitcher />
     </QueryClientProvider>
   );
 }
