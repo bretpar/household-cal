@@ -48,6 +48,7 @@ import {
   type TimesheetEntry,
   type TimesheetView,
   countsTowardTotals,
+  listMyTimesheets,
   resolveShiftConflict,
 } from "@/lib/timesheets.functions";
 import { useAppResume } from "@/lib/use-app-resume";
@@ -115,6 +116,13 @@ function TimesheetPage({ period }: { period: string | undefined }) {
   };
   // Offset 0 is the period containing today, as computed by the server from the
   // household schedule and time zone; jump straight back to it.
+  const [reviewing, setReviewing] = useState(false);
+  const listFn = useServerFn(listMyTimesheets);
+  const past = useQuery({
+    queryKey: ["my-timesheet", scopeKey, "list"], enabled: Boolean(scopeKey), refetchInterval: 60_000,
+    queryFn: () => listFn({ data: selected ? { family_id: selected.familyId } : {} }),
+  });
+  const openCard = (periodStart: string) => { setLinkPeriod(periodStart); setReviewing(true); };
   const goCurrent = () => {
     setLinkPeriod(undefined);
     setOffset(0);
@@ -124,8 +132,11 @@ function TimesheetPage({ period }: { period: string | undefined }) {
     <div className="mx-auto min-w-0 max-w-2xl space-y-4 pb-4 md:pb-0">
       {!selected && <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">Timesheet<TimesheetsTutorial audience="connected" /></h1>}
       <HouseholdSummary sheet={sheet} familyName={scopeKey ? selected?.name ?? family?.name ?? "Family" : "Family"} scopeKey={scopeKey} preview={preview} now={now}
+        reviewing={reviewing} setReviewing={setReviewing}
         statusRevalidated={timesheetStatusRevalidated(query)} previous={() => move(-1)} next={() => move(1)} current={goCurrent}
         body={sheet ? (sheet.upcoming ? <UpcomingBody sheet={sheet} now={now} /> : <SheetBody key={`${scopeKey}:${sheet.id}`} sheet={sheet} now={now} preview={preview} setPreview={setPreview} statusRevalidated={timesheetStatusRevalidated(query)} />) : null} />
+      <CaregiverCardList title="Open timesheets" items={(past.data ?? []).filter(t => t.id !== sheet?.id && (t.status === "submitted" || t.status === "needs_correction"))} onOpen={openCard} />
+      <CaregiverCardList title="Past timesheets" items={(past.data ?? []).filter(t => t.id !== sheet?.id && (t.status === "approved" || t.status === "closed"))} onOpen={openCard} />
       {query.error ? (
         <p className="text-center text-sm text-destructive">
           {query.error instanceof Error ? query.error.message : "Could not load timesheet"}
@@ -136,11 +147,10 @@ function TimesheetPage({ period }: { period: string | undefined }) {
   );
 }
 
-function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRevalidated, previous, next, current, body }: {
+function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRevalidated, previous, next, current, body, reviewing, setReviewing }: {
   sheet: (TimesheetView & { offset: number; can_next: boolean }) | undefined; familyName: string; scopeKey: string;
-  preview: Record<string, number>; now: number; statusRevalidated: boolean; previous: () => void; next: () => void; current: () => void; body: ReactNode;
+  preview: Record<string, number>; now: number; statusRevalidated: boolean; previous: () => void; next: () => void; current: () => void; body: ReactNode; reviewing: boolean; setReviewing: (open: boolean) => void;
 }) {
-  const [reviewing, setReviewing] = useState(false);
   const picker = useContext(FamilyPicker);
   const selected = useContext(SelectedFamily);
   const draftScope = selected ? `${selected.userId}:${selected.familyId}` : undefined;
@@ -155,8 +165,6 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
   const total = entries.reduce((n, e) => n + (preview[e.id] ?? hoursBetween(e.actual_start, e.actual_end)), 0) + (preview["new"] ?? 0);
   const scheduled = entries.reduce((n, e) => n + hoursBetween(e.scheduled_start, e.scheduled_end), 0);
   const statuses = sheet ? entries.map(e => householdShiftStatus(e, sheet, now)) : [];
-  const needs = statuses.filter(s => s === "unconfirmed").length;
-  const confirmed = statuses.filter(s => s === "confirmed" || s === "adjusted").length;
   const editable = Boolean(sheet && !sheet.upcoming && statusRevalidated && (sheet.status === "draft" || sheet.status === "needs_correction") && !sheet.before_start && !sheet.read_only);
   const mutation = useMutation({
     mutationFn: () => { if (!sheet || !editable) throw new Error("This timesheet cannot be submitted"); return submit({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id } }); },
@@ -181,11 +189,32 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
         {!sheet.upcoming && <Button className="min-h-11 w-full rounded-full" disabled={!editable || mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? "Submitting…" : label}</Button>}
         <BabysitterTimesheetPdfActions plain doc={doc} scopeKey={`${scopeKey}:${sheet.id}`} statusKey={statuses.join(",")} disabled={!statusRevalidated || !doc?.caregiverName} />
       </>}>{body}</TimesheetReviewModal>}
-    {sheet && <div className="grid grid-cols-2 gap-3">
-      <div className="space-y-1 rounded-2xl border border-border-soft bg-card px-4 py-3"><p className="text-[13px] font-medium text-muted-foreground">Confirmed</p><p className="text-[28px] font-bold leading-none tabular-nums">{confirmed}</p></div>
-      <div className="space-y-1 rounded-2xl border border-border-soft bg-card px-4 py-3"><p className="text-[13px] font-medium text-muted-foreground">Needs confirmation</p><p className="text-[28px] font-bold leading-none tabular-nums text-warning-foreground">{needs}</p></div>
-    </div>}
   </>;
+}
+
+const CARD_STATUS: Record<string, { label: string; tone: string }> = {
+  submitted: { label: "Awaiting family review", tone: "bg-warning-soft text-warning-foreground" },
+  needs_correction: { label: "Sent back for correction", tone: "bg-destructive/10 text-destructive" },
+  approved: { label: "Approved", tone: "bg-success-soft text-success" },
+  closed: { label: "Closed", tone: "bg-surface-muted text-muted-foreground" },
+};
+
+function CaregiverCardList({ title, items, onOpen }: { title: string; items: { id: string; period_start: string; period_end: string; status: string; hours: number }[]; onOpen: (periodStart: string) => void }) {
+  if (!items.length) return null;
+  return <section className="space-y-2">
+    <h2 className="px-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</h2>
+    <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">
+      {items.map(t => { const st = CARD_STATUS[t.status] ?? { label: t.status, tone: "bg-secondary text-secondary-foreground" };
+        return <li key={t.id}><Button type="button" variant="ghost" onClick={() => onOpen(t.period_start)}
+          className="grid h-auto min-h-[60px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 whitespace-normal rounded-none px-4 py-3 text-left hover:bg-surface-muted">
+          <span className="min-w-0">
+            <span className="block text-[15px] font-semibold tabular-nums">{fmtDate(t.period_start)} – {fmtDate(t.period_end)} · {formatHoursLabel(t.hours)}</span>
+            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.tone}`}>{st.label}</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Button></li>; })}
+    </ul>
+  </section>;
 }
 
 function groupEntries(entries: TimesheetEntry[]) {

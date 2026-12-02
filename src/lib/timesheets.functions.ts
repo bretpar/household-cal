@@ -333,6 +333,28 @@ export const countMyTimesheetActions = createServerFn({ method: "GET" })
     return { count };
   });
 
+/** Caregiver's own submitted / sent-back / finalized time cards for one household (summaries only). */
+export const listMyTimesheets = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: { family_id?: string }) => z.object({ family_id: z.string().uuid().optional() }).parse(d ?? {}))
+  .handler(async ({ data, context }): Promise<{ id: string; period_start: string; period_end: string; status: string; hours: number }[]> => {
+    const s = await import("@/lib/timesheets.server");
+    const { hoursBetween } = await import("@/lib/timesheet-periods");
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "read", data.family_id);
+    const admin = await s.adminDb();
+    const { timeZone } = await s.loadPaySettings(admin, me.familyId);
+    const { data: rows, error } = await admin.from("timesheets").select("id, period_start, period_end, status, snapshot")
+      .eq("family_id", me.familyId).eq("family_member_id", me.memberId)
+      .in("status", ["submitted", "needs_correction", "approved", "closed"])
+      .order("period_start", { ascending: false }).limit(40);
+    if (error) throw new Error("Could not load timesheets");
+    return Promise.all((rows ?? []).map(async (t: any) => {
+      const entries = (t.status === "needs_correction" ? await s.loadEntries(admin, t.id, timeZone) : t.snapshot?.entries ?? []) as TimesheetEntry[];
+      const hours = entries.filter(countsTowardTotals).reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0);
+      return { id: t.id, period_start: t.period_start, period_end: t.period_end, status: t.status, hours };
+    }));
+  });
+
 /* -------------------------------------------------------------------- owner */
 
 /** Owner badge: number of timesheets awaiting review (status = submitted). 0 for non-owners. */
