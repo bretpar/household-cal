@@ -325,8 +325,12 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {
             try { saveConnectedFamilyColor(identity.data, h.family_id, color); setColorVersion(v => v + 1); } catch { toast.error("Could not save calendar color"); }
           }} className="size-8 rounded-full"><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>)}
-          <AppBadgeToggle />
-          {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
+          <section className="space-y-3" aria-label="Timesheet Settings">
+            <h2 className="text-lg font-bold">Timesheets</h2>
+            <AppBadgeToggle />
+            {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
+            <TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} replay />
+          </section>
           <CaregiverGoogleSettings userId={identity.data} />
           <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><p className="text-sm text-muted-foreground">Work time zone: {workspace.data.workspace.timezone}</p><ChangePasswordDialog /><ReplayAppTour /><SignOutButton /><AccountDeletion /></section>
         </div>}

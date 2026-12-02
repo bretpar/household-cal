@@ -10,6 +10,7 @@ import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
+import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { calendarIconComponent } from "@/lib/calendar-icons";
 import { useCalendar } from "@/lib/calendar-store";
 import { hasFeature } from "@/lib/features";
@@ -96,8 +97,12 @@ function CaregiverSettings() {
           </div>
         </section>
 
-        <TimesheetEmailPref />
-        {timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
+        <section className="space-y-3" aria-label="Timesheet Settings">
+          <h2 className="text-sm font-bold">Timesheets</h2>
+          <TimesheetEmailPref />
+          {timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
+          <TimesheetsTutorial audience="connected" replay />
+        </section>
 
         <section className="space-y-3 border-t border-border-soft pt-5" aria-label="Account">
           <ChangePasswordDialog />

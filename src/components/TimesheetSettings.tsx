@@ -1,5 +1,6 @@
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
+import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
@@ -88,6 +89,7 @@ export function TimesheetSettings() {
           <AppBadgeToggle />
         </>
       ) : null}
+      <TimesheetsTutorial audience="owner" replay />
     </div>
   );
 }

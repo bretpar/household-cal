@@ -71,7 +71,6 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
     </div>
   </section>;
   return <section className="min-w-0 space-y-3 pb-4 md:pb-0">
-    <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Tap Review Timesheet to adjust any hours that changed, then send it to the family.</p>
     <TimesheetSummaryCard familyName={clients.find(c => c.id === clientId)?.name ?? "Family"} families={familyOptions ?? (familyPicker ? clients : [])} familyId={familyOptions ? selectedFamily ?? clientId : clientId} onFamilyChange={familyOptions && onFamilySelect ? onFamilySelect : setClientId}
       period={compactPeriod(period.start, period.end)} previous={() => setPeriodOffset(periodOffset - 1)} next={() => setPeriodOffset(periodOffset + 1)}
       loading={!sheet.data && !sheet.isError}>

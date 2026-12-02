@@ -123,7 +123,6 @@ function TimesheetPage({ period }: { period: string | undefined }) {
   return (
     <div className="mx-auto min-w-0 max-w-2xl space-y-4 pb-4 md:pb-0">
       {!selected && <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">Timesheet<TimesheetsTutorial audience="connected" /></h1>}
-      <p className="text-sm text-muted-foreground">Your scheduled shifts fill in your timesheet automatically. Tap Review Timesheet to adjust any hours that changed, then submit it for the family's approval.</p>
       <HouseholdSummary sheet={sheet} familyName={scopeKey ? selected?.name ?? family?.name ?? "Family" : "Family"} scopeKey={scopeKey} preview={preview} now={now}
         statusRevalidated={timesheetStatusRevalidated(query)} previous={() => move(-1)} next={() => move(1)} current={goCurrent}
         body={sheet ? (sheet.upcoming ? <UpcomingBody sheet={sheet} now={now} /> : <SheetBody key={`${scopeKey}:${sheet.id}`} sheet={sheet} now={now} preview={preview} setPreview={setPreview} statusRevalidated={timesheetStatusRevalidated(query)} />) : null} />

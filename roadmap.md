@@ -55,3 +55,4 @@
 - [x] Require accessible-calendar proof before acknowledging ambiguous Google deletions
 - [x] Select bounded outbox work across destinations without inaccessible-calendar starvation
 - [x] Consolidate owner outstanding cards into Open Timesheets, preserving current summaries, review modal and attention badges
+- [x] Replace Timesheets heading paragraphs with role-specific information tips and move tutorial replay to Settings, preserving first-use persistence

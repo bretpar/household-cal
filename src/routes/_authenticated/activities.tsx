@@ -97,13 +97,11 @@ function ActivitiesPage() {
               {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : "Activities"}
               {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
             </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {tab === "timesheets"
-                ? "Assigned shifts fill in each enabled caregiver's timesheet. Review submitted hours and approve them or ask for a correction."
-                : tab === "recurring"
+            {tab !== "timesheets" && <p className="mt-1 text-sm text-muted-foreground">
+              {tab === "recurring"
                   ? "Repeating events on the family calendar."
                   : "Family schedules & more."}
-            </p>
+            </p>}
           </div>
         </header>
         {/* Mobile-only Schedule Builder guidance: rendered once for the whole
