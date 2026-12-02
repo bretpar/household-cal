@@ -454,9 +454,10 @@ body:has(.app-tour-layer[data-tour-tab="/caregiver/settings"]) .app-shell-bottom
 .native-welcome {
   height: 100dvh;
   box-sizing: border-box;
-  padding: calc(env(safe-area-inset-top) + 1.5rem)
+  overflow: hidden;
+  padding: calc(env(safe-area-inset-top) + 1rem)
     max(1.5rem, env(safe-area-inset-right))
-    calc(env(safe-area-inset-bottom) + 1.5rem)
+    calc(env(safe-area-inset-bottom) + 1rem)
     max(1.5rem, env(safe-area-inset-left));
 }
 

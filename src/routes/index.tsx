@@ -239,18 +239,63 @@ function LandingPage() {
   return (
     <>
       {!checking ? (
-        <main className="native-welcome hidden flex-col items-center justify-center gap-8 bg-background text-center [.native-shell_&]:flex">
-          <div className="w-full max-w-sm">
-            <img src={logoAsset.url} alt="" className="mx-auto h-28 w-28 object-contain" />
-            <h1 className="mt-6 font-display text-3xl font-bold">Our Family Calendar</h1>
-            <p className="mt-3 text-base text-muted-foreground">For families and independent babysitters and caregivers. Keep your schedules and care in one place.</p>
+        <main className="native-welcome hidden flex-col items-center gap-3 bg-background text-foreground [.native-shell_&]:flex">
+          <div className="min-h-0 w-full max-w-sm flex-1 overflow-y-auto overscroll-contain">
+            <div className="flex min-h-full flex-col justify-center gap-5 py-1">
+              <header className="text-center">
+                <div className="flex items-center justify-center gap-2">
+                  <img src={logoAsset.url} alt="Our Family Calendar logo" className="h-14 w-14 shrink-0 object-contain" />
+                  <p className="font-display text-xl font-bold tracking-normal text-primary">Our Family Calendar</p>
+                </div>
+                <h1 className="mt-3 font-display text-3xl leading-tight font-bold tracking-normal text-primary">Life runs better together.</h1>
+                <p className="mx-auto mt-2 max-w-xs text-sm leading-5">One place for family schedules, childcare and everything in between.</p>
+              </header>
+
+              <figure aria-label="Illustrative family calendar with fictional events" className="overflow-hidden rounded-lg border border-border bg-card shadow-soft">
+                <figcaption className="flex items-center justify-between border-b border-border-soft px-3 py-2 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold text-primary"><CalendarDays className="h-3.5 w-3.5" aria-hidden />A week together</span>
+                  <span className="text-muted-foreground">Sample schedule</span>
+                </figcaption>
+                <div className="grid grid-cols-3 divide-x divide-border-soft text-[11px] leading-4">
+                  <div className="min-w-0 space-y-2 p-2">
+                    <p className="text-center font-bold text-primary">Mon <span className="font-normal">14</span></p>
+                    <div className="rounded border-l-2 border-member-sky bg-member-sky-soft px-1.5 py-1 text-member-sky-ink"><p className="font-bold">School drop-off</p><p>8–8:30a</p></div>
+                    <div className="rounded border-l-2 border-member-sage bg-member-sage-soft px-1.5 py-1 text-member-sage-ink"><p className="font-bold">Soccer practice</p><p>4–5p</p></div>
+                  </div>
+                  <div className="min-w-0 space-y-2 p-2">
+                    <p className="text-center font-bold text-primary">Tue <span className="font-normal">15</span></p>
+                    <div className="rounded border-l-2 border-brand-blue bg-brand-blue-soft px-1.5 py-1 text-primary"><p className="font-bold">Alex · Work</p><p>9a–5p</p></div>
+                    <div className="rounded border-l-2 border-coverage-strong bg-coverage px-1.5 py-1"><p className="font-bold">Jamie · Childcare</p><p>3–6p</p></div>
+                  </div>
+                  <div className="min-w-0 space-y-2 p-2">
+                    <p className="text-center font-bold text-primary">Wed <span className="font-normal">16</span></p>
+                    <div className="rounded border-l-2 border-member-rose bg-member-rose-soft px-1.5 py-1 text-member-rose-ink"><p className="font-bold">Dentist</p><p>10–10:30a</p></div>
+                    <div className="rounded border-l-2 border-member-teal bg-member-teal-soft px-1.5 py-1 text-member-teal-ink"><p className="font-bold">Family dinner</p><p>6–7p</p></div>
+                  </div>
+                </div>
+              </figure>
+
+              <ul className="space-y-3">
+                {[
+                  { icon: CalendarDays, title: "Organize family life", body: "School, work, sports and appointments." },
+                  { icon: CalendarSync, title: "Connect your calendars", body: "Bring your existing schedules together." },
+                  { icon: Baby, title: "Simplify childcare", body: "Coordinate babysitters, nannies and shifts." },
+                  { icon: Clock3, title: "Track hours with ease", body: "Manage caregiver timesheets and approvals." },
+                ].map(({ icon: Icon, title, body }) => (
+                  <li key={title} className="flex items-start gap-3">
+                    <Icon className="mt-1 h-5 w-5 shrink-0 text-primary" aria-hidden />
+                    <div className="min-w-0">
+                      <p className="text-sm leading-5 font-bold text-primary">{title}</p>
+                      <p className="text-xs leading-4">{body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
-          <div className="flex w-full max-w-sm flex-col gap-3">
-            <Button asChild size="lg" className="h-12 w-full rounded-full font-bold">
-              <Link to="/auth" search={{ mode: "signin" }}>Sign in</Link>
-            </Button>
-            <Button asChild size="lg" variant="outline" className="h-12 w-full rounded-full font-bold text-primary">
-              <Link to="/auth" search={{ mode: "signup" }}>Create an account</Link>
+          <div className="w-full max-w-sm shrink-0 pt-1">
+            <Button asChild size="lg" className="h-12 w-full rounded-full text-base font-bold">
+              <Link to="/auth">Continue<ArrowRight aria-hidden /></Link>
             </Button>
           </div>
         </main>
