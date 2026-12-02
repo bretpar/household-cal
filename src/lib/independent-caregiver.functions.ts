@@ -32,6 +32,16 @@ export const finishCaregiverOnboarding = createServerFn({ method: "POST" }).midd
     return { ok: true };
   });
 
+/** Independent caregivers choose their own work time zone; household calendars keep each family's zone. */
+export const updateCaregiverWorkTimezone = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ timezone: z.string().min(1).max(100) }))
+  .handler(async ({ data, context }) => {
+    try { new Intl.DateTimeFormat("en", { timeZone: data.timezone }); } catch { throw new Error("Choose a valid time zone"); }
+    const { error } = await context.supabase.from("caregiver_workspaces").update({ timezone: data.timezone }).eq("user_id", context.userId).select("user_id").single();
+    if (error) throw new Error("Could not save your time zone");
+    return { ok: true };
+  });
+
 export const getCaregiverWorkTimezone = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { ensureInvitedCaregiverWorkspace } = await import("./unified-caregiver.server");

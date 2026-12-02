@@ -52,7 +52,7 @@ export const setActiveHousehold = createServerFn({ method: "POST" }).middleware(
     return { ok: true };
   });
 
-export interface ConnectedHouseholdCalendar { family_id: string; name: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[];
+export interface ConnectedHouseholdCalendar { family_id: string; name: string; /** Household time zone; family-attached caregivers always see this household in it. */ timezone: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[];
   /** Badge projection for members on authorized events only; member_count sizes this household's "All" badge. */
   members: { id: string; initial: string; color: string }[]; member_count: number }
 
@@ -89,6 +89,10 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
     const { loadFamilyBundle } = await import("@/lib/calendar-ops");
     const { loadSecureCaregiverOccurrences } = await import("@/lib/caregiver-occurrences.server");
     const range = { from: data.from.slice(0, 10), to: data.to.slice(0, 10) };
+    const linkedIds = (rows ?? []).filter((r) => linked.has(r.id)).map((r) => r.family_id);
+    const { data: zones, error: zoneError } = linkedIds.length ? await db.from("families").select("id, timezone").in("id", linkedIds) : { data: [], error: null };
+    if (zoneError) throw new Error("Could not load connected families");
+    const zoneOf = new Map((zones ?? []).map((f) => [f.id, f.timezone as string]));
     const households: ConnectedHouseholdCalendar[] = [];
     for (const row of (rows ?? []).filter((r) => linked.has(r.id))) {
       const editable = profiles?.find(p => p.family_user_id === row.id)?.calendar_editable === true;
@@ -148,13 +152,14 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
       households.push({
         family_id: row.family_id,
         name: bundle.family.name,
+        timezone: zoneOf.get(row.family_id) || "UTC",
         timesheets_active: timesheetsActive,
         calendar_editable: editable && writable.size > 0,
         // Restricted households use only server-authorized per-date slices, never client gates.
         members: bundle.members.filter((m) => referenced.has(m.id)).map((m) => ({ id: m.id, initial: m.initial, color: m.color })),
         member_count: bundle.members.length,
         events: visibleEvents
-          .map((e) => ({ ...e, read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || (restricted !== null && e.caregiver_full_span !== true) })),
+          .map((e) => ({ ...e, work_timezone: zoneOf.get(row.family_id) || "UTC", read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || (restricted !== null && e.caregiver_full_span !== true) })),
       });
     }
     if ((await readAccess()).signature !== signature) throw new Error("Calendar access changed. Refresh to load current permissions.");

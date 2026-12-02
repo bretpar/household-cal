@@ -4,6 +4,7 @@ import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families
 import { Navigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { CancelledError, useQuery } from "@tanstack/react-query";
+import { updateCaregiverWorkTimezone } from "@/lib/independent-caregiver.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfDay, startOfMonth, startOfWeek } from "date-fns";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
@@ -226,7 +227,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     finally { submission.current = false; setBusy(false); }
   };
   const households = (families.data?.households.filter(h => h.caregiver && h.role === "viewer") ?? []).map(h =>
-    connectedData?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, events: [], members: [], member_count: 0, timesheets_active: false, calendar_editable: false });
+    connectedData?.households.find(c => c.family_id === h.family_id) ?? { family_id: h.family_id, name: h.name, timezone: timezone ?? "UTC", events: [], members: [], member_count: 0, timesheets_active: false, calendar_editable: false });
   const events = filterCaregiverFamilies([...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))], selectedFamily);
   // While the displayed range is still loading, show no rows from another range: dots, pills and
   // agenda rows appear together once that range's own authorized data arrives.
@@ -349,7 +350,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             <TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} replay />
           </section>
           <CaregiverGoogleSettings userId={identity.data} />
-          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><p className="text-sm text-muted-foreground">Work time zone: {workspace.data.workspace.timezone}</p><ChangePasswordDialog /><ReplayAppTour /><SignOutButton /><AccountDeletion /></section>
+          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><ReplayAppTour /><SignOutButton /><AccountDeletion /></section>
         </div>}
       </CaregiverCalendarStore>}
     </div>
@@ -407,4 +408,24 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       </form>}
     </DialogContent></Dialog>
   </IndependentCaregiverShell>;
+}
+
+function WorkTimezoneSetting({ value }: { value: string }) {
+  const qc = useQueryClient();
+  const save = useServerFn(updateCaregiverWorkTimezone);
+  const [busy, setBusy] = useState(false);
+  const zones = (() => { try { const all = Intl.supportedValuesOf("timeZone"); return all.includes(value) ? all : [value, ...all]; } catch { return [value]; } })();
+  return <div className="space-y-1.5">
+    <Label htmlFor="work-timezone">Work time zone</Label>
+    <Select value={value} disabled={busy} onValueChange={async tz => {
+      setBusy(true);
+      try { await save({ data: { timezone: tz } }); await qc.invalidateQueries(); toast.success("Time zone updated"); }
+      catch (e) { toast.error(e instanceof Error ? e.message : "Could not save your time zone"); }
+      finally { setBusy(false); }
+    }}>
+      <SelectTrigger id="work-timezone" className="w-full max-w-sm"><SelectValue /></SelectTrigger>
+      <SelectContent className="max-h-72">{zones.map(z => <SelectItem key={z} value={z}>{z.replace(/_/g, " ")}</SelectItem>)}</SelectContent>
+    </Select>
+    <p className="text-xs text-muted-foreground">Used for your own families. Connected family calendars and time cards always use that family's time zone.</p>
+  </div>;
 }

@@ -1,3 +1,4 @@
+import { TZDate } from "@date-fns/tz";
 import { useState, type ReactNode } from "react";
 import { CalendarStoreAdapter, type EventDraft } from "@/lib/calendar-store";
 import { styleForColor, FALLBACK_MEMBER_STYLE, type Occurrence, type FamilyMember, type MemberStyle } from "@/lib/family-data";
@@ -62,7 +63,7 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
       const original = family?.events.find(e => e.id === occurrence.event.id);
       if (!family || !original) throw new Error("Reload this family calendar before editing");
       const result = await save({ data: { family_id: family.family_id, event_id: original.caregiver_event_id ?? original.id,
-        occurrence_day: original.caregiver_occurrence_day ?? format(occurrence.start, "yyyy-MM-dd"), scope: original.caregiver_single_occurrence ? "this" : scope,
+        occurrence_day: original.caregiver_occurrence_day ?? format(new TZDate(occurrence.start.getTime(), family.timezone), "yyyy-MM-dd"), scope: original.caregiver_single_occurrence ? "this" : scope,
         input: { ...draft, category_id: original.category_id }, delete: false } });
       await refreshConnected();
       return result;
@@ -71,7 +72,8 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
     return { event_id: shift.id, google_sync: "pending" as const };
   };
   return <CalendarStoreAdapter value={{
-    workTimeZone: timezone,
+    // A selected household shows in its own time zone; private work and "All" use the chosen work zone.
+    workTimeZone: connected.find(h => householdCategoryId(h.family_id) === selectedCategory)?.timezone ?? timezone,
     loading: false, loadError, family: null, role: null, canEdit: true, isOwner: false,
     members: [], memberById, memberStyles, memberTotalFor, styleFor: id => memberStyles[id] ?? FALLBACK_MEMBER_STYLE, sources: [], activities: [],
     events, visibleEvents: filterCaregiverFamilies(events, selectedCategory),

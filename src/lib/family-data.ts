@@ -666,6 +666,11 @@ export function expandOccurrences(
         // A continuation is the same occurrence, not a new event on this day.
         start = timedEventDate(event, event.start_at);
         end = timedEventDate(event, event.end_at);
+      } else if (event.work_timezone) {
+        // Repeating times keep their wall-clock hour in the event's own time zone.
+        const base = new TZDate(Date.parse(event.start_at), event.work_timezone);
+        start = new TZDate(day.getFullYear(), day.getMonth(), day.getDate(), base.getHours(), base.getMinutes(), event.work_timezone);
+        end = new TZDate(start.getTime() + durationOf(event), event.work_timezone);
       } else {
         const baseStart = new Date(event.start_at);
         start = new Date(day);
