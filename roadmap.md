@@ -54,3 +54,4 @@
 - [x] Run focused release-blocker regressions only; report changed files, migration needs and risks without production sync/publication
 - [x] Require accessible-calendar proof before acknowledging ambiguous Google deletions
 - [x] Select bounded outbox work across destinations without inaccessible-calendar starvation
+- [x] Consolidate owner outstanding cards into Open Timesheets, preserving current summaries, review modal and attention badges

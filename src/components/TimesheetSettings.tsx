@@ -1,5 +1,6 @@
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
+import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -215,9 +216,6 @@ export function useMyTimesheetActionCount(enabled: boolean) {
   return on ? data?.count ?? 0 : 0;
 }
 
-const isOpenCurrent = (t: TimesheetView) => t.status === "draft" && !!t.is_current;
-const isHistory = (t: TimesheetView) => t.status === "approved" || t.status === "closed";
-
 const STATUS_TONE: Record<string, string> = {
   draft: "bg-secondary text-secondary-foreground",
   submitted: "bg-warning-soft text-warning-foreground",
@@ -228,24 +226,6 @@ const STATUS_TONE: Record<string, string> = {
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
-
-function CountTile({ label, count, tone, target }: { label: string; count: number | null; tone: string; target: string }) {
-  const active = !!count;
-  return (
-    <button
-      type="button"
-      disabled={!active}
-      onClick={() => document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-      className={`flex min-h-[76px] min-w-0 flex-col justify-between gap-1 rounded-2xl border border-border-soft bg-card px-4 py-3 text-left transition-transform active:scale-[0.98] disabled:cursor-default ${active ? "" : "opacity-80"}`}
-    >
-      <span className="truncate text-[13px] font-medium text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-2">
-        <span className={`text-[28px] font-bold leading-none tracking-tight tabular-nums ${active ? tone : "text-muted-foreground"}`}>{count ?? "–"}</span>
-        {active ? <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden /> : <span className="text-xs text-muted-foreground">All clear</span>}
-      </span>
-    </button>
-  );
-}
 
 function SectionTitle({ id, title, count }: { id?: string; title: string; count?: number }) {
   return (
@@ -284,8 +264,6 @@ function CloseTimesheetButton({ id, onClosed }: { id: string; onClosed: () => vo
 
 /** Owner Timesheet hub shown inside Activities. */
 export function OwnerTimesheets({ readOnly = false }: { readOnly?: boolean }) {
-  const { isOwner, family } = useCalendar();
-  const pendingCount = usePendingTimesheetCount(isOwner && !readOnly && hasFeature("timesheets", { familyId: family?.id }));
   const fetch = useServerFn(listHouseholdTimesheets);
   const { data } = useQuery({ queryKey: ["household-timesheets"], queryFn: () => fetch() });
   return (
@@ -298,12 +276,7 @@ export function OwnerTimesheets({ readOnly = false }: { readOnly?: boolean }) {
         <OwnerManagedSection />
       )}
       {(() => {
-        const all = data ?? [];
-        const current = all.filter(isOpenCurrent);
-        const review = all.filter((t) => t.status === "submitted");
-        const correction = all.filter((t) => t.status === "needs_correction");
-        const openPast = all.filter((t) => t.status === "draft" && !t.is_current);
-        const history = all.filter(isHistory);
+        const { current, open, history } = groupOwnerTimesheets(data ?? []);
         const loaded = !!data;
         return (
           <>
@@ -315,14 +288,8 @@ export function OwnerTimesheets({ readOnly = false }: { readOnly?: boolean }) {
                 </div>
               </section>
             ) : null}
-            <div className="grid grid-cols-2 gap-3">
-              <CountTile label="Needs review" count={pendingCount} tone="text-warning-foreground" target="ts-needs-review" />
-              <CountTile label="Needs correction" count={loaded ? correction.length : null} tone="text-destructive" target="ts-needs-correction" />
-            </div>
             {[
-              { id: "ts-needs-review", title: "Needs review", items: review },
-              { id: "ts-needs-correction", title: "Needs correction", items: correction },
-              { id: "ts-open-past", title: "Open past periods", items: openPast },
+              { id: "ts-open", title: "Open Timesheets", items: open },
               { id: "ts-history", title: "History", items: history },
             ].map((g) => g.items.length ? (
               <section key={g.id} className="space-y-2">
@@ -555,16 +522,16 @@ function ReviewCard({ sheet, readOnly = false, variant = "card" }: { sheet: Time
           </button>
         </div>
       ) : variant === "row" ? (
-        <button type="button" onClick={() => setOpen(true)}
-          className="flex min-h-[68px] w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-surface-muted">
+        <Button type="button" variant="ghost" onClick={() => setOpen(true)}
+          className="h-auto min-h-[68px] w-full justify-start gap-3 whitespace-normal rounded-none px-4 py-3.5 text-left active:bg-surface-muted">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">{initials(sheet.caregiver_name)}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-semibold leading-snug">{sheet.caregiver_name}</span>
-            <span className="mt-0.5 block truncate text-[13px] tabular-nums text-muted-foreground">{fmtDate(sheet.period_start)} – {fmtDate(sheet.period_end)} · {actualRecorded ? actualLabel : `${formatDisplayHours(scheduled)} scheduled`}</span>
+            <span className="mt-0.5 block text-[13px] tabular-nums text-muted-foreground">{fmtDate(sheet.period_start)} – {fmtDate(sheet.period_end)} · {actualRecorded ? actualLabel : `${formatDisplayHours(scheduled)} scheduled`}</span>
+            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[sheet.status] ?? STATUS_TONE["draft"]}`}>{OWNER_TIMESHEET_STATUS[sheet.status]}</span>
           </span>
-          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[sheet.status] ?? STATUS_TONE["draft"]}`}>{STATUS_LABEL[sheet.status]}</span>
-          <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
-        </button>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        </Button>
       ) : (
       <button type="button" className="flex w-full items-start justify-between gap-2 text-left" onClick={() => setOpen(true)}>
         <span className="min-w-0">
