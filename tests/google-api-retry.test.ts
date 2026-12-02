@@ -34,7 +34,7 @@ describe("Google deletion absence proof", () => {
     transport.mockImplementation(async () => new Response('notFound', { status: 404 }));
     await expect(deleteEvent("test-only", "blocked", "event")).rejects.toBeInstanceOf(GoogleCalendarUnavailableError);
     expect(transport).toHaveBeenCalledTimes(3);
-    expect(transport.mock.calls[2]?.[0].path).toBe("/calendar/v3/calendars/blocked/events?maxResults=1&showDeleted=false");
+    expect(transport.mock.calls[2]?.[0].path).toBe("/calendar/v3/calendars/blocked/events?maxResults=250&showDeleted=false");
   });
   it("acknowledges an absent event only after a successful calendar event-list read", async () => {
     transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))
@@ -54,6 +54,31 @@ describe("Google deletion absence proof", () => {
       .mockResolvedValueOnce(new Response('notFound', { status: 404 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ kind: "calendar#events", items: [{ id: "event-other", status: "confirmed" }] })));
     await expect(deleteEvent("test-only", "accessible", "event")).resolves.toBeUndefined();
+  });
+  const missing = () => transport.mockResolvedValueOnce(new Response('notFound', { status: 404 })).mockResolvedValueOnce(new Response('notFound', { status: 404 }));
+  const page = (items: unknown[], nextPageToken?: string) => new Response(JSON.stringify({ kind: "calendar#events", items, nextPageToken }));
+  it("keeps the deletion pending when the exact live event is on a later page", async () => {
+    missing().mockResolvedValueOnce(page([{ id: "a", status: "confirmed" }], "p2")).mockResolvedValueOnce(page([{ id: "event", status: "confirmed" }]));
+    await expect(deleteEvent("test-only", "accessible", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+    expect(transport.mock.calls[3]?.[0].path).toContain("pageToken=p2");
+  });
+  it("acknowledges only after every page confirms absence", async () => {
+    missing().mockResolvedValueOnce(page([{ id: "a", status: "confirmed" }], "p2")).mockResolvedValueOnce(page([{ id: "b", status: "confirmed" }]));
+    await expect(deleteEvent("test-only", "accessible", "event")).resolves.toBeUndefined();
+    expect(transport).toHaveBeenCalledTimes(4);
+  });
+  it("keeps the deletion pending when a later page fails or is malformed", async () => {
+    missing().mockResolvedValueOnce(page([], "p2")).mockResolvedValueOnce(new Response('{}'));
+    await expect(deleteEvent("test-only", "accessible", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+  });
+  it("keeps the deletion pending when pagination does not advance or exceeds the bound", async () => {
+    missing().mockResolvedValueOnce(page([], "p2")).mockResolvedValueOnce(page([], "p2"));
+    await expect(deleteEvent("test-only", "accessible", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+    vi.resetAllMocks();
+    let n = 0;
+    transport.mockImplementation(async () => (n++ < 2 ? new Response('notFound', { status: 404 }) : page([], `p${n}`)));
+    await expect(deleteEvent("test-only", "accessible", "event")).rejects.toBeInstanceOf(GoogleRetryableError);
+    expect(transport).toHaveBeenCalledTimes(42);
   });
   it("keeps an ambiguous successful access response retryable", async () => {
     transport.mockResolvedValueOnce(new Response('notFound', { status: 404 }))

@@ -282,6 +282,9 @@ export async function findEventsByPrivateProperties(
   return (body.items ?? []).filter((item) => item.status !== "cancelled");
 }
 
+/** Upper bound on listing pages (250 events each) read to prove a deletion. */
+const DELETE_VERIFY_MAX_PAGES = 40;
+
 export async function deleteEvent(
   connectionAPIKey: string,
   calendarId: string,
@@ -303,16 +306,35 @@ export async function deleteEvent(
   if (state === "missing") {
     // A successful event-list read, not a second event 404, proves access to
     // this exact destination. Never change its mapping to make deletion pass.
-    const calendar = await call<{ kind?: string; items?: Array<{ id?: unknown; status?: unknown }> }>(
-      connectionAPIKey,
-      `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?maxResults=1&showDeleted=false`,
-    );
-    if (calendar.kind !== "calendar#events" || (calendar.items !== undefined && !Array.isArray(calendar.items))) {
-      throw new GoogleRetryableError("Google calendar access was not verified; deletion remains unresolved");
-    }
-    // The listing must not contradict the 404s: an exact-ID live match keeps the intent pending.
-    if ((calendar.items ?? []).some((item) => !item || typeof item.id !== "string" || (item.id === eventId && item.status !== "cancelled"))) {
-      throw new GoogleRetryableError("Google still lists the target event; deletion remains unresolved");
+    // Follow every page (bounded) so a live target on a later page is never missed.
+    const seenTokens = new Set<string>();
+    let pageToken: string | undefined;
+    for (let page = 0; ; page++) {
+      if (page >= DELETE_VERIFY_MAX_PAGES) {
+        throw new GoogleRetryableError("Google calendar listing too large to verify; deletion remains unresolved");
+      }
+      const params = new URLSearchParams({ maxResults: "250", showDeleted: "false" });
+      if (pageToken) params.set("pageToken", pageToken);
+      const calendar = await call<{ kind?: string; items?: Array<{ id?: unknown; status?: unknown }>; nextPageToken?: unknown }>(
+        connectionAPIKey,
+        `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`,
+      );
+      if (
+        !calendar || calendar.kind !== "calendar#events" ||
+        (calendar.items !== undefined && !Array.isArray(calendar.items)) ||
+        (calendar.nextPageToken !== undefined && (typeof calendar.nextPageToken !== "string" || calendar.nextPageToken === ""))
+      ) {
+        throw new GoogleRetryableError("Google calendar access was not verified; deletion remains unresolved");
+      }
+      // The listing must not contradict the 404s: an exact-ID live match keeps the intent pending.
+      if ((calendar.items ?? []).some((item) => !item || typeof item.id !== "string" || (item.id === eventId && item.status !== "cancelled"))) {
+        throw new GoogleRetryableError("Google still lists the target event; deletion remains unresolved");
+      }
+      const next = calendar.nextPageToken as string | undefined;
+      if (!next) break;
+      if (seenTokens.has(next)) throw new GoogleRetryableError("Google calendar listing did not advance; deletion remains unresolved");
+      seenTokens.add(next);
+      pageToken = next;
     }
   }
 }
