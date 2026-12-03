@@ -3187,6 +3187,21 @@ export type Database = {
         Args: { _event: string; _family: string; _link: string }
         Returns: undefined
       }
+      remove_independent_timesheet_shift_atomic: {
+        Args: { _shift: string; _user: string; _version: string }
+        Returns: undefined
+      }
+      remove_owner_timesheet_shift_atomic: {
+        Args: {
+          _actor: string
+          _day: string
+          _entry: string
+          _event: string
+          _family: string
+          _sheet: string
+        }
+        Returns: undefined
+      }
       remove_timesheet_entry_atomic: {
         Args: {
           _actor: string

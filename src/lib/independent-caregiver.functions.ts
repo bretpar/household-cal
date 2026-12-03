@@ -127,6 +127,15 @@ export const saveCaregiverShift = createServerFn({ method: "POST" }).middleware(
     if (result.error) throw new Error("The shift could not be saved. Reload it if another edit changed it.");
     return result.data;
   });
+/** Deletes one calendar occurrence and excludes it from the timesheet in one transaction. */
+export const removeCaregiverShiftEverywhere = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.string().uuid(), version: z.string().uuid() })).handler(async ({ data, context }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.rpc("remove_independent_timesheet_shift_atomic", { _user: context.userId, _shift: data.id, _version: data.version });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const deleteCaregiverShift = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(z.object({ id: z.string().uuid(), version: z.string().uuid(), scope: z.enum(["only", "future"]).optional() })).handler(async ({ data, context }) => {
     const prior = await context.supabase.from("caregiver_work_shifts").select("*").eq("id", data.id).eq("user_id", context.userId).single();

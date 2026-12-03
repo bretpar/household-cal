@@ -241,7 +241,7 @@ export const updateEventFn = createServerFn({ method: "POST" })
 export const deleteEventFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
-    (data: { event_id: string; occurrence_day: string; scope: RecurrenceScope }) => data,
+    (data: { event_id: string; occurrence_day: string; scope: RecurrenceScope; timesheet_removal?: { timesheet_id: string; entry_id: string } }) => data,
   )
   .handler(async ({ data, context }) => {
     const db = context.supabase as unknown as Db;
@@ -261,7 +261,20 @@ export const deleteEventFn = createServerFn({ method: "POST" })
     const shiftMembers = await shiftMembersOrNull(familyId, [data.event_id]);
     const jobId = await openReconcile(familyId, shiftMembers ?? []);
 
-    await applyEventDelete(db, data.event_id, data.occurrence_day, data.scope);
+    if (data.timesheet_removal) {
+      if (data.scope !== "this") throw new Error("Only one calendar occurrence can be removed with a timesheet shift");
+      const { error } = await supabaseAdmin.rpc("remove_owner_timesheet_shift_atomic", {
+        _family: familyId,
+        _sheet: data.timesheet_removal.timesheet_id,
+        _entry: data.timesheet_removal.entry_id,
+        _actor: context.userId,
+        _event: data.event_id,
+        _day: data.occurrence_day,
+      });
+      if (error) throw error;
+    } else {
+      await applyEventDelete(db, data.event_id, data.occurrence_day, data.scope);
+    }
     const timesheet_reconcile = shiftMembers?.length === 0
       ? await releaseReconcile(jobId)
       : await finishReconcile(familyId, jobId, shiftMembers ?? []);

@@ -11,8 +11,8 @@ import { ActualDateTimeFields, compactPeriod, SummaryStat, summaryAction, Timesh
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { BabysitterTimesheetPdfActions } from "@/components/BabysitterTimesheetPdfActions";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { deleteCaregiverShift, getCaregiverTimesheet, removeCaregiverShiftFromTimesheet, saveCaregiverActual } from "@/lib/independent-caregiver.functions";
-import { RemoveShiftAction, ShiftCard, ShiftDetailsSummary, ShiftWeeks } from "@/components/TimesheetShiftCards";
+import { getCaregiverTimesheet, removeCaregiverShiftEverywhere, removeCaregiverShiftFromTimesheet, saveCaregiverActual } from "@/lib/independent-caregiver.functions";
+import { RemoveShiftAction, runShiftRemoval, ShiftCard, ShiftDetailsSummary, ShiftWeeks } from "@/components/TimesheetShiftCards";
 import { buildTimesheetRows, formatHoursValue, sortTimesheetRows, timesheetTotals, timesheetRowStatus, type TimesheetRow } from "@/lib/caregiver-timesheet";
 import { type TimesheetDoc } from "@/lib/caregiver-timesheet-pdf";
 import { workDate, workInput, workInputInstant } from "@/lib/caregiver-timezone";
@@ -22,7 +22,7 @@ import { addDaysKey, payPeriodFor, DEFAULT_PAY_SETTINGS, type PaySettings } from
 export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule, onAddShift, familyOptions, selectedFamily, onFamilySelect }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void; onAddShift?: () => void; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
   const load = useServerFn(getCaregiverTimesheet);
   const save = useServerFn(saveCaregiverActual);
-  const removeShift = useServerFn(deleteCaregiverShift);
+  const removeEverywhere = useServerFn(removeCaregiverShiftEverywhere);
   const excludeShift = useServerFn(removeCaregiverShiftFromTimesheet);
   const [clientId, setClientId] = useState(() => clients.find(c => !c.archived)?.id ?? clients[0]?.id ?? "");
   const [periodOffset, setPeriodOffset] = useState(0);
@@ -107,8 +107,11 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
         {editing.row.confirmed && <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={async () => { if (await persist(editing.row, editing.row.actualStart, editing.row.actualEnd, false, null)) setEditing(null); }}>Reset to scheduled hours</Button>}
         <RemoveShiftAction canRemoveFromCalendar={!editing.row.removed} onRemove={async mode => {
           try {
-            if (mode === "calendar") await removeShift({ data: { id: editing.row.shift.id, version: editing.row.shift.version, scope: "only" } });
-            await excludeShift({ data: { shift_id: editing.row.shift.id } });
+            await runShiftRemoval(mode, async () => {
+              await removeEverywhere({ data: { id: editing.row.shift.id, version: editing.row.shift.version } });
+            }, async () => {
+              await excludeShift({ data: { shift_id: editing.row.shift.id } });
+            });
             setEditing(null); await sheet.refetch(); toast.success("Shift removed", { duration: 2000 });
           } catch (err) { toast.error(err instanceof Error ? err.message : "Could not remove shift"); throw err; }
         }} />

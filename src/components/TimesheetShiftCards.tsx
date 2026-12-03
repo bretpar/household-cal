@@ -83,6 +83,12 @@ export function ShiftDetailsSummary({ workDate, tz, scheduled, actual, adjusted,
 
 export type RemoveMode = "timesheet" | "calendar";
 
+/** Calendar+timesheet removal is one server transaction; never fall back to a second write after it fails. */
+export async function runShiftRemoval(mode: RemoveMode, removeEverywhere: () => Promise<void>, removeFromTimesheet: () => Promise<void>) {
+  if (mode === "calendar") return removeEverywhere();
+  return removeFromTimesheet();
+}
+
 /** Delete action plus confirmation; calendar removal only when offered. Cancel changes nothing. */
 export function RemoveShiftAction({ canRemoveFromCalendar, onRemove }: { canRemoveFromCalendar: boolean; onRemove: (mode: RemoveMode) => Promise<void> }) {
   const [open, setOpen] = useState(false);

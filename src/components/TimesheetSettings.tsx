@@ -70,7 +70,7 @@ import {
   ownerResolveDuplicateConflict,
 } from "@/lib/timesheets.functions";
 import { TimesheetConflicts } from "@/components/TimesheetConflicts";
-import { RemoveShiftAction, ShiftCard, ShiftDetailsSummary, ShiftWeeks } from "@/components/TimesheetShiftCards";
+import { RemoveShiftAction, runShiftRemoval, ShiftCard, ShiftDetailsSummary, ShiftWeeks } from "@/components/TimesheetShiftCards";
 import { deleteEventFn } from "@/lib/calendar.functions";
 
 const fmtDate = (key: string) =>
@@ -663,8 +663,11 @@ function OwnerShiftCard({ sheet, entry: e, canEdit, canRemove, onSaved }: { shee
         {canEdit ? <OwnerEntryEditor sheet={sheet} entry={e} onSaved={() => { setOpen(false); onSaved(); }} /> : null}
         {canRemove ? <RemoveShiftAction canRemoveFromCalendar={Boolean(e.event_id && !e.is_manual)} onRemove={async mode => {
           try {
-            if (mode === "calendar" && e.event_id) await removeEvent({ data: { event_id: e.event_id, occurrence_day: occurrenceDay, scope: "this" } });
-            await removeEntry({ data: { timesheet_id: sheet.id, entry_id: e.id } });
+            await runShiftRemoval(mode, async () => {
+              if (e.event_id) await removeEvent({ data: { event_id: e.event_id, occurrence_day: occurrenceDay, scope: "this", timesheet_removal: { timesheet_id: sheet.id, entry_id: e.id } } });
+            }, async () => {
+              await removeEntry({ data: { timesheet_id: sheet.id, entry_id: e.id } });
+            });
             toast.success("Shift removed"); setOpen(false); onSaved();
           } catch (err) { toast.error(err instanceof Error ? err.message : "Could not remove shift"); throw err; }
         }} /> : null}
