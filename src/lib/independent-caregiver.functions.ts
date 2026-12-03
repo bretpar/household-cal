@@ -159,10 +159,10 @@ export const getCaregiverTimesheet = createServerFn({ method: "GET" }).middlewar
     const { data: workspace, error: zoneError } = await context.supabase.from("caregiver_workspaces").select("timezone").eq("user_id", context.userId).single();
     if (zoneError || !workspace) throw new Error("Work time zone unavailable");
     const { formatInTimeZone } = await import("date-fns-tz");
-    const actuals = await context.supabase.from("caregiver_shift_actuals").select("shift_id,actual_start,actual_end,confirmed,note,work_date,client_id").eq("user_id", context.userId).eq("client_id", data.client_id).gte("work_date", formatInTimeZone(data.from, workspace.timezone, "yyyy-MM-dd")).lt("work_date", formatInTimeZone(data.to, workspace.timezone, "yyyy-MM-dd"));
+    const actuals = await context.supabase.from("caregiver_shift_actuals").select("shift_id,actual_start,actual_end,confirmed,note,work_date,client_id,excluded").eq("user_id", context.userId).eq("client_id", data.client_id).gte("work_date", formatInTimeZone(data.from, workspace.timezone, "yyyy-MM-dd")).lt("work_date", formatInTimeZone(data.to, workspace.timezone, "yyyy-MM-dd"));
     if (actuals.error) throw new Error(actuals.error.message);
     const scheduledIds = (shifts.data ?? []).map(s => s.id);
-    const linked = scheduledIds.length ? await context.supabase.from("caregiver_shift_actuals").select("shift_id,actual_start,actual_end,confirmed,note,work_date,client_id").eq("user_id", context.userId).in("shift_id", scheduledIds) : { data: [], error: null };
+    const linked = scheduledIds.length ? await context.supabase.from("caregiver_shift_actuals").select("shift_id,actual_start,actual_end,confirmed,note,work_date,client_id,excluded").eq("user_id", context.userId).in("shift_id", scheduledIds) : { data: [], error: null };
     if (linked.error) throw new Error(linked.error.message);
     const otherFamily = new Set((linked.data ?? []).filter(a => a.confirmed && a.client_id !== data.client_id).map(a => a.shift_id));
     const email = typeof context.claims?.email === "string" ? context.claims.email : "";
@@ -185,6 +185,17 @@ export const saveCaregiverActual = createServerFn({ method: "POST" }).middleware
     }
     const { error } = await context.supabase.from("caregiver_shift_actuals").upsert({ ...data, note: data.note || null, user_id: context.userId }, { onConflict: "shift_id" });
     if (error) throw new Error("Could not save these hours. Shifts can be at most 48 hours long.");
+    return { ok: true };
+  });
+
+/** Removes one shift from the caregiver's timesheet only; the calendar shift is untouched. */
+export const removeCaregiverShiftFromTimesheet = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ shift_id: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const { data: shift, error: shiftError } = await context.supabase.from("caregiver_work_shifts").select("id,start_at,end_at").eq("id", data.shift_id).eq("user_id", context.userId).single();
+    if (shiftError || !shift) throw new Error("Choose one of your shifts");
+    const { error } = await context.supabase.from("caregiver_shift_actuals").upsert({ shift_id: shift.id, user_id: context.userId, actual_start: shift.start_at, actual_end: shift.end_at, confirmed: false, note: null, excluded: true }, { onConflict: "shift_id" });
+    if (error) throw new Error("Could not remove this shift");
     return { ok: true };
   });
 

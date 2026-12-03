@@ -17,7 +17,7 @@ import {
   subscribeAppBadgePreference,
 } from "@/lib/app-badge";
 import { toast } from "sonner";
-import { CalendarDays, ChevronRight, Flag } from "lucide-react";
+import { CalendarDays, ChevronRight } from "lucide-react";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,7 @@ import {
   ownerFinalizeManaged,
   ownerSaveManagedEntry,
   ownerEditEntry,
+  ownerRemoveEntry,
   closeTimesheet,
   listHouseholdTimesheets,
   reviewTimesheet,
@@ -69,6 +70,8 @@ import {
   ownerResolveDuplicateConflict,
 } from "@/lib/timesheets.functions";
 import { TimesheetConflicts } from "@/components/TimesheetConflicts";
+import { RemoveShiftAction, ShiftCard, ShiftDetailsSummary, ShiftWeeks } from "@/components/TimesheetShiftCards";
+import { deleteEventFn } from "@/lib/calendar.functions";
 
 const fmtDate = (key: string) =>
   new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -495,7 +498,6 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
   const [editing, setEditing] = useState(false);
   const [askNote, setAskNote] = useState(false);
   const [note, setNote] = useState("");
-  const tz = sheet.time_zone;
   const scheduled = sheet.entries.filter(countsTowardTotals).reduce((n, e) => n + hoursBetween(e.scheduled_start, e.scheduled_end), 0);
   // Draft and closed-unsubmitted actual times mirror the schedule until confirmed; only recorded entries count.
   const counted = sheet.entries.filter(countsTowardTotals);
@@ -599,38 +601,8 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
           {sheet.status === "needs_correction" && sheet.parent_note ? (
             <p className="rounded-xl bg-surface-muted/60 p-2 text-xs"><span className="font-semibold">Your note: </span>{sheet.parent_note}</p>
           ) : null}
-          {sheet.entries.map((e) =>
-            editing && editable ? (
-              <OwnerEntryEditor key={e.id} sheet={sheet} entry={e} onSaved={refresh} />
-            ) : (
-              <div key={e.id} className="rounded-xl bg-surface-muted/60 p-2">
-                <div className="flex justify-between gap-2">
-                  <span className="font-semibold">{fmtDate(e.work_date)}</span>
-                  {ownerEntryActualRecorded(sheet.status, e)
-                    ? <span>{formatDisplayHours(hoursBetween(e.actual_start, e.actual_end))}</span>
-                    : <span className="text-muted-foreground">{formatDisplayHours(hoursBetween(e.scheduled_start, e.scheduled_end))} scheduled</span>}
-                </div>
-                {!ownerEntryActualRecorded(sheet.status, e) ? <p className="text-xs font-semibold text-muted-foreground">Actual hours not confirmed</p> : null}
-                <div className="flex flex-wrap items-center gap-2">
-                  {ownerEntryActualRecorded(sheet.status, e) ? <p className="text-sm font-semibold">{fmtTime(e.actual_start, tz)}–{fmtTime(e.actual_end, tz)}</p> : null}
-                  {e.caregiver_adjusted ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-destructive">
-                      <Flag className="h-3 w-3" aria-hidden /> Adjusted
-                    </span>
-                  ) : null}
-                </div>
-                {e.is_manual ? (
-                  <p className="text-xs font-semibold text-primary">Manually added</p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Scheduled {fmtTime(e.scheduled_start, tz)}–{fmtTime(e.scheduled_end, tz)}
-                  </p>
-                )}
-                {e.owner_edited_at ? <p className="text-xs font-semibold text-muted-foreground">Edited by parent</p> : null}
-                {e.note ? <p className="text-xs text-muted-foreground">{e.note}</p> : null}
-              </div>
-            ),
-          )}
+          <ShiftWeeks items={[...sheet.entries].filter(e => e.schedule_conflict_reason !== "excluded").sort((x, y) => x.work_date.localeCompare(y.work_date) || Date.parse(x.actual_start) - Date.parse(y.actual_start))}
+            dateOf={e => e.work_date} render={e => <OwnerShiftCard key={e.id} sheet={sheet} entry={e} canEdit={editing && editable} canRemove={editing && editable && sheet.status === "submitted"} onSaved={refresh} />} />
           {sheet.status === "draft" && sheet.is_current ? (
             <p className="text-xs text-muted-foreground">
               {sheet.entries.length === 0 ? "No shifts saved yet. " : ""}This pay period is still in progress.
@@ -666,6 +638,39 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
       </Dialog>
     </div>
   );
+}
+
+function OwnerShiftCard({ sheet, entry: e, canEdit, canRemove, onSaved }: { sheet: TimesheetView; entry: TimesheetView["entries"][number]; canEdit: boolean; canRemove: boolean; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const removeEntry = useServerFn(ownerRemoveEntry);
+  const removeEvent = useServerFn(deleteEventFn);
+  const tz = sheet.time_zone;
+  const recorded = ownerEntryActualRecorded(sheet.status, e);
+  const adjusted = recorded && !e.is_manual && (e.caregiver_adjusted === true || Math.floor(Date.parse(e.actual_start) / 60000) !== Math.floor(Date.parse(e.scheduled_start ?? "") / 60000) || Math.floor(Date.parse(e.actual_end) / 60000) !== Math.floor(Date.parse(e.scheduled_end ?? "") / 60000));
+  const showActual = recorded && (adjusted || e.is_manual);
+  const start = showActual ? e.actual_start : e.scheduled_start;
+  const end = showActual ? e.actual_end : e.scheduled_end;
+  const occurrenceDay = e.occurrence_key?.split(":").pop() ?? e.work_date;
+  return <>
+    <ShiftCard workDate={e.work_date} tz={tz} start={start} end={end} hours={hoursBetween(start, end)} adjusted={adjusted} onOpen={() => setOpen(true)} />
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={ev => ev.preventDefault()}>
+        <DialogHeader><DialogTitle>{canEdit ? "Edit hours" : "Shift details"}</DialogTitle></DialogHeader>
+        <ShiftDetailsSummary workDate={e.work_date} tz={tz} adjusted={adjusted} note={e.note}
+          scheduled={e.is_manual ? null : { start: e.scheduled_start, end: e.scheduled_end, hours: hoursBetween(e.scheduled_start, e.scheduled_end) }}
+          actual={recorded ? { start: e.actual_start, end: e.actual_end, hours: hoursBetween(e.actual_start, e.actual_end), label: e.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null}
+          extra={e.owner_edited_at ? <p className="text-xs font-semibold text-muted-foreground">Edited by parent</p> : undefined} />
+        {canEdit ? <OwnerEntryEditor sheet={sheet} entry={e} onSaved={() => { setOpen(false); onSaved(); }} /> : null}
+        {canRemove ? <RemoveShiftAction canRemoveFromCalendar={Boolean(e.event_id && !e.is_manual)} onRemove={async mode => {
+          try {
+            if (mode === "calendar" && e.event_id) await removeEvent({ data: { event_id: e.event_id, occurrence_day: occurrenceDay, scope: "this" } });
+            await removeEntry({ data: { timesheet_id: sheet.id, entry_id: e.id } });
+            toast.success("Shift removed"); setOpen(false); onSaved();
+          } catch (err) { toast.error(err instanceof Error ? err.message : "Could not remove shift"); throw err; }
+        }} /> : null}
+      </DialogContent>
+    </Dialog>
+  </>;
 }
 
 function OwnerEntryEditor({ sheet, entry, onSaved }: { sheet: TimesheetView; entry: TimesheetView["entries"][number]; onSaved: () => void }) {

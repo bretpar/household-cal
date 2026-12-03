@@ -30,6 +30,7 @@ export interface TimesheetEntry {
   caregiver_adjusted?: boolean;
   /** set when a shift move left this entry conflicting; blocks submission until resolved */
   schedule_conflict_at?: string | null;
+  occurrence_key?: string | null;
   /** moved | duplicate_of_finalized | suspected_duplicate | acknowledged | excluded */
   schedule_conflict_reason?: string | null;
 }
@@ -264,6 +265,40 @@ export const deleteManualEntry = createServerFn({ method: "POST" })
     const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
     const { error } = await admin.rpc("delete_timesheet_entry_atomic", {
       _family: me.familyId, _sheet: sheet.id, _entry: data.entry_id, _actor: context.userId, _member: me.memberId,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Removes one shift from a timesheet only; generated rows stay excluded so refreshes never regenerate them. */
+export const removeTimesheetEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(),
+      timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const s = await import("@/lib/timesheets.server");
+    const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
+    const admin = await s.adminDb();
+    const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
+    const { error } = await admin.rpc("remove_timesheet_entry_atomic", {
+      _family: me.familyId, _sheet: sheet.id, _entry: data.entry_id, _actor: context.userId, _member: me.memberId,
+    });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Owner removes one shift from a submitted timesheet during review. */
+export const ownerRemoveEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const s = await import("@/lib/timesheets.server");
+    const db = context.supabase as unknown as AnyDb;
+    const familyId = await s.currentFamilyId(db, context.userId);
+    await s.assertOwner(db, familyId);
+    const admin = await s.adminDb();
+    const { error } = await admin.rpc("remove_timesheet_entry_atomic", {
+      _family: familyId, _sheet: data.timesheet_id, _entry: data.entry_id, _actor: context.userId, _member: null,
     });
     if (error) throw new Error(error.message);
     return { ok: true };

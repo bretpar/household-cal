@@ -13,6 +13,12 @@ describe("caregiver timesheet rows", () => {
       [{ shift_id: "a", actual_start: "2026-11-10T17:00:00Z", actual_end: "2026-11-10T22:30:00Z", confirmed: true, note: null }], from, to, "America/Los_Angeles");
     expect(rows[0]?.actualHours).toBe(5.5);
   });
+  it("shifts removed from the timesheet only stay hidden and leave totals", () => {
+    const rows = buildTimesheetRows([shift("a", "2026-11-10T17:00:00Z", "2026-11-10T21:00:00Z"), shift("b", "2026-11-11T17:00:00Z", "2026-11-11T19:00:00Z")],
+      [{ shift_id: "a", actual_start: "2026-11-10T17:00:00Z", actual_end: "2026-11-10T21:00:00Z", confirmed: false, note: null, excluded: true }], from, to, "UTC");
+    expect(rows.map(r => r.shift.id)).toEqual(["b"]);
+    expect(timesheetTotals(rows).effective).toBe(2);
+  });
   it("overnight shifts belong to their start date in the work time zone", () => {
     const rows = buildTimesheetRows([shift("a", "2026-11-11T06:00:00Z", "2026-11-11T15:00:00Z")], [], from, to, "America/Los_Angeles");
     expect(rows[0]?.workDate).toBe("2026-11-10");

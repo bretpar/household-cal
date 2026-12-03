@@ -2,7 +2,8 @@ import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/Tim
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
+import { RemoveShiftAction, ShiftCard, ShiftDetailsSummary } from "@/components/TimesheetShiftCards";
 import { type ReactNode, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { format, startOfWeek } from "date-fns";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
@@ -41,7 +42,7 @@ import {
 } from "@/lib/timesheet-periods";
 import { MY_TIMESHEET_ACTIONS_KEY } from "@/components/TimesheetSettings";
 import {
-  deleteManualEntry,
+  removeTimesheetEntry,
   getMyTimesheet,
   saveTimesheetEntry,
   submitTimesheet,
@@ -228,7 +229,7 @@ function groupEntries(entries: TimesheetEntry[]) {
 
 /** Future previews remain read-only and keep the household's configured period. */
 function UpcomingBody({ sheet, now }: { sheet: TimesheetView; now: number }) {
-  return <>{groupEntries(sheet.entries).map(([week, entries]) => <section key={week} className="space-y-2">
+  return <>{groupEntries(sheet.entries.filter(e => e.schedule_conflict_reason !== "excluded")).map(([week, entries]) => <section key={week} className="space-y-2">
     <h3 className="px-1 text-[13px] font-semibold uppercase text-muted-foreground">Week of {fmtDate(week)}</h3>
     <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">{entries.map(e => <EntryCard key={e.id} entry={e} sheet={sheet} now={now} editable={false} hours={hoursBetween(e.scheduled_start, e.scheduled_end)} onPreview={() => {}} onSaved={() => {}} />)}</ul>
   </section>)}{!sheet.entries.length && <p className="p-4 text-sm text-muted-foreground">No shifts scheduled for this pay period.</p>}</>;
@@ -286,7 +287,7 @@ function SheetBody({ sheet, statusRevalidated, preview, setPreview, now }: { she
       />
 
       {editable && sheet.entries.length > 0 && <p className="px-1 text-xs text-muted-foreground">Tap a shift to adjust its hours.</p>}
-      {groupEntries(sheet.entries).map(([week, entries]) => <section key={week} className="space-y-2">
+      {groupEntries(sheet.entries.filter(e => e.schedule_conflict_reason !== "excluded")).map(([week, entries]) => <section key={week} className="space-y-2">
         <h3 className="px-1 text-[13px] font-semibold uppercase text-muted-foreground">Week of {fmtDate(week)}</h3>
         <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">{entries.map(e => <EntryCard key={e.id} entry={e} sheet={sheet} now={now} editable={editable} hours={hoursFor(e)} onPreview={h => setPreviewFor(e.id, h)} onSaved={async () => { await refresh(); setPreviewFor(e.id, null); }} />)}</ul>
       </section>)}
@@ -333,7 +334,7 @@ function EntryCard({
   const selected = useContext(SelectedFamily);
   const draftScope = selected ? `${selected.userId}:${selected.familyId}` : undefined;
   const [editing, setEditing] = useState(() => !!readTimesheetDraft(draftKey(sheet.id, entry.id), draftScope));
-  const remove = useServerFn(deleteManualEntry);
+  const remove = useServerFn(removeTimesheetEntry);
   const navigate = useNavigate();
   const tz = sheet.time_zone;
   // Tap a date to review that day in Calendar's Day view. The tapped date is
@@ -346,25 +347,25 @@ function EntryCard({
     void navigate({ to: selected ? "/caregiver/calendar" : "/calendar" });
   };
   const status = householdShiftStatus(entry, sheet, now);
-  return <li>
-    <Button variant="ghost" className="flex h-auto min-h-14 w-full items-center justify-start gap-2 whitespace-normal rounded-none px-3 py-2.5 text-left hover:bg-surface-muted sm:gap-3 sm:px-4" onClick={() => { if (editable) setEditing(true); else openInCalendar(); }}>
-      <span className="w-10 shrink-0 text-center"><span className="block text-[11px] font-semibold uppercase text-muted-foreground">{fmtDate(entry.work_date, { weekday: "short" })}</span><span className="block text-lg font-bold">{fmtDate(entry.work_date, { day: "numeric" })}</span></span>
-      <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold tabular-nums">{fmtTime(entry.actual_start, tz)} – {fmtTime(entry.actual_end, tz)}</span>
-        {status === "adjusted" && entry.scheduled_start && <span className="block text-xs tabular-nums text-muted-foreground">Scheduled {fmtTime(entry.scheduled_start, tz)} – {fmtTime(entry.scheduled_end, tz)}</span>}
-        {entry.note && <span className="mt-1 block break-words text-xs font-normal text-muted-foreground">{entry.note}</span>}
-      </span>
-      <span className="w-16 shrink-0 text-right text-[15px] font-semibold tabular-nums">{Number(hours.toFixed(2))} hrs</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-    </Button>
-    <Dialog open={editing && editable} onOpenChange={open => { if (!open) { setEditing(false); onPreview(null); } }}>
-      <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>Edit hours</DialogTitle><DialogDescription>Times are in {tz}.</DialogDescription></DialogHeader>
-        {editing && editable && <EntryEditor sheet={sheet} entry={entry} hours={hours} onPreview={onPreview} onDone={() => { setEditing(false); void onSaved(); }} onCancel={() => { setEditing(false); onPreview(null); }} />}
-        {entry.is_manual && editable && <Button variant="ghost" className="w-full text-destructive" onClick={async () => {
-          try { await remove({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry.id } }); clearTimesheetDraft(draftKey(sheet.id, entry.id), draftScope); setEditing(false); onPreview(null); void onSaved(); }
-          catch (e) { toast.error(e instanceof Error ? e.message : "Could not remove"); }
-        }}><Trash2 className="size-4" />Remove entry</Button>}
+  const adjusted = status === "adjusted" || entry.caregiver_adjusted === true;
+  const [viewing, setViewing] = useState(false);
+  const close = () => { setEditing(false); setViewing(false); onPreview(null); };
+  return <>
+    <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} onOpen={() => { if (editable) setEditing(true); else setViewing(true); }} />
+    <Dialog open={(editing && editable) || viewing} onOpenChange={open => { if (!open) close(); }}>
+      <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{editable ? "Edit hours" : "Shift details"}</DialogTitle><DialogDescription>Times are in {tz}.</DialogDescription></DialogHeader>
+        <ShiftDetailsSummary workDate={entry.work_date} tz={tz} adjusted={adjusted} note={entry.note}
+          scheduled={entry.is_manual ? null : { start: entry.scheduled_start, end: entry.scheduled_end, hours: hoursBetween(entry.scheduled_start, entry.scheduled_end) }}
+          actual={entry.is_manual || status === "adjusted" || status === "confirmed" ? { start: entry.actual_start, end: entry.actual_end, hours: hoursBetween(entry.actual_start, entry.actual_end), label: entry.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null} />
+        {editing && editable && <EntryEditor sheet={sheet} entry={entry} hours={hours} onPreview={onPreview} onDone={() => { setEditing(false); void onSaved(); }} onCancel={close} />}
+        {editable && <RemoveShiftAction canRemoveFromCalendar={false} onRemove={async () => {
+          try { await remove({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry.id } }); clearTimesheetDraft(draftKey(sheet.id, entry.id), draftScope); close(); toast.success("Shift removed"); void onSaved(); }
+          catch (e) { toast.error(e instanceof Error ? e.message : "Could not remove"); throw e; }
+        }} />}
+        {!editable && <Button variant="outline" className="w-full" onClick={() => { close(); openInCalendar(); }}>View in Calendar</Button>}
       </DialogContent>
     </Dialog>
-  </li>;
+  </>;
 }
 
 function EntryEditor({
@@ -406,17 +407,10 @@ function EntryEditor({
   }, [live]);
   return (
     <div className="min-w-0 space-y-3">
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <p className="min-w-0 truncate font-bold">
-          {entry ? fmtDate(entry.work_date, { weekday: "short", month: "short", day: "numeric" }) : "Add missing shift"}
-        </p>
+      {!entry ? <div className="flex items-center justify-between gap-2 text-sm">
+        <p className="min-w-0 truncate font-bold">Add missing shift</p>
         <p className="shrink-0 font-semibold">{formatHoursLabel(hours ?? live)}</p>
-      </div>
-      {entry && !entry.is_manual ? (
-        <p className="text-xs text-muted-foreground">
-          Scheduled · {fmtTime(entry.scheduled_start, sheet.time_zone)}–{fmtTime(entry.scheduled_end, sheet.time_zone)}
-        </p>
-      ) : null}
+      </div> : null}
       <fieldset className="min-w-0 space-y-2"><legend className="text-sm font-semibold">Actual start</legend>
         <div className="grid min-w-0 grid-cols-1 gap-2 min-[380px]:grid-cols-2">
           <div className="min-w-0 space-y-1"><Label htmlFor={`ts-date-${entry?.id ?? "new"}`} className="text-xs">Date</Label><Input id={`ts-date-${entry?.id ?? "new"}`} type="date" className="block w-full min-w-0 max-w-full appearance-none" readOnly={Boolean(entry)} min={sheet.period_start} max={sheet.period_end} value={date} onChange={e => setDate(e.target.value)} /></div>

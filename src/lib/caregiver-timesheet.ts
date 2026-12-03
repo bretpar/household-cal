@@ -1,7 +1,7 @@
 import { formatInTimeZone } from "date-fns-tz";
 import type { WorkShift } from "./independent-caregiver";
 
-export interface ShiftActual { shift_id: string; actual_start: string; actual_end: string; confirmed: boolean; note: string | null; work_date?: string | null; client_id?: string | null }
+export interface ShiftActual { shift_id: string; actual_start: string; actual_end: string; confirmed: boolean; note: string | null; work_date?: string | null; client_id?: string | null; excluded?: boolean }
 export interface TimesheetRow {
   shift: WorkShift; workDate: string; removed: boolean;
   scheduledStart: string; scheduledEnd: string; scheduledHours: number;
@@ -21,6 +21,7 @@ export function buildTimesheetRows(shifts: WorkShift[], actuals: ShiftActual[], 
       const key = saved?.confirmed && saved.work_date ? saved.work_date : formatInTimeZone(s.start_at, timezone, "yyyy-MM-dd");
       return key >= formatInTimeZone(from, timezone, "yyyy-MM-dd") && key < formatInTimeZone(to, timezone, "yyyy-MM-dd");
     })
+    .filter(s => !byShift.get(s.id)?.excluded)
     .filter(s => !s.deleted_at || byShift.get(s.id)?.confirmed)
     .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
     .map(shift => {

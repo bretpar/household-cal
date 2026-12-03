@@ -980,6 +980,7 @@ export type Database = {
           actual_start: string
           client_id: string | null
           confirmed: boolean
+          excluded: boolean
           note: string | null
           shift_id: string
           updated_at: string
@@ -992,6 +993,7 @@ export type Database = {
           actual_start: string
           client_id?: string | null
           confirmed?: boolean
+          excluded?: boolean
           note?: string | null
           shift_id: string
           updated_at?: string
@@ -1003,6 +1005,7 @@ export type Database = {
           actual_start?: string
           client_id?: string | null
           confirmed?: boolean
+          excluded?: boolean
           note?: string | null
           shift_id?: string
           updated_at?: string
@@ -3182,6 +3185,16 @@ export type Database = {
       }
       remove_google_inbound_branch: {
         Args: { _event: string; _family: string; _link: string }
+        Returns: undefined
+      }
+      remove_timesheet_entry_atomic: {
+        Args: {
+          _actor: string
+          _entry: string
+          _family: string
+          _member: string
+          _sheet: string
+        }
         Returns: undefined
       }
       renew_google_sync_runner: {
