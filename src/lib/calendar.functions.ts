@@ -271,7 +271,9 @@ export const deleteEventFn = createServerFn({ method: "POST" })
         _event: data.event_id,
         _day: data.occurrence_day,
       });
-      if (error) throw error;
+      // The RPC is one transaction: an error means nothing was removed, so this
+      // operation's hold is released instead of blocking approval until the hourly drain.
+      if (error) { await releaseReconcile(jobId); throw error; }
     } else {
       await applyEventDelete(db, data.event_id, data.occurrence_day, data.scope);
     }

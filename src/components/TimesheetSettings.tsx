@@ -17,6 +17,7 @@ import {
   subscribeAppBadgePreference,
 } from "@/lib/app-badge";
 import { toast } from "sonner";
+import { reportEventSaved } from "@/lib/google-sync-feedback";
 import { CalendarDays, ChevronRight } from "lucide-react";
 import { format } from "date-fns";
 
@@ -663,12 +664,15 @@ function OwnerShiftCard({ sheet, entry: e, canEdit, canRemove, onSaved }: { shee
         {canEdit ? <OwnerEntryEditor sheet={sheet} entry={e} onSaved={() => { setOpen(false); onSaved(); }} /> : null}
         {canRemove ? <RemoveShiftAction canRemoveFromCalendar={Boolean(e.event_id && !e.is_manual)} onRemove={async mode => {
           try {
+            let googleSync: string | undefined;
             await runShiftRemoval(mode, async () => {
-              if (e.event_id) await removeEvent({ data: { event_id: e.event_id, occurrence_day: occurrenceDay, scope: "this", timesheet_removal: { timesheet_id: sheet.id, entry_id: e.id } } });
+              if (e.event_id) googleSync = (await removeEvent({ data: { event_id: e.event_id, occurrence_day: occurrenceDay, scope: "this", timesheet_removal: { timesheet_id: sheet.id, entry_id: e.id } } }))?.google_sync;
             }, async () => {
               await removeEntry({ data: { timesheet_id: sheet.id, entry_id: e.id } });
             });
-            toast.success("Shift removed"); setOpen(false); onSaved();
+            if (googleSync === "pending") toast.success("Shift removed", { description: "Google Calendar will update shortly." });
+            else reportEventSaved("Shift removed", googleSync === "failed" ? "failed" : undefined);
+            setOpen(false); onSaved();
           } catch (err) { toast.error(err instanceof Error ? err.message : "Could not remove shift"); throw err; }
         }} /> : null}
       </DialogContent>
