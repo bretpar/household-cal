@@ -192,6 +192,8 @@ export const updateEventFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = context.supabase as unknown as Db;
     const familyId = await resolveWritableFamilyForEvent(db, context.userId, data.event_id);
+    // Reject unsupported combined scopes before any hold is opened.
+    if (data.timesheet_removal && data.scope !== "this") throw new Error("Only one calendar occurrence can be removed with a timesheet shift");
     await assertEventEditable(db, data.event_id);
     // Capture caregivers before the update so an unassigned caregiver's sheet is reconciled too.
     const priorMembers = await shiftMembersOrNull(familyId, [data.event_id]);
@@ -262,7 +264,6 @@ export const deleteEventFn = createServerFn({ method: "POST" })
     const jobId = await openReconcile(familyId, shiftMembers ?? []);
 
     if (data.timesheet_removal) {
-      if (data.scope !== "this") throw new Error("Only one calendar occurrence can be removed with a timesheet shift");
       const { error } = await supabaseAdmin.rpc("remove_owner_timesheet_shift_atomic", {
         _family: familyId,
         _sheet: data.timesheet_removal.timesheet_id,
