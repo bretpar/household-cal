@@ -44,8 +44,11 @@ const periodLabel = (s: { period_start: string; period_end: string }) =>
   `${fmtDate(s.period_start)} – ${fmtDate(s.period_end, true)}`;
 const fmtTime = (iso: string, tz: string) =>
   new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
-const totalHours = (entries: { actual_start: string; actual_end: string }[]) =>
-  formatHours(entries.reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0));
+export function countedNotificationEntries<T extends { schedule_conflict_at?: string | null; schedule_conflict_reason?: string | null }>(entries: T[]) {
+  return entries.filter(e => e.schedule_conflict_reason !== "excluded" && (e.schedule_conflict_reason === "suspected_duplicate" || !e.schedule_conflict_at));
+}
+const totalHours = (entries: { actual_start: string; actual_end: string; schedule_conflict_at?: string | null; schedule_conflict_reason?: string | null }[]) =>
+  formatHours(countedNotificationEntries(entries).reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0));
 
 async function emailForUser(admin: AnyDb, userId: string): Promise<string | null> {
   const { data } = await (admin as any).auth.admin.getUserById(userId);
@@ -210,7 +213,7 @@ export async function runTimesheetNotifications(now = new Date()) {
       // offset -1 = the most recently ended pay period; creates/refreshes the draft.
       const { sheet, timeZone } = await ensureTimesheet(admin, l.family_id, l.family_member_id, -1);
       if (sheet.status !== "draft") continue;
-      const entries = await loadEntries(admin, sheet.id, timeZone);
+      const entries = countedNotificationEntries(await loadEntries(admin, sheet.id, timeZone));
       if (entries.length === 0) continue;
       const scheduled = entries.reduce(
         (n: number, e: any) => n + (e.scheduled_start && e.scheduled_end ? hoursBetween(e.scheduled_start, e.scheduled_end) : 0), 0,
