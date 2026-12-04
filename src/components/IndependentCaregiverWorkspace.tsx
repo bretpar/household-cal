@@ -192,7 +192,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   // Private shifts never wait on connected households: a connected failure shows private shifts only.
   const connectedReady = !fenced && connected.isSuccess && !connected.isPlaceholderData;
   const privateReady = workspace.isSuccess && !workspace.isPlaceholderData;
-  const rangeLoading = !privateReady || (!connectedReady && !connected.isError);
+  // Only private shifts gate the range: a pending, retrying, fenced or failed connected feed
+  // (or a failed family list) must never hide the caregiver's own shifts.
+  const rangeLoading = !privateReady;
+  const connectedLoading = privateReady && !connectedReady && !connected.isError && !families.isError;
   // After the displayed month loads, warm previous and next two months in the background.
   useEffect(() => {
     if (tab !== "calendar" || rangeLoading || !connectedReady || !identity.data) return;
@@ -321,7 +324,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           </div>
         </>}
         {tab === "today" && <>
-          <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
+          <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading || connectedLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
           <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !connected.isError && !workspace.isError} loadError={workspace.isError || connected.isError} />
         </>}
         {tab === "calendar" && <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
