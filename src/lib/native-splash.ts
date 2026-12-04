@@ -1,25 +1,23 @@
 /**
  * Hide the native iOS launch screen once the web app has painted something
- * that matches it. No-op on the web. The native side also auto-hides after
- * launchShowDuration (capacitor.config.ts), so a network failure can never
- * hold the splash indefinitely.
+ * that matches it. The root owns the only successful-launch hide trigger;
+ * the bundled network-error page handles failed launches separately.
  */
 let hidden = false;
 
-export function hideNativeSplash() {
+export async function hideNativeSplash(surface: HTMLElement): Promise<void> {
   if (hidden || typeof window === "undefined") return;
   hidden = true;
-  void (async () => {
-    try {
-      const { Capacitor } = await import("@capacitor/core");
-      if (!Capacitor.isNativePlatform()) return;
-      const { SplashScreen } = await import("@capacitor/splash-screen");
-      // Wait one frame so the matching web splash is actually on screen.
-      requestAnimationFrame(() => {
-        void SplashScreen.hide({ fadeOutDuration: 150 }).catch(() => {});
-      });
-    } catch {
-      // Plugin unavailable (older shell build) — native auto-hide still applies.
-    }
-  })();
+  try {
+    const { Capacitor } = await import("@capacitor/core");
+    if (!Capacitor.isNativePlatform()) return;
+    const { SplashScreen } = await import("@capacitor/splash-screen");
+    const logo = surface.querySelector("img");
+    if (logo) await logo.decode().catch(() => {});
+    // The first rAF runs before paint; the second follows a painted frame.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await SplashScreen.hide({ fadeOutDuration: 150 });
+  } catch {
+    // Older shells may not expose the plugin; their configured auto-hide remains.
+  }
 }

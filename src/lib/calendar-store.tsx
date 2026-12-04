@@ -258,6 +258,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       to: dayKeyOf(addDaysLocal(to, WINDOW_PAD)),
     };
     setRange((prev) => {
+      // Today reports the exact initial window. It is not edge navigation and
+      // must not kick off an overlapping padded request during startup.
+      if (next.from === prev.from && next.to === prev.to) return prev;
       if (!(next.from >= prev.from && next.to <= prev.to)) {
         // The exact Today window stays unpadded so its persisted cache applies.
         const t = todayWindow();

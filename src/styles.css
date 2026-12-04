@@ -570,14 +570,14 @@ body:has(.app-tour-layer[data-tour-tab="/caregiver/settings"]) .app-shell-bottom
 .startup-splash-bg {
   background-color: var(--background);
 }
-/* Forced minimal (no stored session): smaller logo. */
-.startup-splash-bg[data-minimal] .startup-splash-logo {
-  width: 3.5rem;
-  height: 3.5rem;
-}
-.startup-splash-bg[data-minimal] .startup-splash-text {
-  margin-top: 44px;
-}
+/* The homepage stays public in SSR; only a pre-paint hint covers it while
+   the real session resolves. This class never gates private routes/data. */
+.auth-startup, .startup-bootstrap { display: none; }
+.native-shell .auth-startup, .session-startup .auth-startup,
+.native-startup .startup-bootstrap { display: block; }
+/* An existing route startup surface owns the handoff, not a second overlay. */
+body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup-bootstrap,
+.native-shell body:has(.auth-startup) .startup-bootstrap { display: none; }
 /* Subtle "still working" cue on the neutral cream screen: three dots that
    brighten in sequence. Low contrast so it never competes with the logo. */
 .startup-loading-dots {
@@ -617,38 +617,10 @@ body:has(.app-tour-layer[data-tour-tab="/caregiver/settings"]) .app-shell-bottom
     opacity: 0.6;
   }
 }
-/* The logo softly grows and fades as the heart opens around it. */
-.heart-reveal .startup-splash-logo {
-  animation: heart-logo-out 1000ms ease-in forwards;
-}
-@keyframes heart-logo-out {
-  to {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1.25);
-  }
-}
-/* Heart-shaped opening that grows from the logo's heart (≈9px below centre). */
-.heart-reveal {
-  --heart: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 92'><path d='M50 92 C20 70 0 52 0 28 C0 12 12 0 27 0 C37 0 45 5 50 13 C55 5 63 0 73 0 C88 0 100 12 100 28 C100 52 80 70 50 92Z'/></svg>");
-  -webkit-mask-image: var(--heart), linear-gradient(#000 0 0);
-  mask-image: var(--heart), linear-gradient(#000 0 0);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center calc(50% + 9px), 0 0;
-  mask-position: center calc(50% + 9px), 0 0;
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  -webkit-mask-size: 1px 1px, 100% 100%;
-  mask-size: 1px 1px, 100% 100%;
-  animation: heart-open 1500ms cubic-bezier(0.7, 0, 0.3, 1) forwards;
-}
-/* Fully open at 92%: the last ~8% runs with the overlay already fully
-   transparent, so removal on animationend never shows a colour switch. */
-@keyframes heart-open {
-  92%, 100% {
-    -webkit-mask-size: 320vmax 320vmax, 100% 100%;
-    mask-size: 320vmax 320vmax, 100% 100%;
-  }
+.startup-reveal { animation: startup-fade 180ms ease-out forwards; }
+@keyframes startup-fade { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .startup-reveal { animation-duration: 1ms; }
 }
 
 

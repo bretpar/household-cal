@@ -26,6 +26,7 @@ import { LegalFooter } from "@/components/LegalFooter";
 import { initAnalytics, trackEvent } from "@/lib/analytics";
 import { getSessionStatus, hasCachedSession, peekSessionStatus } from "@/lib/session-hint";
 import { isNativeApp } from "@/lib/native-auth";
+import { withTimeout } from "@/lib/with-timeout";
 
 const SITE_URL = "https://ourfamilycalendar.com";
 const OG_IMAGE_URL = `${SITE_URL}${ogImageAsset.url}`;
@@ -202,15 +203,9 @@ const STEPS = [
 
 
 function AuthLoadingShell() {
-  // Public site: the startup overlay belongs to the native iOS shell only. In a
-  // browser the landing page shows straight away (the session check still runs
-  // underneath and sends signed-in visitors to /today). `native-shell` is the
-  // class StartupSplash puts on <html> when running inside the app.
-  return (
-    <div className="hidden [.native-shell_&]:block">
-      <StartupSplash />
-    </div>
-  );
+  // SSR keeps public content intact; the head's presentation-only hint enables
+  // this cover before first paint, not after hydration.
+  return <StartupSplash className="auth-startup" />;
 }
 
 function LandingPage() {
@@ -224,15 +219,26 @@ function LandingPage() {
     initAnalytics();
     // No stored session: skip the loader and show the page straight away
     // (the server can't read storage, so it always renders the loader first).
-    if (!isNativeApp() && !hasCachedSession() && peekSessionStatus() !== true) setChecking(false);
+    if (!isNativeApp() && !hasCachedSession() && peekSessionStatus() !== true) {
+      document.documentElement.classList.remove("session-startup");
+      setChecking(false);
+    }
     let active = true;
-    getSessionStatus().then((signedIn) => {
+    const showPublicPage = () => {
+      if (!active) return;
+      document.documentElement.classList.remove("session-startup");
+      setChecking(false);
+    };
+    // A stale hint or stalled session lookup cannot strand the public page.
+    // Timeout reveals only public content; it never grants private access.
+    withTimeout(getSessionStatus(), 10_000, "Session").then((signedIn) => {
       if (!active) return;
       if (signedIn) navigate({ to: "/today", replace: true });
-      else setChecking(false);
-    });
+      else showPublicPage();
+    }, showPublicPage);
     return () => {
       active = false;
+      document.documentElement.classList.remove("session-startup");
     };
   }, [navigate]);
 

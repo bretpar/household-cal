@@ -1,20 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { isNativeApp } from "@/lib/native-auth";
-import { hideNativeSplash } from "@/lib/native-splash";
-import { hasCachedSession } from "@/lib/session-hint";
-
-/**
- * The blue branded splash + heart reveal belong to the native app and phone
- * layouts only. Desktop/tablet browsers get a quiet neutral loader (CSS swaps
- * the look via the `native-shell` class and a width media query, so the
- * server-rendered HTML never needs to know the device).
- */
-export function usesBrandedSplash(): boolean {
-  if (typeof window === "undefined") return false;
-  return isNativeApp() || window.matchMedia("(max-width: 767px)").matches;
-}
-
 /**
  * Three softly pulsing dots — the subtle "still working" cue used on the
  * neutral cream startup screen. Decorative: the surrounding status element
@@ -31,59 +16,31 @@ export function StartupLoadingDots({ className = "" }: { className?: string }) {
 }
 
 /**
- * Neutral full-screen wait: the same small logo and pulsing dots as the minimal
- * startup splash, used while account type and onboarding routing are resolved.
- * In-flow (not a fixed overlay) so it can never sit above the real page.
+ * Account/setup waits reuse the same branded startup surface.
  */
 export function StartupWaitScreen({ label = "Loading…" }: { label?: string }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex min-h-screen flex-col items-center justify-center gap-5 bg-background"
-    >
-      <img
-        src="/launch-logo.png"
-        alt=""
-        width={56}
-        height={56}
-        decoding="async"
-        className="h-14 w-14 object-contain"
-      />
-      <StartupLoadingDots />
-      <span className="sr-only">{label}</span>
-    </div>
-  );
+  return <StartupSplash message={label} />;
 }
 
 /**
  * Full-screen startup screen. Matches the iOS LaunchScreen.storyboard exactly:
- * logo-blue background (#114476), the same 144px logo image, centered in the
+ * cream background and the same 144px logo image, centered in the
  * full screen (fixed inset-0, so body safe-area padding can't shift it). The
- * message sits below the logo without moving it. Mounting it hides the native
- * splash. `revealing` cuts a growing heart-shaped hole from the logo's heart.
+ * message sits below the logo without moving it. Native dismissal is owned
+ * by the root's painted-surface handoff. `revealing` briefly fades the surface.
  */
 export function StartupSplash({
-  message = "Loading your calendar…",
+  message = "Loading…",
   revealing = false,
   onRevealEnd,
-  minimal = false,
+  className = "",
 }: {
   message?: string;
   revealing?: boolean;
   onRevealEnd?: () => void;
-  /** Force the neutral loader (e.g. no stored session, so sign-in is likely next). */
-  minimal?: boolean;
+  className?: string;
 }) {
-  useEffect(() => {
-    if (isNativeApp()) document.documentElement.classList.add("native-shell");
-    hideNativeSplash();
-  }, []);
-
-  // The document keeps its normal cream background and theme-color at all
-  // times; only this fixed overlay is blue. The heart mask cuts through it to
-  // the already-rendered calendar, so no page-level colour ever changes.
-  const revealClass = revealing ? "heart-reveal" : "";
+  const revealClass = revealing ? "startup-reveal" : "";
 
   return (
     <div
@@ -93,8 +50,7 @@ export function StartupSplash({
       onAnimationEnd={
         revealing ? (e) => { if (e.target === e.currentTarget) onRevealEnd?.(); } : undefined
       }
-      data-minimal={minimal || undefined}
-      className={`startup-splash-bg fixed inset-0 z-[60] ${revealing ? `${revealClass} pointer-events-none` : ""}`}
+      className={`startup-splash-bg fixed inset-0 z-[60] ${className} ${revealing ? `${revealClass} pointer-events-none` : ""}`}
     >
       <img
         src="/launch-logo.png"
@@ -108,20 +64,16 @@ export function StartupSplash({
       <p className="startup-splash-text absolute left-0 right-0 top-1/2 mt-[92px] text-center font-display text-sm font-semibold text-muted-foreground">
         {message}
       </p>
-      {!revealing && (
-        <StartupLoadingDots
-          className={`absolute left-0 right-0 top-1/2 justify-center ${minimal ? "mt-[70px]" : "mt-[118px]"}`}
-        />
-      )}
+      <StartupLoadingDots className="absolute left-0 right-0 top-1/2 mt-[118px] justify-center" />
     </div>
   );
 }
 
-/** One heart reveal per app launch — never on tab switches or foreground returns. */
+/** One startup reveal per app launch — never on tab switches or foreground returns. */
 let revealUsed = false;
 
 /**
- * One-shot request for the heart reveal outside the initial launch — currently
+ * One-shot request for the startup reveal outside the initial launch — currently
  * onboarding's "Go to Calendar" finish. Resets the once-per-launch guard and
  * notifies the mounted reveal so it can hold again until the calendar is ready.
  */
@@ -138,9 +90,8 @@ function subscribeRevealRequests(listener: () => void) {
 }
 
 /**
- * Rendered over the live calendar once the shell mounts. Stays solid blue while
- * the first bundle loads, then opens with the heart. Load errors and reduced
- * motion skip the animation immediately.
+ * Keep the existing one-shot API; reveal the verified, mounted layout with a
+ * short fade rather than an expanding mask. Events may load in place.
  */
 export function StartupHeartReveal({ loading, failed }: { loading: boolean; failed: boolean }) {
   const [phase, setPhase] = useState<"hold" | "reveal" | "done">(() =>
@@ -180,23 +131,24 @@ export function StartupHeartReveal({ loading, failed }: { loading: boolean; fail
     }
     requestedReveal.current = false;
     revealUsed = true;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    // Desktop/tablet browsers and signed-out visitors: no animation.
-    if (reduce || !usesBrandedSplash() || !hasCachedSession()) {
-      setPhase("done");
-      return;
-    }
-    setPhase("reveal");
-    return undefined;
+    // Two frames let the destination commit its range and initial layout before
+    // revealing it; no timed startup delay or Google-sync dependency.
+    let secondFrame = 0;
+    const frame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        setPhase(window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "done" : "reveal");
+      });
+    });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(secondFrame); };
   }, [phase, loading, failed]);
 
   useEffect(() => {
     if (phase !== "reveal") return;
     // Safety net if animationend never fires.
-    const t = window.setTimeout(() => setPhase("done"), 2000);
+    const t = window.setTimeout(() => setPhase("done"), 250);
     return () => window.clearTimeout(t);
   }, [phase]);
 
   if (phase === "done") return null;
-  return <StartupSplash minimal={!isNativeApp() && !hasCachedSession()} revealing={phase === "reveal"} onRevealEnd={() => setPhase("done")} />;
+  return <StartupSplash revealing={phase === "reveal"} onRevealEnd={() => setPhase("done")} />;
 }

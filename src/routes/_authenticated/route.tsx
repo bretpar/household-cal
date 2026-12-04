@@ -241,10 +241,10 @@ function AuthenticatedLayout() {
       ) : null}
       {/* Onboarding / no-household screens have no calendar to wait for: once
           the guard passes, the splash must never stay above them. */}
-      <StartupHeartReveal
+      {!(everReady && !navAccessError && (renderedPath.startsWith("/caregiver") || renderedPath.startsWith("/onboarding"))) && <StartupHeartReveal
         loading={splashLoading}
         failed={accessError || navAccessError || calState.failed || (everReady && pathname.startsWith("/onboarding"))}
-      />
+      />}
     </>
   );
 }

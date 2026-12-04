@@ -17,5 +17,13 @@
       <p>Can't reach the calendar right now. Check your connection.</p>
       <button onclick="location.href='https://ourfamilycalendar.com/today'">Try again</button>
     </div>
+    <script>
+      // Only the offline/error fallback: dismiss once this error page paints,
+      // so a failed network launch is recoverable with launchAutoHide disabled.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const splash = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen;
+        if (splash) void splash.hide({ fadeOutDuration: 150 }).catch(() => {});
+      }));
+    </script>
   </body>
 </html>

@@ -9,8 +9,9 @@ import {
   useRouter,
   HeadContent,
   Scripts,
+  ScriptOnce,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,7 +24,8 @@ import { hideNativeSplash } from "@/lib/native-splash";
 import { clearEventCache } from "@/lib/event-cache";
 import { clearCalendarAnchors } from "@/lib/calendar-anchor-session";
 import { clearTimesheetSessions } from "@/lib/timesheet-draft-session";
-import { setSessionStatus } from "@/lib/session-hint";
+import { setSessionStatus, STARTUP_HINT_SCRIPT } from "@/lib/session-hint";
+import { StartupSplash } from "@/components/StartupSplash";
 
 
 function NotFoundComponent() {
@@ -140,8 +142,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <ScriptOnce>{STARTUP_HINT_SCRIPT}</ScriptOnce>
         <HeadContent />
       </head>
       <body>
@@ -155,13 +158,20 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  const [nativeBootstrap, setNativeBootstrap] = useState(true);
 
   useEffect(() => {
-    // iOS shell only: the first web paint matches the launch screen, so hand off.
-    // Mark the document as native here (not in StartupSplash) so direct loads of
-    // /auth or other routes that bypass the splash still get safe-area styling.
-    if (isNativeApp()) document.documentElement.classList.add("native-shell");
-    hideNativeSplash();
+    if (!isNativeApp()) { setNativeBootstrap(false); return; }
+    document.documentElement.classList.add("native-shell", "native-startup");
+    // Single native hide owner, including direct /auth and deep-link launches.
+    // Prefer the route's identical surface; the bootstrap covers routes without one.
+    const surface = Array.from(document.querySelectorAll<HTMLElement>(".startup-splash-bg"))
+      .find(element => getComputedStyle(element).display !== "none");
+    if (!surface) return;
+    void hideNativeSplash(surface).finally(() => {
+      document.documentElement.classList.remove("native-startup");
+      setNativeBootstrap(false);
+    });
   }, []);
 
   useEffect(() => {
@@ -245,6 +255,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      {nativeBootstrap && <StartupSplash className="startup-bootstrap" />}
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster />

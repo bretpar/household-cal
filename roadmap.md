@@ -58,3 +58,5 @@
 - [x] Replace Timesheets heading paragraphs with role-specific information tips and move tutorial replay to Settings, preserving first-use persistence
 - [x] Keep closed Timesheets history from presenting unconfirmed scheduled hours as actual hours
 - [x] Add role-specific Help & Guides entries and connect existing contextual tips
+- [x] Unify startup branding and pre-paint session cover; preserve public/native welcome behavior
+- [x] Coordinate native splash handoff and brief stable-layout fade; skip redundant Today prefetch

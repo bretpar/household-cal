@@ -1,5 +1,29 @@
 import { supabase } from "@/integrations/supabase/client";
 
+/** Presentation only: runs in <head> before Safari can paint the public page.
+ * No credentials are copied or returned; the existing guard still verifies access.
+ */
+export const STARTUP_HINT_SCRIPT = `(() => {
+  try {
+    const c = window.Capacitor;
+    if (c && c.isNativePlatform && c.isNativePlatform()) {
+      document.documentElement.classList.add('native-shell', 'native-startup');
+    }
+    if (window.location.pathname !== '/') return;
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !/^sb-.*-auth-token$/.test(key)) continue;
+      try {
+        const value = JSON.parse(localStorage.getItem(key) || 'null');
+        if (!value || !value.access_token) continue;
+        if (typeof value.expires_at === 'number' && value.expires_at + 2592000 < Date.now() / 1000) continue;
+        document.documentElement.classList.add('session-startup');
+        break;
+      } catch {}
+    }
+  } catch {}
+})();`;
+
 /**
  * Synchronous, best-effort answer to "is there a persisted session?".
  *

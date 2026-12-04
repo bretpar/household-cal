@@ -20,11 +20,10 @@ const config: CapacitorConfig = {
     errorPath: "index.html",
   },
   plugins: {
-    // Native launch screen stays up until the web app paints its matching
-    // StartupSplash (hideNativeSplash), capped so a network failure can't hold it.
+    // Root handoff dismisses only after the matching web surface paints.
+    // Failed navigation uses the bundled error page's dismissal instead.
     SplashScreen: {
-      launchShowDuration: 4000,
-      launchAutoHide: true,
+      launchAutoHide: false,
       launchFadeOutDuration: 150,
       backgroundColor: "#FAF8F4",
       showSpinner: false,
