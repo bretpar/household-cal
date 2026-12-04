@@ -21,8 +21,11 @@
       // Only the offline/error fallback: dismiss once this error page paints,
       // so a failed network launch is recoverable with launchAutoHide disabled.
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        const splash = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen;
-        if (splash) void splash.hide({ fadeOutDuration: 150 }).catch(() => {});
+        // The error page has no app bundle to register JS plugin proxies.
+        const bridge = window.Capacitor;
+        if (bridge && bridge.nativePromise) {
+          void bridge.nativePromise('SplashScreen', 'hide', { fadeOutDuration: 150 }).catch(() => {});
+        }
       }));
     </script>
   </body>
