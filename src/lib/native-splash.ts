@@ -17,6 +17,14 @@ export async function hideNativeSplash(surface: HTMLElement): Promise<void> {
     // The first rAF runs before paint; the second follows a painted frame.
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     await SplashScreen.hide({ fadeOutDuration: 150 });
+    // The native watchdog runs before HTML/React. A successful painted handoff
+    // cancels it; the per-document attempt prevents stale retries dismissing recovery.
+    const startup = window as Window & {
+      __ofcNativeStartupAttempt?: string;
+      webkit?: { messageHandlers?: { ofcStartupRecovery?: { postMessage: (body: { attempt: string; status: string }) => void } } };
+    };
+    const attempt = startup.__ofcNativeStartupAttempt;
+    if (attempt) startup.webkit?.messageHandlers?.ofcStartupRecovery?.postMessage({ attempt, status: "ready" });
   } catch {
     // Older shells may not expose the plugin; their configured auto-hide remains.
   }

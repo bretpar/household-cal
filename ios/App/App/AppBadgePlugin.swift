@@ -1,6 +1,7 @@
 import UIKit
 import UserNotifications
 import Capacitor
+import WebKit
 
 /// In-tree, badge-only plugin. No APNs, remote registration, banners or sounds:
 /// it only asks for `.badge` authorization and sets the absolute app icon count.
@@ -47,8 +48,176 @@ public class AppBadgePlugin: CAPPlugin, CAPBridgedPlugin {
 
 /// Storyboard bridge controller that registers in-tree plugins alongside the
 /// npm-linked ones (Filesystem, Share, etc. are still auto-registered).
-class AppBridgeViewController: CAPBridgeViewController {
+class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
+    private let startupTimeout: TimeInterval = 15
+    private let recoveryHandler = "ofcStartupRecovery"
+    private let recoveryScriptPrefix = "/* OFC native startup recovery */"
+    private let startupCream = UIColor(red: 0xFA / 255.0, green: 0xF8 / 255.0, blue: 0xF4 / 255.0, alpha: 1)
+    private let startupNavy = UIColor(red: 0x17 / 255.0, green: 0x4E / 255.0, blue: 0x78 / 255.0, alpha: 1)
+    private var startupAttempt = ""
+    private var awaitingStartup = false
+    private var startupWatchdog: DispatchWorkItem?
+    private var recoveryView: UIView?
+    private var recoveryMessage: UILabel?
+    private var retryButton: UIButton?
+    private var retryURL: URL?
+
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppBadgePlugin())
+        // Install before the first navigation: neither this timer nor recovery
+        // controls depend on HTML, the entry script, React, or network access.
+        webView?.configuration.userContentController.add(self, name: recoveryHandler)
+        retryURL = bridge?.config.appStartServerURL
+        armStartupWatchdog()
+    }
+
+    private func armStartupWatchdog() {
+        startupWatchdog?.cancel()
+        startupAttempt = UUID().uuidString
+        awaitingStartup = true
+        let attempt = startupAttempt
+        if let content = webView?.configuration.userContentController {
+            // Preserve Capacitor and all unrelated scripts; replace only ours
+            // so retries remain bounded and obsolete documents cannot win.
+            let retained = content.userScripts.filter { !$0.source.hasPrefix(recoveryScriptPrefix) }
+            content.removeAllUserScripts()
+            retained.forEach { content.addUserScript($0) }
+            let script = """
+            \(recoveryScriptPrefix)
+            window.__ofcNativeStartupAttempt = '\(attempt)';
+            (() => {
+              const failed = () => window.webkit.messageHandlers.\(recoveryHandler).postMessage({attempt: '\(attempt)', status: 'failed'});
+              window.addEventListener('error', event => {
+                if (event.target instanceof HTMLScriptElement && event.target.type === 'module') failed();
+              }, true);
+              window.addEventListener('offline', failed);
+            })();
+            """
+            content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        let watchdog = DispatchWorkItem { [weak self] in
+            guard let self = self, self.awaitingStartup, self.startupAttempt == attempt else { return }
+            self.showStartupRecovery()
+        }
+        startupWatchdog = watchdog
+        DispatchQueue.main.asyncAfter(deadline: .now() + startupTimeout, execute: watchdog)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == recoveryHandler, message.frameInfo.isMainFrame,
+              let url = message.frameInfo.request.url, isAppURL(url),
+              let body = message.body as? [String: String],
+              body["attempt"] == startupAttempt, awaitingStartup else { return }
+        if body["status"] == "failed" {
+            showStartupRecovery()
+        } else if body["status"] == "ready" {
+            // Sent only after the existing painted-splash handoff succeeds.
+            awaitingStartup = false
+            startupWatchdog?.cancel()
+            startupWatchdog = nil
+            guard let recovery = recoveryView else { return }
+            recoveryView = nil
+            recoveryMessage = nil
+            retryButton = nil
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18, animations: {
+                recovery.alpha = 0
+            }, completion: { _ in
+                recovery.removeFromSuperview()
+                UIAccessibility.post(notification: .screenChanged, argument: self.webView)
+            })
+        }
+    }
+
+    private func isAppURL(_ url: URL) -> Bool {
+        url.scheme == "https" && ["ourfamilycalendar.com", "www.ourfamilycalendar.com", "our-fam-cal.lovable.app"].contains(url.host ?? "")
+    }
+
+    private func showStartupRecovery() {
+        awaitingStartup = false
+        startupWatchdog?.cancel()
+        startupWatchdog = nil
+        if let url = webView?.url, isAppURL(url) { retryURL = url }
+        webView?.stopLoading()
+        if recoveryView == nil {
+            let recovery = UIView(frame: view.bounds)
+            recovery.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            recovery.backgroundColor = startupCream
+            recovery.accessibilityViewIsModal = true
+            let logo = UIImageView(image: UIImage(named: "LaunchLogo"))
+            logo.contentMode = .scaleAspectFit
+            logo.translatesAutoresizingMaskIntoConstraints = false
+            logo.isAccessibilityElement = true
+            logo.accessibilityLabel = "Our Family Calendar"
+            let heading = UILabel()
+            heading.text = "Our Family Calendar"
+            let headingDescriptor = UIFont.preferredFont(forTextStyle: .title2).fontDescriptor
+            heading.font = UIFont(descriptor: headingDescriptor.withDesign(.serif) ?? headingDescriptor, size: 0)
+            heading.textColor = startupNavy
+            heading.textAlignment = .center
+            heading.numberOfLines = 0
+            heading.adjustsFontForContentSizeCategory = true
+            heading.accessibilityTraits = .header
+            let message = UILabel()
+            message.text = "Can't reach the calendar right now. Check your connection, then try again."
+            message.font = UIFont.preferredFont(forTextStyle: .body)
+            message.textColor = startupNavy
+            message.textAlignment = .center
+            message.numberOfLines = 0
+            message.adjustsFontForContentSizeCategory = true
+            let retry = UIButton(type: .system)
+            var configuration = UIButton.Configuration.filled()
+            configuration.title = "Retry"
+            configuration.baseBackgroundColor = startupNavy
+            configuration.baseForegroundColor = startupCream
+            configuration.cornerStyle = .capsule
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24)
+            retry.configuration = configuration
+            retry.addTarget(self, action: #selector(retryStartup), for: .touchUpInside)
+            let copy = UIStackView(arrangedSubviews: [heading, message, retry])
+            copy.axis = .vertical
+            copy.spacing = 16
+            copy.translatesAutoresizingMaskIntoConstraints = false
+            recovery.addSubview(logo)
+            recovery.addSubview(copy)
+            view.addSubview(recovery)
+            let centered = logo.centerYAnchor.constraint(equalTo: recovery.centerYAnchor)
+            centered.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                logo.widthAnchor.constraint(equalToConstant: 144),
+                logo.heightAnchor.constraint(equalToConstant: 144),
+                logo.centerXAnchor.constraint(equalTo: recovery.centerXAnchor), centered,
+                logo.topAnchor.constraint(greaterThanOrEqualTo: recovery.safeAreaLayoutGuide.topAnchor, constant: 16),
+                copy.topAnchor.constraint(equalTo: logo.bottomAnchor, constant: 20),
+                copy.centerXAnchor.constraint(equalTo: recovery.centerXAnchor),
+                copy.widthAnchor.constraint(lessThanOrEqualToConstant: 340),
+                copy.leadingAnchor.constraint(greaterThanOrEqualTo: recovery.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+                copy.trailingAnchor.constraint(lessThanOrEqualTo: recovery.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+                copy.bottomAnchor.constraint(lessThanOrEqualTo: recovery.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+                retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
+            ])
+            recoveryView = recovery
+            recoveryMessage = message
+            retryButton = retry
+        }
+        recoveryMessage?.text = "Can't reach the calendar right now. Check your connection, then try again."
+        retryButton?.isEnabled = true
+        if let recovery = recoveryView { view.bringSubviewToFront(recovery) }
+        // Call the installed native plugin directly, even if no JavaScript ran.
+        if let plugin = bridge?.plugin(withName: "SplashScreen"), plugin.responds(to: NSSelectorFromString("hide:")) {
+            let call = CAPPluginCall(callbackId: "ofc-startup-recovery", methodName: "hide", options: ["fadeOutDuration": 180], success: { _, _ in }, error: { _ in })
+            _ = plugin.perform(NSSelectorFromString("hide:"), with: call)
+        }
+        view.isUserInteractionEnabled = true
+        UIAccessibility.post(notification: .screenChanged, argument: recoveryMessage)
+    }
+
+    @objc private func retryStartup() {
+        guard let url = retryURL, isAppURL(url), let webView = webView else { return }
+        retryButton?.isEnabled = false
+        recoveryMessage?.text = "Trying again…"
+        // Keep recovery visible while retrying; a fresh painted handoff alone
+        // removes it. Do not clear sessions, destinations, or private caches.
+        armStartupWatchdog()
+        webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: startupTimeout))
     }
 }
