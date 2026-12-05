@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { runGuardedMutation } from "@/lib/async-submit";
 import { useCalendar } from "@/lib/calendar-store";
+import { useEditorDraftGuard } from "./EditorDraftGuard";
 
 
 export function AddEventDialog({
@@ -68,14 +69,14 @@ export function AddEventDialog({
         )}
       </DialogTrigger>
 
-      <EventComposerContent
+      {open && <EventComposerContent
         title="Add an event"
         description="Keep everyone in the loop."
         state={state}
         onChange={setState}
         idPrefix="add"
         onClose={() => setOpen(false)}
-      />
+      />}
     </Dialog>
   );
 }
@@ -102,6 +103,8 @@ export function EventComposerContent({
 }) {
   const { addEvent, sources, family } = useCalendar();
   const [saving, setSaving] = useState(false);
+  const draftGuard = useEditorDraftGuard(state);
+  const requestClose = () => draftGuard.requestClose(onClose, saving);
   // Shown inside the dialog so a blocked submit is never silent, even if a
   // toast is off-screen or covered.
   const [formError, setFormError] = useState<string | null>(null);
@@ -138,7 +141,7 @@ export function EventComposerContent({
 
 
   return (
-    <DialogContent className="rounded-3xl sm:max-w-lg" mobileViewportSafe mobileEventSheetKey={idPrefix} onMobileBackdropClose={onClose}>
+    <DialogContent className="rounded-3xl sm:max-w-lg" mobileViewportSafe mobileEventSheetKey={idPrefix} onEditorClose={requestClose}>
       {/* Phone: stationary header row with Cancel / title / Save. Desktop keeps
           the title block above the form and the action footer below it. */}
       <DialogHeader className="max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-1 max-sm:space-y-0 max-sm:border-b max-sm:border-border-soft max-sm:px-2 max-sm:py-2">
@@ -146,7 +149,7 @@ export function EventComposerContent({
           variant="ghost"
           type="button"
           className="hidden h-10 rounded-full px-3 max-sm:inline-flex"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={saving}
         >
           Cancel
@@ -168,7 +171,8 @@ export function EventComposerContent({
       <div data-event-form-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-2 sm:-mx-6 sm:px-6">
         <EventFormFields
           state={state}
-          onChange={(next) => {
+          onChange={(next, hydration) => {
+            draftGuard.change(next, hydration);
             if (formError) setFormError(null);
             onChange(next);
           }}
@@ -187,7 +191,7 @@ export function EventComposerContent({
           variant="ghost"
           type="button"
           className="h-11 rounded-full"
-          onClick={onClose}
+          onClick={requestClose}
           disabled={saving}
         >
           Cancel
@@ -201,6 +205,7 @@ export function EventComposerContent({
           {saving ? "Saving…" : submitLabel}
         </Button>
       </DialogFooter>
+      {draftGuard.confirmation}
     </DialogContent>
   );
 

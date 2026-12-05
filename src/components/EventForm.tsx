@@ -662,7 +662,7 @@ export function EventFormFields({
   idPrefix = "event",
 }: {
   state: EventFormState;
-  onChange: (next: EventFormState) => void;
+  onChange: (next: EventFormState, hydration?: boolean) => void;
   idPrefix?: string;
 }) {
   const { members, styleFor, sources, categories, family, caregiverShiftSettings } = useCalendar();
@@ -711,7 +711,7 @@ export function EventFormFields({
       onChange({
         ...state,
         babysitter: ok ? { kind: "caregiver", family_member_id: def } : null,
-      });
+      }, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showShift, effectiveShiftSettings, state.babysitter]);
@@ -742,13 +742,13 @@ export function EventFormFields({
    * Category is the user-facing choice; event_type is derived from its name so
    * childcare/coverage behaviour keeps working without a second dropdown.
    */
-  const setCategory = (categoryId: string | null) => {
+  const setCategory = (categoryId: string | null, hydration = false) => {
     const category = categoryId ? (categories.find((c) => c.id === categoryId) ?? null) : null;
     onChange({
       ...state,
       categoryId,
       eventType: eventTypeForCategoryName(category?.name ?? null),
-    });
+    }, hydration);
   };
 
   /**
@@ -770,13 +770,13 @@ export function EventFormFields({
     // not follow them when the destination switches.
     if (onBabysitterCalendar) {
       if (state.categoryId !== null || state.eventType !== "childcare") {
-        onChange({ ...state, categoryId: null, eventType: "childcare" });
+        onChange({ ...state, categoryId: null, eventType: "childcare" }, true);
       }
       return;
     }
     if (categories.length === 0) return;
     if (resolvedCategoryValue === state.categoryId) return;
-    setCategory(resolvedCategoryValue);
+    setCategory(resolvedCategoryValue, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onBabysitterCalendar, resolvedCategoryValue, state.categoryId, state.eventType, categories.length]);
 

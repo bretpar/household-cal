@@ -27,6 +27,7 @@ import {
 import { UNCATEGORIZED_LABEL } from "@/lib/event-categories";
 import { runGuardedMutation } from "@/lib/async-submit";
 import { useCalendar, type RecurrenceScope } from "@/lib/calendar-store";
+import { useEditorDraftGuard } from "./EditorDraftGuard";
 
 import {
   activityLabel,
@@ -117,6 +118,7 @@ export function EventDetailsDialog() {
 
   const [mode, setMode] = useState<Mode>("details");
   const [state, setState] = useState<EventFormState | null>(null);
+  const draftGuard = useEditorDraftGuard(state);
   const [busy, setBusy] = useState(false);
   // Inline copy of the validation message so a blocked save is never silent.
   const [formError, setFormError] = useState<string | null>(null);
@@ -127,7 +129,9 @@ export function EventDetailsDialog() {
       // A touch drag lands straight in the edit form with the proposed time filled in.
       setMode(proposedStart ? "edit" : "details");
       const base = formStateFromOccurrence(activeOccurrence);
-      setState(proposedStart ? withProposedStart(base, activeOccurrence, proposedStart) : base);
+      const initial = proposedStart ? withProposedStart(base, activeOccurrence, proposedStart) : base;
+      draftGuard.reset(base, initial);
+      setState(initial);
     }
   }, [activeOccurrence, proposedStart]);
 
@@ -139,6 +143,14 @@ export function EventDetailsDialog() {
   const repeats = recurrenceLabel(occurrence);
   const typeLabel = activityLabel(event.event_type);
   const appearance = categoryAppearanceFor(event);
+  const requestClose = () => draftGuard.requestClose(closeOccurrence, busy);
+  const cancelEdit = () => draftGuard.requestClose(() => {
+    const initial = formStateFromOccurrence(occurrence);
+    draftGuard.reset(initial);
+    setState(initial);
+    setFormError(null);
+    setMode("details");
+  }, busy);
 
   const needsScope = Boolean(event.recurrence_rule);
   // Apple/iCloud subscriptions are mirrors: nothing about them can change here.
@@ -220,11 +232,12 @@ export function EventDetailsDialog() {
 
 
   return (
-    <Dialog open onOpenChange={(next) => (next ? null : closeOccurrence())}>
+    <Dialog open onOpenChange={(next) => (next ? null : requestClose())}>
       <DialogContent
         className="rounded-3xl sm:max-w-lg"
         mobileViewportSafe
-        {...(mode === "edit" ? { mobileEventSheetKey: `edit-${event.id}`, onMobileBackdropClose: closeOccurrence } : {})}
+        {...(mode === "edit" ? { mobileEventSheetKey: `edit-${event.id}` } : {})}
+        {...(mode !== "details" ? { onEditorClose: requestClose } : {})}
         hideClose={mode === "details"}
         {...(mode === "details" ? { onSwipeClose: closeOccurrence } : {})}
       >
@@ -349,7 +362,8 @@ export function EventDetailsDialog() {
                 variant="ghost"
                 type="button"
                 className="hidden h-10 rounded-full px-3 max-sm:inline-flex"
-                onClick={() => setMode("details")}
+                onClick={cancelEdit}
+                disabled={busy}
               >
                 Cancel
               </Button>
@@ -371,7 +385,8 @@ export function EventDetailsDialog() {
               <div data-event-form-scroll className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 pb-2 sm:-mx-6 sm:px-6">
                 <EventFormFields
                   state={state}
-                  onChange={(next) => {
+                  onChange={(next, hydration) => {
+                    draftGuard.change(next, hydration);
                     if (formError) setFormError(null);
                     setState(next);
                   }}
@@ -403,7 +418,8 @@ export function EventDetailsDialog() {
                 variant="ghost"
                 type="button"
                 className="h-11 rounded-full"
-                onClick={() => setMode("details")}
+                onClick={cancelEdit}
+                disabled={busy}
               >
                 Cancel
               </Button>
@@ -510,6 +526,7 @@ export function EventDetailsDialog() {
             </DialogFooter>
           </>
         )}
+        {draftGuard.confirmation}
       </DialogContent>
     </Dialog>
   );

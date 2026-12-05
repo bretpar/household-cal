@@ -39,16 +39,15 @@ type DialogContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.
   mobileViewportSafe?: boolean;
   /** Opt-in compact phone event editor, with a fresh scroll position per mode. */
   mobileEventSheetKey?: string;
-  onMobileBackdropClose?: () => void;
+  /** Editor-only: outside taps blur; explicit X/Escape uses the draft close guard. */
+  onEditorClose?: () => void;
 };
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   DialogContentProps
->(({ className, children, hideClose, onSwipeClose, mobileViewportSafe, mobileEventSheetKey, onMobileBackdropClose, onOpenAutoFocus, onInteractOutside, ...props }, ref) => {
+>(({ className, children, hideClose, onSwipeClose, mobileViewportSafe, mobileEventSheetKey, onEditorClose, onOpenAutoFocus, onInteractOutside, onEscapeKeyDown, ...props }, ref) => {
   const [dragY, setDragY] = React.useState(0);
-  // A backdrop close needs a tap that both started and ended on the backdrop.
-  const backdropDown = React.useRef(false);
   const startY = React.useRef<number | null>(null);
   const viewportRef = useModalViewport(ref, mobileEventSheetKey);
 
@@ -95,17 +94,12 @@ const DialogContent = React.forwardRef<
   return (
     <DialogPortal>
       <DialogOverlay
-        onPointerDown={(e) => { backdropDown.current = e.target === e.currentTarget; }}
-        onClick={(e) => {
-          const genuine = backdropDown.current && e.target === e.currentTarget;
-          backdropDown.current = false;
-          if (!isMobileSheet() || !genuine) return;
-          // Event sheets: with the keyboard up, a backdrop tap only dismisses the keyboard.
-          if (eventSheet && isTypingElement(document.activeElement)) {
+        onPointerDownCapture={(e) => {
+          // Capture before focus is lost. Do not stop propagation: nested selectors
+          // still receive their outside interaction and dismiss independently.
+          if ((eventSheet || onEditorClose) && e.target === e.currentTarget && isTypingElement(document.activeElement)) {
             document.activeElement.blur();
-            return;
           }
-          onMobileBackdropClose?.();
         }}
       />
       <DialogPrimitive.Content
@@ -128,9 +122,15 @@ const DialogContent = React.forwardRef<
         data-event-sheet={mobileEventSheetKey !== undefined ? "true" : undefined}
         onInteractOutside={(event) => {
           onInteractOutside?.(event);
-          // Phone event sheets close only via the explicit backdrop handler above,
-          // so taps landing beside a keyboard-sized sheet can't dismiss it.
-          if (mobileEventSheetKey !== undefined && isMobileSheet()) event.preventDefault();
+          // Only editors are protected; nested layers keep their own dismissal.
+          if (eventSheet || onEditorClose) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event);
+          if (!event.defaultPrevented && onEditorClose) {
+            event.preventDefault();
+            onEditorClose();
+          }
         }}
         onOpenAutoFocus={(event) => {
           onOpenAutoFocus?.(event);
@@ -151,7 +151,12 @@ const DialogContent = React.forwardRef<
         ) : null}
         {children}
         {hideClose ? null : (
-          <DialogPrimitive.Close className={cn(
+          <DialogPrimitive.Close onClick={(event) => {
+            if (onEditorClose) {
+              event.preventDefault();
+              onEditorClose();
+            }
+          }} className={cn(
             "absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground",
             mobileViewportSafe && "max-sm:top-5",
             // Phone event editors provide Cancel in their stationary header.

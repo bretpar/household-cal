@@ -54,6 +54,7 @@ import { invalidateTimesheetQueries } from "@/lib/calendar-store";
 import { reconcileCaregiverContact } from "@/lib/caregiver-contact-cache";
 import type { CaregiverTimesheetSearch } from "@/lib/caregiver-timesheet-links";
 import { ActualDateTimeFields } from "./BabysitterTimesheetPresentation";
+import { useEditorDraftGuard } from "./EditorDraftGuard";
 
 export type CaregiverTab = "today" | "calendar" | "timesheets" | "settings";
 type ShiftForm = { original: WorkShift | null; client_id: string; start: string; end: string; notes: string; startOccurrence?: string | undefined; endOccurrence?: string | undefined; weekdays: string[]; until: string; scope: "only" | "future" };
@@ -87,7 +88,17 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
-  const [shiftForm, setShiftForm] = useState<ShiftForm | null>(null);
+  const [shiftForm, setShiftFormState] = useState<ShiftForm | null>(null);
+  const shiftDraftGuard = useEditorDraftGuard(shiftForm);
+  const setShiftForm = (next: ShiftForm | null) => {
+    if (next) shiftDraftGuard.change(next);
+    else shiftDraftGuard.reset(null);
+    setShiftFormState(next);
+  };
+  const beginShift = (initial: ShiftForm) => {
+    shiftDraftGuard.reset(initial);
+    setShiftFormState(initial);
+  };
   const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft; scheduleTouched?: boolean; expectedSchedule?: { frequency: string | null; anchor_date: string | null } } | null>(null);
   const editClient = (c: CaregiverClient) => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color, schedule: { frequency: (["weekly", "biweekly", "monthly"].includes(c.timesheet_frequency ?? "") ? c.timesheet_frequency : "") as ContactScheduleDraft["frequency"], anchor_date: c.timesheet_anchor ?? "" }, expectedSchedule: { frequency: c.timesheet_frequency ?? null, anchor_date: c.timesheet_anchor ?? null } });
   const [colorVersion, setColorVersion] = useState(0);
@@ -209,14 +220,14 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const clients = (workspace.data?.clients ?? []) as CaregiverClient[];
   const shifts = workspace.data?.shifts ?? [];
   const activeClients = clients.filter(c => !c.archived);
-  const openShift = (shift: WorkShift) => { if (!timezone) return; const series = workspace.data?.series.find(s => s.id === shift.series_id); setShiftForm({ original: shift, client_id: shift.client_id,
+  const openShift = (shift: WorkShift) => { if (!timezone) return; const series = workspace.data?.series.find(s => s.id === shift.series_id); beginShift({ original: shift, client_id: shift.client_id,
     start: workInput(shift.start_at, timezone), end: workInput(shift.end_at, timezone), notes: shift.notes ?? "", weekdays: series?.weekdays ?? [], until: series?.until_date ?? "", scope: "only" }); };
   const newShift = (start?: Date, end?: Date) => {
     if (!timezone) return;
     const a = workDate(start ?? Date.now(), timezone);
     if (!end) a.setHours(9, 0, 0, 0);
     const b = workDate(end ?? a.getTime() + 4 * 3600000, timezone);
-    setShiftForm({ original: null, client_id: activeClients[0]?.id ?? "", start: workDateInput(a),
+    beginShift({ original: null, client_id: activeClients[0]?.id ?? "", start: workDateInput(a),
       end: workDateInput(b), notes: "", weekdays: [], until: "", scope: "only",
       startOccurrence: new Date(a.getTime()).toISOString(), endOccurrence: new Date(b.getTime()).toISOString() });
   };
@@ -363,7 +374,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         </div>}
       </CaregiverCalendarStore>}
     </div>
-    <Dialog open={Boolean(shiftForm)} onOpenChange={open => { if (!open && !busy) setShiftForm(null); }}><DialogContent mobileViewportSafe className="min-w-0 max-h-[85dvh] overflow-y-auto sm:max-w-md"><DialogHeader className="shrink-0"><DialogTitle>{shiftForm?.original ? "Edit work shift" : "New work shift"}</DialogTitle><DialogDescription>{shiftForm?.original ? "Update this family’s scheduled shift." : "Schedule work for one family."}</DialogDescription></DialogHeader>
+    <Dialog open={Boolean(shiftForm)} onOpenChange={open => { if (!open) shiftDraftGuard.requestClose(() => setShiftForm(null), busy); }}><DialogContent mobileViewportSafe onEditorClose={() => shiftDraftGuard.requestClose(() => setShiftForm(null), busy)} className="min-w-0 max-h-[85dvh] overflow-y-auto sm:max-w-md"><DialogHeader className="shrink-0"><DialogTitle>{shiftForm?.original ? "Edit work shift" : "New work shift"}</DialogTitle><DialogDescription>{shiftForm?.original ? "Update this family’s scheduled shift." : "Schedule work for one family."}</DialogDescription></DialogHeader>
       {shiftForm && <form className="w-full min-w-0 shrink-0 space-y-4" onSubmit={e => { e.preventDefault(); void run(() => {
         if (!timezone) throw new Error("Your work time zone is not available.");
         const start_at = workInputInstant(shiftForm.start, timezone, shiftForm.original?.start_at, shiftForm.startOccurrence);
@@ -386,6 +397,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           if (original && window.confirm(shiftForm.scope === "future" && original.series_id ? "Delete this and future scheduled shifts? Individual exceptions and saved actual hours are preserved." : "Delete this work shift?")) void run(() => removeShift({ data: { id: original.id, version: original.version, scope: shiftForm.scope } }), "Shift deleted", () => setShiftForm(null));
         }}><Trash2 className="size-4" />Delete shift</Button> : <span />}<Button disabled={busy || !shiftForm.client_id} type="submit">{busy ? "Saving…" : "Save shift"}</Button></div>
       </form>}
+      {shiftDraftGuard.confirmation}
     </DialogContent></Dialog>
     <Dialog open={Boolean(clientForm)} onOpenChange={open => { if (!open && !busy) setClientForm(null); }}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>{clientForm?.id ? "Edit family contact" : "Add family contact"}</DialogTitle><DialogDescription>Private to your caregiver account.</DialogDescription></DialogHeader>
       {clientForm && <form className="space-y-4" onSubmit={e => { e.preventDefault(); void run(async () => {
