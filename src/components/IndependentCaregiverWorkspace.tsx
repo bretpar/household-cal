@@ -89,16 +89,6 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
   const [shiftForm, setShiftFormState] = useState<ShiftForm | null>(null);
-  const shiftDraftGuard = useEditorDraftGuard(shiftForm);
-  const setShiftForm = (next: ShiftForm | null) => {
-    if (next) shiftDraftGuard.change(next);
-    else shiftDraftGuard.reset(null);
-    setShiftFormState(next);
-  };
-  const beginShift = (initial: ShiftForm) => {
-    shiftDraftGuard.reset(initial);
-    setShiftFormState(initial);
-  };
   const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft; scheduleTouched?: boolean; expectedSchedule?: { frequency: string | null; anchor_date: string | null } } | null>(null);
   const editClient = (c: CaregiverClient) => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color, schedule: { frequency: (["weekly", "biweekly", "monthly"].includes(c.timesheet_frequency ?? "") ? c.timesheet_frequency : "") as ContactScheduleDraft["frequency"], anchor_date: c.timesheet_anchor ?? "" }, expectedSchedule: { frequency: c.timesheet_frequency ?? null, anchor_date: c.timesheet_anchor ?? null } });
   const [colorVersion, setColorVersion] = useState(0);
@@ -115,6 +105,31 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const zone = useQuery({ queryKey: ["caregiver-zone", identity.data], queryFn: () => loadTimezone(), enabled: Boolean(identity.data) });
   useEffect(() => { if (zone.data) setAnchor(current => current ? workDate(current, zone.data) : workDate(Date.now(), zone.data)); }, [zone.data]);
   const timezone = zone.data;
+  // Compare the values Save would use, not redundant occurrence timestamp hints.
+  const shiftDraftValues = (form: ShiftForm | null) => {
+    if (!form) return null;
+    const effectiveTime = (field: "start" | "end") => {
+      const selected = field === "start" ? form.startOccurrence : form.endOccurrence;
+      const original = field === "start" ? form.original?.start_at : form.original?.end_at;
+      try {
+        if (timezone) return Date.parse(workInputInstant(form[field], timezone, original, selected));
+      } catch { /* Unresolved or invalid inputs must still count as draft changes. */ }
+      return { input: form[field], occurrence: selected ?? null };
+    };
+    return { client_id: form.client_id, start: effectiveTime("start"), end: effectiveTime("end"),
+      notes: form.notes, weekdays: form.weekdays, until: form.until, scope: form.scope };
+  };
+  const shiftDraftGuard = useEditorDraftGuard(shiftDraftValues(shiftForm));
+  const setShiftForm = (next: ShiftForm | null) => {
+    const values = shiftDraftValues(next);
+    if (values) shiftDraftGuard.change(values);
+    else shiftDraftGuard.reset(null);
+    setShiftFormState(next);
+  };
+  const beginShift = (initial: ShiftForm) => {
+    shiftDraftGuard.reset(shiftDraftValues(initial));
+    setShiftFormState(initial);
+  };
   const anchor = selectedAnchor ?? new Date(0);
   const rangeAnchor = tab === "today" && timezone ? workDate(clock, timezone) : tab === "calendar" && view === "month" && !isMobile ? visibleMonth ?? anchor : anchor;
   // Calendar ranges cover the whole visible grid plus a buffer; one formula keeps prefetched and
