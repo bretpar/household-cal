@@ -6,10 +6,10 @@ vi.mock("@/lib/google/api.server", async (original) => ({
   ...await original<typeof import("@/lib/google/api.server")>(),
   getCalendar: vi.fn(), listCalendars: vi.fn(), listEvents: vi.fn(),
   getEventState: vi.fn(), findEventsByPrivateProperties: vi.fn(),
-  deleteEvent: vi.fn(), insertEvent: vi.fn(), patchEvent: vi.fn(), getEvent: vi.fn(),
+  deleteEvent: vi.fn(), insertEvent: vi.fn(), patchEvent: vi.fn(), getEvent: vi.fn(), moveEvent: vi.fn(),
 }));
 import * as google from "@/lib/google/api.server";
-import { pushEventDeletion, reconcileHousehold } from "@/lib/google/sync.server";
+import { pushEvent, pushEventDeletion, reconcileHousehold } from "@/lib/google/sync.server";
 import { replayOutbox, type OutboxRow } from "@/lib/google/outbox.server";
 
 // All operations below are in memory; no production sync or event changes.
@@ -98,6 +98,49 @@ beforeEach(() => {
   vi.mocked(google.listEvents).mockResolvedValue({ items: [], nextSyncToken: "fresh" });
 });
 afterEach(() => vi.unstubAllEnvs());
+describe("linked Google destination moves", () => {
+  function movedFixture() {
+    const tables = fixtures();
+    tables.calendar_sources.push({ id: "origin", family_id: "family", provider: "google", external_calendar_id: "origin-calendar", sync_status: "active", is_main: false, name: "Origin" });
+    tables.events.push({ id: "moved", family_id: "family", calendar_source_id: "healthy", title: "Moved event", start_at: "2026-12-07T17:00:00Z", end_at: "2026-12-07T18:00:00Z", all_day: false, location: null, notes: null, recurrence_rule: null, recurrence_until: null, excluded_dates: [], updated_at: "v1", event_members: [] });
+    tables.event_sync_links.push({ id: "link", family_id: "family", event_id: "moved", calendar_source_id: "origin", google_event_id: "remote", branch_key: "" });
+    let remote: Row = { id: "remote", etag: "before", extendedProperties: { private: { ofc_event_id: "moved", ofc_family_id: "family", ofc_branch_key: "", ofc_source_id: "origin" } } };
+    vi.mocked(google.getEventState).mockResolvedValue("live");
+    vi.mocked(google.moveEvent).mockResolvedValue({ id: "remote" });
+    vi.mocked(google.getEvent).mockImplementation(async () => remote as google.GoogleEvent);
+    vi.mocked(google.patchEvent).mockImplementation(async (_key, _calendar, id, body) => {
+      remote = { ...body, id, etag: "after" };
+      return { id };
+    });
+    return { tables, remote };
+  }
+  it.each(["new move", "already moved retry", "rediscovered linked move"])("repairs the exact origin marker for a %s", async (scenario) => {
+    const { tables, remote } = movedFixture();
+    if (scenario === "new move") vi.mocked(google.getEventState).mockResolvedValueOnce("missing");
+    if (scenario === "rediscovered linked move") {
+      vi.mocked(google.getEventState).mockResolvedValueOnce("live").mockResolvedValueOnce("missing");
+      vi.mocked(google.findEventsByPrivateProperties).mockResolvedValue([remote as google.GoogleEvent]);
+    }
+    expect(await pushEvent(database(tables), "family", "moved")).toEqual({ pushed: 1 });
+    expect(google.moveEvent).toHaveBeenCalledTimes(scenario === "new move" ? 1 : 0);
+    expect(google.insertEvent).not.toHaveBeenCalled();
+    expect(google.patchEvent).toHaveBeenCalledWith(expect.anything(), "healthy-calendar", "remote", expect.objectContaining({ extendedProperties: { private: expect.objectContaining({ ofc_source_id: "healthy" }) } }), "before");
+    expect(tables.event_sync_links[0]?.["calendar_source_id"]).toBe("healthy");
+    expect(tables.google_sync_outbox[0]?.["status"]).toBe("synced");
+  });
+  it.each(["ofc_event_id", "ofc_family_id", "ofc_branch_key", "ofc_source_id", "missing family", "different remote", "cancelled"])("withholds a moved-event patch for %s mismatch", async (field) => {
+    const { tables, remote } = movedFixture();
+    if (field === "missing family") delete remote["extendedProperties"].private.ofc_family_id;
+    else if (field === "different remote") remote["id"] = "unrelated";
+    else if (field === "cancelled") remote["status"] = "cancelled";
+    else remote["extendedProperties"].private[field] = "unrelated";
+    const result = await pushEvent(database(tables), "family", "moved");
+    expect(result).toMatchObject({ skipped: "Remote identity is not the intended live branch" });
+    expect(google.patchEvent).not.toHaveBeenCalled();
+    expect(tables.event_sync_links[0]?.["calendar_source_id"]).toBe("origin");
+    expect(tables.google_sync_outbox[0]?.["status"]).toBe("needs_attention");
+  });
+});
 describe("obsolete missing-event pushes", () => {
   it("retires an umbrella and verified absent branch through replay, idempotently", async () => {
     const tables = fixtures(); tables.google_sync_outbox.push(operation(), branch());

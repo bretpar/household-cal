@@ -1028,6 +1028,15 @@ export async function pushEvent(
       const props = (body["extendedProperties"] as { private: Record<string, string> }).private;
       props['ofc_source_id'] = target.id;
       const link = links.find((l) => l['branch_key'] === branch.key);
+      // Google move preserves private markers until PATCH. A retry may find the
+      // move already completed while the durable link still names its origin.
+      const hasVerifiedMoveOrigin = (remote: GoogleEvent) => {
+        const marker = remote.extendedProperties?.private;
+        return Boolean(link && link.calendar_source_id !== target.id
+          && remote.id === link.google_event_id && remote.status !== "cancelled"
+          && marker?.['ofc_event_id'] === eventId && marker['ofc_family_id'] === familyId
+          && marker['ofc_branch_key'] === branch.key && marker['ofc_source_id'] === link.calendar_source_id);
+      };
       const claim = await outbox.claimCreateIntent(admin, familyId, {
         eventId, branchKey: branch.key, calendarSourceId: target.id, externalCalendarId: calendarId, body,
       });
@@ -1059,7 +1068,7 @@ export async function pushEvent(
         const match = matches[0];
         if (match) {
           const sourceMarker = match.extendedProperties?.private?.['ofc_source_id'];
-          if (sourceMarker && sourceMarker !== target.id) throw new Error("Remote source marker mismatch");
+          if (sourceMarker && sourceMarker !== target.id && !hasVerifiedMoveOrigin(match)) throw new Error("Remote source marker mismatch");
           remoteId = match.id;
         } else {
           const legacyMatches = (await google.findEventsByPrivateProperties(conn.connectionKey, calendarId, {
@@ -1098,7 +1107,7 @@ export async function pushEvent(
       if (!remoteId) throw new Error("Google create identity was not confirmed");
       const remoteBefore = await google.getEvent(conn.connectionKey, calendarId, remoteId);
       const marker = remoteBefore.extendedProperties?.private;
-      if (remoteBefore.status === "cancelled" || (marker?.['ofc_event_id'] && marker['ofc_event_id'] !== eventId) || (marker?.['ofc_family_id'] && marker['ofc_family_id'] !== familyId) || (marker?.['ofc_branch_key'] !== undefined && marker['ofc_branch_key'] !== branch.key) || (marker?.['ofc_source_id'] && marker['ofc_source_id'] !== target.id)) throw new Error("Remote identity is not the intended live branch");
+      if (remoteBefore.status === "cancelled" || (marker?.['ofc_event_id'] && marker['ofc_event_id'] !== eventId) || (marker?.['ofc_family_id'] && marker['ofc_family_id'] !== familyId) || (marker?.['ofc_branch_key'] !== undefined && marker['ofc_branch_key'] !== branch.key) || (marker?.['ofc_source_id'] && marker['ofc_source_id'] !== target.id && !hasVerifiedMoveOrigin(remoteBefore))) throw new Error("Remote identity is not the intended live branch");
       if (legacyAdoption && !legacyMatchesBranch(remoteBefore, body)) throw new Error("Legacy branch identity changed before adoption");
       if (!link && !legacyAdoption && (!marker || marker['ofc_event_id'] !== eventId || marker['ofc_family_id'] !== familyId || marker['ofc_branch_key'] !== branch.key)) throw new Error("Unlinked remote adoption lacks exact identity");
       const patchBody = link && (isExceptionLink(link) || isInstanceEventId(link.google_event_id))
