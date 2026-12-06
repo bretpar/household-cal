@@ -31,7 +31,7 @@ const sameAssignment = (a: Assignment, b: Assignment) => JSON.stringify(a) === J
  * additions, removals). Publishing itself stays a separate explicit action —
  * no calendar, Google, or Timesheet writes happen here.
  */
-export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onUndoRemoval, onPublished }: {
+export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onResolve, onUndoRemoval, onPublished }: {
   familyId: string;
   month: string;
   draft: ScheduleDraft;
@@ -41,6 +41,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   members: FamilyMember[];
   timeZone: string;
   onClose: () => void;
+  onResolve: (shiftId: string) => void;
   onUndoRemoval: (id: string) => Promise<void>;
   onPublished: () => Promise<void>;
 }) {
@@ -198,7 +199,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   const conflictRow = (op: PublishPlanOp) => {
     const shift = shiftById.get(op.shiftId);
     return (
-      <li key={op.shiftId} className="space-y-0.5 px-3 py-1.5 text-xs">
+      <li key={op.shiftId} className="space-y-1.5 px-3 py-2 text-xs">
         <p className="flex flex-wrap items-center gap-x-1.5 font-semibold text-destructive">
           <AlertTriangle className="h-3 w-3 shrink-0" />
           <span className="tabular-nums">{shift ? shortDate(shift.date) : "Proposal"}</span>
@@ -206,8 +207,11 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
           {shift && <span className="font-normal tabular-nums">{shift.start}–{shift.end}</span>}
         </p>
         <p className="text-muted-foreground">
-          {op.reason ?? "This proposal conflicts with the current calendar."} Return to the builder to revise or remove it; the existing calendar shift stays unchanged.
+          {op.reason ?? "This proposal conflicts with the current calendar."} The existing calendar shift stays unchanged.
         </p>
+        <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={publishing} onClick={() => onResolve(op.shiftId)}>
+          Edit / Resolve
+        </Button>
       </li>
     );
   };

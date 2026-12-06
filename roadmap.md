@@ -64,3 +64,5 @@
 - [x] Keep event/shift editor backdrop taps blur-only and confirm explicit dirty-draft dismissal; leave unpublished
 - [x] Align Month navigation with visible section headings and preserve its month across view switches
 - [x] Use collision-aware first names in member filter pills; leave unpublished
+- [x] Clarify Schedule Builder add/edit/template actions and prevent duplicate insertions with an edit path
+- [x] Add conflict resolution navigation and confirmed Clear Draft; preserve publishing protections and leave unpublished

@@ -20,7 +20,7 @@ import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
 import { useScheduleDrag } from "@/hooks/use-schedule-drag";
 import { monthDates, shiftMonth, buildTemplate, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
-  editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, scheduleProposalTone, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
+  editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
 import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
 
@@ -69,6 +69,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const [message, setMessage] = useState(""); const [conflict, setConflict] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false); const [editing, setEditing] = useState<ProposedShift | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [highlightedShiftId, setHighlightedShiftId] = useState<string | null>(null);
   const [coverageOpen, setCoverageOpen] = useState(false);
   const [coverageDate, setCoverageDate] = useState<string | null>(null);
   const [gapPopoverDate, setGapPopoverDate] = useState<string | null>(null);
@@ -201,8 +202,14 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       <div className="flex items-center gap-3"><Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => leave(() => changeMonth(shiftMonth(month, -1)))}><ChevronLeft /></Button>
         <div className="min-w-52 text-center"><h2 className="text-xl font-bold">{labelDate(`${month}-01`, { month: "long", year: "numeric" })}</h2><p className="text-xs text-muted-foreground">{data.timeZone} · Private draft{dirty ? " · Unsaved" : revision ? ` · Revision ${revision}` : ""}</p></div>
         <Button variant="ghost" size="icon" aria-label="Next month" onClick={() => leave(() => changeMonth(shiftMonth(month, 1)))}><ChevronRight /></Button></div>
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => leave(() => modify({ shifts: [] }))}>Start Blank</Button>
-        <Button variant="outline" disabled={busy} onClick={() => setTemplateOpen(true)}>Build from Template</Button>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => {
+          if (window.confirm("Clear this draft? Unpublished draft changes will be discarded. Published calendar events will remain unchanged.")) {
+            setEditing(null);
+            setHighlightedShiftId(null);
+            modify({ shifts: [] });
+          }
+        }}>Clear Draft</Button>
+        <Button variant="outline" disabled={busy} onClick={() => setTemplateOpen(true)}>Add from Template</Button>
         <Button disabled={busy || conflict || (!dirty && revision > 0)} onClick={() => void saveDraft()}><Save className="h-4 w-4" />Save Draft</Button></div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex gap-4"><span className="text-member-sky-ink">● Existing</span><span className="text-member-sage-ink">● New</span><span className="text-member-amber-ink">● Modified</span></div><div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => { setCoverageDate(null); setCoverageOpen(true); }}><ShieldCheck className="h-4 w-4" />Check Coverage</Button><Button variant="outline" disabled={busy} onClick={() => void openReview()}><LockKeyhole className="h-4 w-4" />Review Schedule</Button></div></div>
@@ -212,7 +219,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       {weekdays.map(d => <div key={d} className="border-b border-r border-border bg-surface-muted px-2 py-2 text-xs font-semibold">{d}</div>)}
       {Array.from({ length: new Date(`${month}-01T12:00:00Z`).getUTCDay() }, (_, i) => <div key={`empty-${i}`} className="border-b border-r border-border bg-surface-muted/50" />)}
       {dates.map(date => <div key={date} onDragOver={event => { if (!isPast(date)) drag.over(event, date); }} onDrop={event => { if (!isPast(date)) drag.drop(event, date); }} className={cn("flex min-h-40 min-w-0 flex-col gap-1.5 border-b border-r border-border p-2", isPast(date) && "bg-surface-muted/40", drag.dropDate === date && "bg-accent ring-2 ring-inset ring-ring")}>
-        <div className="flex items-center justify-between">{isPast(date) ? <><span className="px-2 text-sm text-muted-foreground">{Number(date.slice(8))}</span><LockKeyhole className="h-3 w-3 text-muted-foreground" aria-label="Past date, view only" /></> : <><Button variant="ghost" size="sm" className="h-7 px-2" aria-label={`Add proposed shift on ${date}`} onClick={() => setEditing(newShift(date))}>{Number(date.slice(8))}</Button><Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`New shift on ${date}`} onClick={() => setEditing(newShift(date))}><Plus className="h-3 w-3" /></Button></>}</div>
+        <div className="flex items-center justify-between">{isPast(date) ? <><span className="px-2 text-sm text-muted-foreground">{Number(date.slice(8))}</span><LockKeyhole className="h-3 w-3 text-muted-foreground" aria-label="Past date, view only" /></> : <><Button variant="ghost" size="sm" className="h-7 px-2" aria-label={`Add Shift on ${date}`} onClick={() => setEditing(newShift(date))}>{Number(date.slice(8))}</Button><Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Add Shift on ${date}`} onClick={() => setEditing(newShift(date))}><Plus className="h-3 w-3" /></Button></>}</div>
         {existing.filter(s => s.date <= date && s.endDate >= date && !(!historical && (draft.shifts.some(p => represents(p, s)) || pendingRemovals.some(p => represents(p, s))))).map(s => <article key={s.key} draggable={!isPast(s.date) && !s.allDay && s.date === s.endDate && s.start < s.end && !draft.shifts.some(p => represents(p, s))} onDragStart={event => { dragClickUntil.current = Infinity; drag.start(event, s.key); }} onDragEnd={() => { drag.end(); dragClickUntil.current = Date.now() + 250; }} className="rounded-md border border-member-sky bg-member-sky-soft p-2 text-member-sky-ink"><Button variant="ghost" draggable={false} disabled={draft.shifts.some(p => represents(p, s))}
           className="h-auto w-full min-w-0 justify-start whitespace-normal p-0 text-left text-xs font-bold underline disabled:opacity-100" title={s.title} aria-label={`Edit ${s.title} on ${date}`}
           onClick={() => { if (Date.now() >= dragClickUntil.current) editExisting(s); }}><span className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]">{s.title}</span></Button>
@@ -252,13 +259,51 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       {historical && <p className="text-xs text-muted-foreground">Past month · view only. Correct hours through Timesheets.</p>}
     </section>
     {pendingRemovals.length > 0 && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Shifts to Remove</h3>
-      {pendingRemovals.map(s => <div key={s.id} className="flex items-center justify-between gap-2 text-xs"><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => modify(undoDraftRemoval(draftRef.current, s.id))}>Undo deletion</Button></div>)}
+      {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => { setHighlightedShiftId(null); modify(undoDraftRemoval(draftRef.current, s.id)); }}>Undo deletion</Button></div>)}
     </section>}
     <TemplateDialog open={templateOpen} onOpenChange={setTemplateOpen} caregivers={caregivers} templates={data.templates}
-      onBuild={(t) => { modify(appendProposals(draftRef.current, buildTemplate(month, t, () => crypto.randomUUID()).filter(x => !isPast(x.date)), existing)); setTemplateOpen(false); }}
+      onBuild={(t) => {
+        const additions = buildTemplate(month, t, () => crypto.randomUUID()).filter(x => !isPast(x.date));
+        const current = draftRef.current;
+        const next = appendProposals(current, additions, existing);
+        const added = next.shifts.length - current.shifts.length;
+        const skipped = additions.length - added;
+        if (added > 0) modify(next);
+        setTemplateOpen(false);
+        setMessage(skipped > 0
+          ? added > 0
+            ? `Added ${added} ${added === 1 ? "shift" : "shifts"}. ${skipped} already existed and ${skipped === 1 ? "was" : "were"} not duplicated; select an existing shift card to edit it.`
+            : "No shifts added. Matching shifts already exist; select an existing shift card to edit it."
+          : added > 0 ? `Added ${added} ${added === 1 ? "shift" : "shifts"} from the template.` : "No shifts added for this month.");
+      }}
       onSave={async (name, content) => { await saveTemplate({ data: { familyId, name, content } }); }} />
     {editing && <ShiftDialog key={editing.id} timeZone={data.timeZone} shift={editing} month={month} caregivers={caregivers} onClose={() => setEditing(null)}
-      onSave={s => { if (isPast(s.date)) { setMessage("Past dates are read-only."); return; } command({ kind: "keep", shift: s }); setEditing(null); }}
+      isNew={!editing.existing && !draft.shifts.some(s => s.id === editing.id)}
+      onSave={s => {
+        if (isPast(s.date)) { setMessage("Past dates are read-only."); return null; }
+        const current = draftRef.current;
+        if (!s.existing && !current.shifts.some(x => x.id === s.id)) {
+          const next = appendProposals(current, [s], existing);
+          if (!next.shifts.some(x => x.id === s.id)) {
+            const duplicate = current.shifts.find(p => sameIdentity(s, p) || sameSlot(s, p))
+              ?? existing.find(e => !current.shifts.some(p => sameIdentity(p, e)) && (sameIdentity(s, e) || sameSlot(s, e)));
+            if (duplicate) return duplicate;
+            setMessage("This shift already exists. Select its shift card to edit it.");
+            return null;
+          }
+          modify(next);
+          setEditing(null);
+          return null;
+        }
+        command({ kind: "keep", shift: s });
+        setEditing(null);
+        return null;
+      }}
+      onEditDuplicate={duplicate => {
+        setMessage("");
+        if ("key" in duplicate) editExisting(duplicate);
+        else setEditing(duplicate);
+      }}
       onRemove={isPast(editing.date) || (!!editing.existing && isPast(formatInTimeZone(editing.existing.startAt, data.timeZone, "yyyy-MM-dd"))) ? undefined : () => deleteShift(editing)}
       viewOnly={isPast(editing.date) || (!!editing.existing && isPast(formatInTimeZone(editing.existing.startAt, data.timeZone, "yyyy-MM-dd")))} minDate={today}
       readOnly={!!editing.existing && existing.some(s => represents(editing, s) && (s.allDay || s.date !== s.endDate))} />}
@@ -268,7 +313,17 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         if (next.shifts.some(x => x.id === shift.id)) modify(next); else setMessage("That shift is already in the draft or on the calendar."); }}
       onDraft={(kind, value) => modify(kind === "ignore" ? ignoreSuggestion(draftRef.current, value) : setNoCare(draftRef.current, value, kind === "noCare"))}
       onSettingsSaved={async () => { await reload(); }} />}
-    {reviewOpen && <ScheduleReviewDialog familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onUndoRemoval={async id => {
+    {reviewOpen && <ScheduleReviewDialog familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onResolve={id => {
+        setReviewOpen(false);
+        const shift = draftRef.current.shifts.find(s => s.id === id);
+        if (shift) {
+          setHighlightedShiftId(null);
+          setEditing(shift);
+          return;
+        }
+        setHighlightedShiftId(id);
+        requestAnimationFrame(() => document.querySelector(`[data-shift-id="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+      }} onUndoRemoval={async id => {
         modify(undoDraftRemoval(draftRef.current, id));
         if (!(await saveDraft(true))) throw new Error("Undo could not be saved. Your changes are preserved in the builder.");
       }} onPublished={async () => { const saved = await reload(); acceptSaved(saved); }} />}
@@ -278,27 +333,72 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
 export function CaregiverSelect({ value, onChange, caregivers }: { value: Assignment; onChange: (a: Assignment) => void; caregivers: FamilyMember[] }) {
   return <div className={fieldClass}><label>Caregiver</label><Select value={value.kind === "caregiver" ? value.family_member_id : value.kind} onValueChange={v => onChange(v === "none" ? { kind: "none" } : v === "other" ? { kind: "other", name: "" } : { kind: "caregiver", family_member_id: v })}><SelectTrigger aria-label="Caregiver"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{caregivers.map(m => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}<SelectItem value="other">Other</SelectItem></SelectContent></Select>{value.kind === "other" && <Input aria-label="Other caregiver name" placeholder="Caregiver name" maxLength={100} value={value.name} onChange={e => onChange({ kind: "other", name: e.target.value })} />}</div>;
 }
-function ShiftDialog({ shift, month, timeZone, caregivers, onClose, onSave, onRemove, readOnly: lockedShape = false, viewOnly = false, minDate }: { shift: ProposedShift; month: string; timeZone: string; caregivers: FamilyMember[]; onClose: () => void; onSave: (s: ProposedShift) => void; onRemove: (() => void) | undefined; readOnly?: boolean; viewOnly?: boolean; minDate?: string }) {
-  const readOnly = lockedShape || viewOnly; const minDay = minDate && minDate > `${month}-01` ? minDate : `${month}-01`;
-  const [value, setValue] = useState(shift); const [error, setError] = useState("");
+function ShiftDialog({ shift, month, timeZone, caregivers, isNew, onClose, onSave, onEditDuplicate, onRemove, readOnly: lockedShape = false, viewOnly = false, minDate }: {
+  shift: ProposedShift;
+  month: string;
+  timeZone: string;
+  caregivers: FamilyMember[];
+  isNew: boolean;
+  onClose: () => void;
+  onSave: (s: ProposedShift) => ProposedShift | ExistingShift | null | void;
+  onEditDuplicate: (shift: ProposedShift | ExistingShift) => void;
+  onRemove: (() => void) | undefined;
+  readOnly?: boolean;
+  viewOnly?: boolean;
+  minDate?: string;
+}) {
+  const readOnly = lockedShape || viewOnly;
+  const minDay = minDate && minDate > `${month}-01` ? minDate : `${month}-01`;
+  const [value, setValue] = useState(shift);
+  const [error, setError] = useState("");
+  const [duplicate, setDuplicate] = useState<ProposedShift | ExistingShift | null>(null);
   const changeStart = (date: string, start: string) => {
     try {
       const end = endAfterStartChange(workInputInstant(`${value.date}T${value.start}`, timeZone), workInputInstant(`${value.date}T${value.end}`, timeZone), workInputInstant(`${date}T${start}`, timeZone));
-      setValue({ ...value, date, start, end: clampSameDayEnd(date, end ? workInput(end, timeZone) : null) }); setError("");
+      setValue({ ...value, date, start, end: clampSameDayEnd(date, end ? workInput(end, timeZone) : null) });
+      setError("");
     } catch { setValue({ ...value, date, start }); }
   };
-  return <Dialog open onOpenChange={v => { if (!v) onClose(); }}><DialogContent><DialogHeader><DialogTitle>{viewOnly ? "Shift details" : shift.existing ? "Propose a change" : "Proposed shift"}</DialogTitle></DialogHeader><form className="space-y-4" onSubmit={e => { e.preventDefault(); try { const parsed = draftSchema.parse({ shifts: [value] }); const s = parsed.shifts[0]; if (s) onSave(s); } catch { setError("Enter a name, caregiver, and valid same-day start/end times."); } }}><fieldset disabled={readOnly} className="space-y-4"><label className={cn(fieldClass, "block")}>Title<Input value={value.title} maxLength={200} onChange={e => setValue({ ...value, title: e.target.value })} required /></label><label className={cn(fieldClass, "block")}>Date<Input type="date" min={minDay} max={monthDates(month).at(-1)} value={value.date} onChange={e => changeStart(e.target.value, value.start)} required /></label><div className="grid grid-cols-2 gap-3">{(["start", "end"] as const).map(k => <label key={k} className={fieldClass}>{k === "start" ? "Start" : "End"}<Input type="time" value={value[k]} onChange={e => k === "start" ? changeStart(value.date, e.target.value) : setValue({ ...value, end: e.target.value })} required /></label>)}</div><CaregiverSelect value={value.assignment} onChange={a => setValue({ ...value, assignment: a })} caregivers={caregivers} /></fieldset>{viewOnly ? <p className="text-xs text-muted-foreground">Past dates are view only. Correct historical hours through Timesheets.</p> : lockedShape && <p className="text-xs text-muted-foreground">Only deletion of this selected shift is available here.</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-between gap-2">{onRemove ? <Button type="button" variant="ghost" onClick={onRemove}><Trash2 className="h-4 w-4" />Delete Shift</Button> : <span />}<Button type="submit" disabled={readOnly}>Keep proposal</Button></div></form></DialogContent></Dialog>;
+  return <Dialog open onOpenChange={v => { if (!v) onClose(); }}><DialogContent>
+    <DialogHeader><DialogTitle>{viewOnly ? "Shift details" : isNew ? "Add Shift" : "Edit Shift"}</DialogTitle></DialogHeader>
+    <form className="space-y-4" onSubmit={e => {
+      e.preventDefault();
+      try {
+        const parsed = draftSchema.parse({ shifts: [value] });
+        const s = parsed.shifts[0];
+        if (!s) return;
+        const existingDuplicate = onSave(s);
+        if (existingDuplicate) {
+          setDuplicate(existingDuplicate);
+          setError("This shift already exists. Edit the existing shift instead of adding a duplicate.");
+        } else setDuplicate(null);
+      } catch {
+        setDuplicate(null);
+        setError("Enter a name, caregiver, and valid same-day start/end times.");
+      }
+    }}>
+      <fieldset disabled={readOnly} className="space-y-4">
+        <label className={cn(fieldClass, "block")}>Title<Input value={value.title} maxLength={200} onChange={e => setValue({ ...value, title: e.target.value })} required /></label>
+        <label className={cn(fieldClass, "block")}>Date<Input type="date" min={minDay} max={monthDates(month).at(-1)} value={value.date} onChange={e => changeStart(e.target.value, value.start)} required /></label>
+        <div className="grid grid-cols-2 gap-3">{(["start", "end"] as const).map(k => <label key={k} className={fieldClass}>{k === "start" ? "Start" : "End"}<Input type="time" value={value[k]} onChange={e => k === "start" ? changeStart(value.date, e.target.value) : setValue({ ...value, end: e.target.value })} required /></label>)}</div>
+        <CaregiverSelect value={value.assignment} onChange={a => setValue({ ...value, assignment: a })} caregivers={caregivers} />
+      </fieldset>
+      {viewOnly ? <p className="text-xs text-muted-foreground">Past dates are view only. Correct historical hours through Timesheets.</p> : lockedShape && <p className="text-xs text-muted-foreground">Only deletion of this selected shift is available here.</p>}
+      {error && <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error}</p>{duplicate && <Button type="button" variant="outline" size="sm" onClick={() => onEditDuplicate(duplicate)}>Edit existing shift</Button>}</div>}
+      <div className="flex justify-between gap-2">{onRemove ? <Button type="button" variant="ghost" onClick={onRemove}><Trash2 className="h-4 w-4" />Delete Shift</Button> : <span />}<Button type="submit" disabled={readOnly}>{isNew ? "Add Shift" : "Save Changes"}</Button></div>
+    </form>
+  </DialogContent></Dialog>;
 }
 function TemplateDialog({ open, onOpenChange, caregivers, templates, onBuild, onSave }: { open: boolean; onOpenChange: (v: boolean) => void; caregivers: FamilyMember[]; templates: WorkspaceData["templates"]; onBuild: (t: ScheduleTemplate) => void; onSave: (name: string, t: ScheduleTemplate) => Promise<void> }) {
   const [value, setValue] = useState<ScheduleTemplate>({ assignment: { kind: "none" }, weekdays: [1,2,3,4,5].map(day => ({ day, start: "09:00", end: "17:00" })) });
   const [name, setName] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(templates);
-  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>Build from Template</DialogTitle></DialogHeader><div className="space-y-4">
+  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>Add from Template</DialogTitle></DialogHeader><div className="space-y-4">
     {saved.length > 0 && <Select onValueChange={id => { const t = saved.find(t => t.id === id); if (t) { setValue(t.content); setName(t.name); } }}><SelectTrigger aria-label="Saved templates"><SelectValue placeholder="Choose a saved template" /></SelectTrigger><SelectContent>{saved.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select>}
     <div className="space-y-2">{weekdays.map((day, i) => { const row = value.weekdays.find(w => w.day === i); return <div key={day} className="grid grid-cols-1 items-center gap-2 min-[400px]:grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)_minmax(9rem,auto)] sm:gap-3"><label className="flex min-[400px]:col-span-2 min-w-0 items-center gap-2 text-sm sm:col-span-1"><Checkbox checked={!!row} onCheckedChange={checked => setValue({ ...value, weekdays: checked ? [...value.weekdays, { day: i, start: "09:00", end: "17:00" }] : value.weekdays.filter(w => w.day !== i) })} />{day}</label>{(["start", "end"] as const).map(k => <Input key={k} type="time" className="w-full min-w-0 px-2 tabular-nums sm:min-w-[9rem] sm:px-3" aria-label={`${day} ${k}`} disabled={!row} value={row?.[k] ?? "09:00"} onChange={e => setValue({ ...value, weekdays: value.weekdays.map(w => w.day === i ? { ...w, [k]: e.target.value } : w) })} />)}</div>; })}</div>
     <CaregiverSelect value={value.assignment} onChange={assignment => setValue({ ...value, assignment })} caregivers={caregivers} />
     <label className={cn(fieldClass, "block")}>Template name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
     {error && <p role="status" className="text-sm text-destructive">{error}</p>}
-    <div className="flex justify-between gap-2"><Button variant="outline" disabled={busy || !name.trim()} onClick={async () => { setBusy(true); try { const t = templateSchema.parse(value); await onSave(name, t); setSaved([...saved, { id: `local-${Date.now()}`, name, revision: 1, content: t }]); setError("Template saved."); } catch { setError("Template could not be saved. Check weekdays, times, and caregiver."); } finally { setBusy(false); } }}>Save reusable template</Button><Button disabled={busy} onClick={() => { try { onBuild(templateSchema.parse(value)); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Add proposed shifts</Button></div>
+    <div className="flex justify-between gap-2"><Button variant="outline" disabled={busy || !name.trim()} onClick={async () => { setBusy(true); try { const t = templateSchema.parse(value); await onSave(name, t); setSaved([...saved, { id: `local-${Date.now()}`, name, revision: 1, content: t }]); setError("Template saved."); } catch { setError("Template could not be saved. Check weekdays, times, and caregiver."); } finally { setBusy(false); } }}>Save reusable template</Button><Button disabled={busy} onClick={() => { try { onBuild(templateSchema.parse(value)); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Add Shifts from Template</Button></div>
   </div></DialogContent></Dialog>;
 }
