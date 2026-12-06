@@ -74,3 +74,4 @@
 - [x] Add previewed bulk draft selection/changes with one Undo/Redo action and existing publication/timesheet safeguards; leave unpublished
 - [x] Restrict saved template writes and server-computed bulk changes to Owners without narrowing ordinary Editor scheduling
 - [x] Preserve failed-publication draft history and safely fence/reconcile partial publication; leave unpublished
+- [x] Align household bulk draft editing with Owner/Editor roles while preserving private and connected caregiver permissions

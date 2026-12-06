@@ -247,7 +247,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" title="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button>
         <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Redo draft change" title="Redo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.future.length === 0} onClick={() => travelHistory("redo")}><Redo2 className="h-4 w-4" /></Button>
-        {role === "owner" && <Button variant="outline" disabled={busy || conflict || historical} onClick={() => setBulkOpen(true)}><ListChecks className="h-4 w-4" />Bulk Edit</Button>}
+        {canBuildSchedule(role) && <Button variant="outline" disabled={busy || conflict || historical} onClick={() => setBulkOpen(true)}><ListChecks className="h-4 w-4" />Bulk Edit</Button>}
         <Button variant="outline" disabled={busy} onClick={() => {
           if (window.confirm("Clear this draft? Unpublished draft changes will be discarded. Published calendar events will remain unchanged.")) {
             setEditing(null);
@@ -307,8 +307,8 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     {pendingRemovals.length > 0 && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Shifts to Remove</h3>
       {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => { setHighlightedShiftId(null); modify(undoDraftRemoval(draftRef.current, s.id)); }}>Undo deletion</Button></div>)}
     </section>}
-    {bulkOpen && role === "owner" && <BulkShiftDialog month={month} today={today} draft={draft} existing={existing} mapped={data.publishedEvents} protectedOccurrences={data.protectedOccurrences} caregivers={caregivers} assignmentLabel={assignmentLabel} onClose={() => setBulkOpen(false)} onApply={async (preview, selected, operation) => {
-      if (busy || conflict || role !== "owner") throw new Error("Resolve the draft conflict before bulk editing.");
+    {bulkOpen && canBuildSchedule(role) && <BulkShiftDialog month={month} today={today} draft={draft} existing={existing} mapped={data.publishedEvents} protectedOccurrences={data.protectedOccurrences} caregivers={caregivers} assignmentLabel={assignmentLabel} onClose={() => setBulkOpen(false)} onApply={async (preview, selected, operation) => {
+      if (busy || conflict || !canBuildSchedule(role)) throw new Error("Resolve the draft conflict before bulk editing.");
       const snapshot = draftRef.current;
       setBusy(true);
       try {

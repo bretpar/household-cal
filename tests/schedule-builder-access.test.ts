@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canBuildSchedule } from "@/lib/schedule-builder";
-import { requireScheduleOwnerRole } from "@/lib/schedule-bulk";
+import { requireScheduleDraftRole, requireScheduleOwnerRole } from "@/lib/schedule-bulk";
 
 /**
  * The Babysitter Schedule workspace is open to household Owners and Editors
@@ -21,15 +21,21 @@ describe("canBuildSchedule", () => {
   });
 });
 
-describe("saved template and bulk authorization", () => {
-  it("allows only a verified Owner regardless of operation label", () => {
+describe("schedule draft and saved template authorization", () => {
+  it("allows Owners and Editors to make individual and bulk draft changes", () => {
+    expect(() => requireScheduleDraftRole("owner")).not.toThrow();
+    expect(() => requireScheduleDraftRole("editor")).not.toThrow();
+  });
+  it("rejects Viewers, caregivers and unknown roles from household drafts", () => {
+    for (const role of ["viewer", null, undefined] as const) {
+      expect(() => requireScheduleDraftRole(role)).toThrow("Only a household Owner or Editor");
+    }
+    expect(() => requireScheduleDraftRole("caregiver" as never)).toThrow("Only a household Owner or Editor");
+  });
+  it("keeps saved template management Owner-only", () => {
     expect(() => requireScheduleOwnerRole("owner")).not.toThrow();
     for (const role of ["editor", "viewer", null, undefined]) {
       expect(() => requireScheduleOwnerRole(role)).toThrow("Only a household Owner");
     }
-  });
-  it("retains Editor access to ordinary scheduling and template application", () => {
-    expect(canBuildSchedule("editor")).toBe(true);
-    expect(() => requireScheduleOwnerRole("editor")).toThrow();
   });
 });

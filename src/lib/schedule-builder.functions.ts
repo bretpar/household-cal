@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { loadFamilyBundle, type Db } from "@/lib/calendar-ops";
 import { type ReferencedEvent, draftSchema, monthSchema, templateSchema, templateAssignments, monthDates, existingMonthShifts, type Assignment, type ScheduleDraft, type ScheduleTemplate } from "@/lib/schedule-builder";
-import { bulkCandidates, bulkOperationSchema, previewBulkChange, requireScheduleOwnerRole } from "@/lib/schedule-bulk";
+import { bulkCandidates, bulkOperationSchema, previewBulkChange, requireScheduleDraftRole, requireScheduleOwnerRole } from "@/lib/schedule-bulk";
 import { sameDraft } from "@/lib/schedule-draft-history";
 import { importRange, sourceHealth, visibilityHealth, type CoverageSettings, type ParentCalendar } from "@/lib/smart-coverage";
 import type { supabase } from "@/integrations/supabase/client";
@@ -12,7 +12,8 @@ const scope = z.object({ familyId: z.uuid(), month: monthSchema });
 
 async function owner(db: Client, userId: string, familyId: string, ownerOnly = false) {
   const { data, error } = await db.from("family_users").select("role").eq("family_id", familyId).eq("user_id", userId).single();
-  if (error || (data?.role !== "owner" && data?.role !== "editor")) throw new Error("Only a household Owner or Editor can use schedule drafts.");
+  if (error) throw new Error("Only a household Owner or Editor can use schedule drafts.");
+  requireScheduleDraftRole(data?.role);
   if (ownerOnly) requireScheduleOwnerRole(data.role);
 }
 async function validateAssignments(db: Client, familyId: string, assignments: Assignment[]) {
@@ -65,13 +66,13 @@ async function loadWorkspace(db: Client, userId: string, data: z.infer<typeof sc
       lineage: Object.fromEntries((lineage.data ?? []).map(e => [e.id, { split_from_event_id: e.split_from_event_id, split_from_date: e.split_from_date }])),
     };
 }
-/** Owner authorization is unconditional, independent of operation labels or selection size. */
+/** Owner/Editor authorization is unconditional, independent of operation labels or selection size. */
 export const applyScheduleBulkChange = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(data => scope.extend({ content: draftSchema, revision: z.number().int().nonnegative(),
     selected: z.array(z.string()).min(1).max(1000), operation: bulkOperationSchema, preview: draftSchema,
     proposalIds: z.record(z.string(), z.uuid()) }).parse(data))
   .handler(async ({ data, context }) => {
-    await owner(context.supabase, context.userId, data.familyId, true);
+    await owner(context.supabase, context.userId, data.familyId);
     const workspace = await loadWorkspace(context.supabase, context.userId, data);
     if ((workspace.draft?.revision ?? 0) !== data.revision) throw new Error("The saved draft changed. Reload before bulk editing.");
     if (data.content.shifts.some(s => !s.date.startsWith(`${data.month}-`)) || (data.content.removals ?? []).some(s => !s.date.startsWith(`${data.month}-`))) throw new Error("Every proposal must be inside the selected month.");

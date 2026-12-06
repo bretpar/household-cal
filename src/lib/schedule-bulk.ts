@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assignmentSchema, deleteDraftShift, draftSchema, existingToProposal, proposalConflictReason, proposalOrphaned, sameIdentity, sameSlot, shiftSchema, type Assignment, type ExistingShift, type ProposedShift, type ScheduleDraft } from "@/lib/schedule-builder";
+import { assignmentSchema, canBuildSchedule, deleteDraftShift, draftSchema, existingToProposal, proposalConflictReason, proposalOrphaned, sameIdentity, sameSlot, shiftSchema, type Assignment, type ExistingShift, type ProposedShift, type ScheduleDraft } from "@/lib/schedule-builder";
 
 export const bulkOperationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("assign"), assignment: assignmentSchema }),
@@ -8,8 +8,12 @@ export const bulkOperationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("remove") }),
 ]);
 
+export function requireScheduleDraftRole(role: Parameters<typeof canBuildSchedule>[0]) {
+  if (!canBuildSchedule(role)) throw new Error("Only a household Owner or Editor can use schedule drafts.");
+}
+
 export function requireScheduleOwnerRole(role: string | null | undefined) {
-  if (role !== "owner") throw new Error("Only a household Owner can manage saved templates or bulk edit shifts.");
+  if (role !== "owner") throw new Error("Only a household Owner can manage saved templates.");
 }
 
 export type BulkOperation =
