@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, Undo2, Redo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,6 +23,7 @@ import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, reso
   editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
 import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
+import { createDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange, sameDraft, type ScheduleDraftHistory } from "@/lib/schedule-draft-history";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const fieldClass = "space-y-1 text-sm font-medium";
@@ -81,15 +82,25 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const [gapPopoverDate, setGapPopoverDate] = useState<string | null>(null);
   const draftRef = useRef(draft); const dirtyRef = useRef(false); const savingRef = useRef(false);
   const revisionRef = useRef(revision); const reviewingRef = useRef(false);
+  const historyScope = `${familyId}:${month}`;
+  const [history, setHistory] = useState(() => createDraftHistory(historyScope, draft));
+  const historyRef = useRef(history);
+  const savedDraftRef = useRef(draft);
+  const updateHistory = (next: ScheduleDraftHistory) => { historyRef.current = next; setHistory(next); };
   const dragClickUntil = useRef(0);
-  const acceptSaved = (saved: WorkspaceData) => {
+  const acceptSaved = (saved: WorkspaceData, resetHistory = false) => {
     const content = saved.draft?.content ?? { shifts: [] };
+    const externalReplacement = (saved.draft?.revision ?? 0) !== revisionRef.current || !sameDraft(savedDraftRef.current, content);
+    updateHistory(replaceDraftHistory(historyRef.current, historyScope, content, resetHistory || externalReplacement));
+    savedDraftRef.current = content;
     draftRef.current = content; dirtyRef.current = false;
     revisionRef.current = saved.draft?.revision ?? 0;
     setDraft(content); setRevision(revisionRef.current); setDirty(false); setConflict(false); setMessage("");
   };
   useEffect(() => {
     if (savingRef.current) return;
+    // A cached pre-save response is not an external draft replacement.
+    if ((data.draft?.revision ?? 0) < revisionRef.current) return;
     if (!dirtyRef.current) acceptSaved(data);
     else if ((data.draft?.revision ?? 0) !== revision) {
       setConflict(true); setMessage("Another Owner saved this month. Your local changes are preserved. Reload the saved draft to discard them.");
@@ -115,7 +126,21 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     new: "border-member-sage bg-member-sage-soft text-member-sage-ink",
     conflict: "border-destructive bg-destructive/10 text-destructive",
   })[scheduleProposalTone(s, existing, draft.shifts, data.publishedEvents)];
-  const modify = (next: ScheduleDraft) => { draftRef.current = next; dirtyRef.current = true; setDraft(next); setDirty(true); setMessage(""); };
+  const showDraft = (next: ScheduleDraft) => {
+    draftRef.current = next; dirtyRef.current = !sameDraft(next, savedDraftRef.current);
+    setDraft(next); setDirty(dirtyRef.current); setMessage("");
+  };
+  const modify = (next: ScheduleDraft) => {
+    const changed = recordDraftChange(historyRef.current, next);
+    if (changed === historyRef.current) return;
+    updateHistory(changed); showDraft(changed.present);
+  };
+  const travelHistory = (direction: "undo" | "redo") => {
+    if (savingRef.current || reviewingRef.current || reviewOpen || editing || templateOpen || coverageOpen || conflict) return;
+    const next = direction === "undo" ? undoDraftChange(historyRef.current) : redoDraftChange(historyRef.current);
+    if (next === historyRef.current) return;
+    updateHistory(next); showDraft(next.present); setHighlightedShiftId(null);
+  };
   const command = (action: ScheduleCommand) => {
     try { modify(editSchedule(draftRef.current, month, action)); }
     catch (e) { setMessage(e instanceof Error ? e.message : "Proposal could not be changed."); }
@@ -163,6 +188,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
           return false;
         }
         revisionRef.current = result.revision;
+        savedDraftRef.current = submitted;
         setRevision(result.revision); setConflict(false);
         const unchanged = draftRef.current === submitted;
         dirtyRef.current = !unchanged; setDirty(!unchanged);
@@ -190,7 +216,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     if (savingRef.current || (dirtyRef.current && !window.confirm("Discard unsaved draft changes?"))) return;
     savingRef.current = true; setBusy(true);
     const snapshot = draftRef.current;
-    try { const saved = await reload(); if (draftRef.current === snapshot) { acceptSaved(saved); setEditing(null); } }
+    try { const saved = await reload(); if (draftRef.current === snapshot) { acceptSaved(saved, true); setEditing(null); } }
     catch (e) { setMessage(e instanceof Error ? e.message : "Draft could not be loaded."); }
     finally { savingRef.current = false; setBusy(false); }
   }
@@ -208,7 +234,10 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       <div className="flex items-center gap-3"><Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => leave(() => changeMonth(shiftMonth(month, -1)))}><ChevronLeft /></Button>
         <div className="min-w-52 text-center"><h2 className="text-xl font-bold">{labelDate(`${month}-01`, { month: "long", year: "numeric" })}</h2><p className="text-xs text-muted-foreground">{data.timeZone} · Private draft{dirty ? " · Unsaved" : revision ? ` · Revision ${revision}` : ""}</p></div>
         <Button variant="ghost" size="icon" aria-label="Next month" onClick={() => leave(() => changeMonth(shiftMonth(month, 1)))}><ChevronRight /></Button></div>
-      <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => {
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" title="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button>
+        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Redo draft change" title="Redo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || history.future.length === 0} onClick={() => travelHistory("redo")}><Redo2 className="h-4 w-4" /></Button>
+        <Button variant="outline" disabled={busy} onClick={() => {
           if (window.confirm("Clear this draft? Unpublished draft changes will be discarded. Published calendar events will remain unchanged.")) {
             setEditing(null);
             setHighlightedShiftId(null);
@@ -340,7 +369,11 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       }} onUndoRemoval={async id => {
         modify(undoDraftRemoval(draftRef.current, id));
         if (!(await saveDraft(true))) throw new Error("Undo could not be saved. Your changes are preserved in the builder.");
-      }} onPublished={async () => { const saved = await reload(); acceptSaved(saved); }} />}
+      }} onPublished={async () => {
+        // Reset even if the post-publication refresh fails: published operations cannot be undone here.
+        updateHistory(createDraftHistory(historyScope, draftRef.current));
+        const saved = await reload(); acceptSaved(saved, true);
+      }} />}
   </div>;
 }
 
