@@ -30,11 +30,11 @@ const GROW_THRESHOLD = 900;
 
 
 export type MonthScrollHandle = {
-  /** Smoothly scroll so the given month's boundary sits at the top. */
+  /** Smoothly scroll so the given month's section heading sits at the top. */
   scrollToMonth: (month: Date, behavior?: ScrollBehavior) => void;
-  /** Smoothly bring today's month (and week) into comfortable view. */
+  /** Smoothly bring today's month section heading into view. */
   scrollToToday: (behavior?: ScrollBehavior) => void;
-  /** Month currently at the top boundary of the viewport. */
+  /** Month whose section heading is at the top boundary of the viewport. */
   currentMonth: () => Date;
 };
 
@@ -46,8 +46,8 @@ function prefersReducedMotion() {
 /**
  * Apple-Calendar-style Month view: one continuous vertical calendar surface of
  * consecutive months. Native vertical scrolling and momentum own the gesture;
- * the only derived state is which month boundary currently sits at the top,
- * which is reported upward for the stationary header label.
+ * the only derived state is which month section heading currently sits at the
+ * top, which is reported upward for the stationary header label.
  */
 export const MonthScrollView = forwardRef<
   MonthScrollHandle,
@@ -59,7 +59,7 @@ export const MonthScrollView = forwardRef<
     onPaste?: ((day: Date) => void) | undefined;
     onCreateAt?: ((day: Date, withTime: boolean) => void) | undefined;
     weekStartsOn?: 0 | 1;
-    /** Called when a different month reaches the top of the scroll viewport. */
+    /** Called when a different month section heading reaches the viewport top. */
     onVisibleMonthChange?: (month: Date) => void;
     /** Horizontal swipe: +1 = next month, -1 = previous month. */
     onSwipeMonth?: (direction: 1 | -1) => void;
@@ -80,7 +80,7 @@ export const MonthScrollView = forwardRef<
 ) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
-  /** Anchor = the week row containing the 1st of each month (the grid start). */
+  /** Month grid wrappers, keyed by month. */
   const anchorRefs = useRef(new Map<string, HTMLDivElement>());
   const reportedRef = useRef<string | null>(null);
   /** True once the initial anchor positioning succeeded or the user navigated. */
@@ -110,9 +110,9 @@ export const MonthScrollView = forwardRef<
   /** Scroll metrics captured just before months are prepended. */
   const growTopRef = useRef<{ height: number; top: number } | null>(null);
 
-  /** Top offset of a month's week-of-the-1st row, in scroll coordinates. */
+  /** Top offset of a month's visible section heading, in scroll coordinates. */
   const anchorTop = (container: HTMLDivElement, id: string) => {
-    const row = container.querySelector<HTMLElement>(`[data-month-start="${id}"]`);
+    const row = container.querySelector<HTMLElement>(`[data-month="${id}"]`);
     if (!row) return null;
     return (
       row.getBoundingClientRect().top -
@@ -235,9 +235,8 @@ export const MonthScrollView = forwardRef<
 
 
 
-  // Report the month whose boundary has reached the top of the viewport. A
-  // small tolerance keeps the label on the outgoing month while its trailing
-  // week is still passing the top edge.
+  // Report the month whose section heading has reached the top of the viewport.
+  // A small tolerance keeps the label stable at the heading boundary.
   useEffect(() => {
     const container = scrollRef.current;
     if (!container) return;
@@ -246,12 +245,12 @@ export const MonthScrollView = forwardRef<
     const evaluate = () => {
       frame = 0;
       if (!initializedRef.current) return;
-      // Measure every mounted week-of-the-1st row against the top edge of the
-      // visible calendar surface. On phones the page itself may be the scroller,
-      // so the boundary is the container top clamped into the viewport.
+      // Measure every mounted month section against the top edge of the visible
+      // calendar surface. On phones the page itself may be the scroller, so the
+      // boundary is the container top clamped into the viewport.
       const boundary = Math.max(container.getBoundingClientRect().top, 0);
       const rows = Array.from(
-        container.querySelectorAll<HTMLElement>("[data-month-start]"),
+        container.querySelectorAll<HTMLElement>("[data-month]"),
       );
       const measured = rows
         .map((row) => ({
@@ -261,8 +260,8 @@ export const MonthScrollView = forwardRef<
         .filter((row) => row.id)
         .sort((a, b) => a.offset - b.offset);
 
-      // Latest anchor at or above the top boundary (1.5px subpixel tolerance);
-      // scrolling back up naturally falls through to the previous anchor.
+      // Latest section heading at or above the top boundary (1.5px subpixel
+      // tolerance); scrolling back up naturally selects the previous heading.
       const crossed = measured.filter((row) => row.offset <= 1.5).pop();
       const activeId = crossed?.id ?? measured[0]?.id ?? null;
       let active = activeId ? months.find((m) => key(m) === activeId) ?? null : null;
@@ -270,9 +269,9 @@ export const MonthScrollView = forwardRef<
       if (!active) return;
       const id = key(active);
       if (id === reportedRef.current) return;
-      // Small deadband: while the currently labelled month's own first-week row
-      // still hovers within a few pixels of the boundary, keep the label put so
-      // momentum wobble can't toggle it back and forth.
+      // Small deadband: while the current section heading still hovers within a
+      // few pixels of the boundary, keep the label put so momentum wobble can't
+      // toggle it back and forth.
       const HYSTERESIS = 8;
       const held = measured.find((row) => row.id === reportedRef.current);
       if (held && held.offset > 1.5 && held.offset < HYSTERESIS) return;

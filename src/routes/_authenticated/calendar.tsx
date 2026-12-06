@@ -423,7 +423,12 @@ function CalendarPage() {
 
   /** Switch view, keeping the focused calendar date rather than the week start. */
   const changeView = (next: ViewMode) => {
-    if (next === "day" && mode === "week") {
+    if (mode === "month" && next !== "month") {
+      const displayedMonth = visibleDate ?? monthScrollRef.current?.currentMonth();
+      if (displayedMonth && !isSameMonth(anchor, displayedMonth)) {
+        setAnchor(startOfMonth(displayedMonth));
+      }
+    } else if (next === "day" && mode === "week") {
       const inRange = (day: Date) => {
         const offset = differenceInCalendarDays(startOfDay(day), startOfDay(anchor));
         return offset >= 0 && offset < weekDays;

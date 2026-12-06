@@ -52,6 +52,20 @@ export function MemberFilter({
     (m) => m.active && !(excludeCaregivers && m.role === "caregiver"),
   );
   const all = selectedMembers.length === 0;
+  const nameParts = visible.map((member) => member.name.trim().split(/\s+/).filter(Boolean));
+  const firstNameCounts = new Map<string, number>();
+  nameParts.forEach((parts) => {
+    const first = (parts[0] ?? "").toLocaleLowerCase();
+    firstNameCounts.set(first, (firstNameCounts.get(first) ?? 0) + 1);
+  });
+  const filterLabel = (index: number) => {
+    const parts = nameParts[index] ?? [];
+    const first = parts[0] ?? visible[index]?.name ?? "";
+    const surname = parts.length > 1 ? parts.at(-1)?.[0]?.toLocaleUpperCase() : undefined;
+    return (firstNameCounts.get(first.toLocaleLowerCase()) ?? 0) > 1 && surname
+      ? `${first} ${surname}`
+      : first;
+  };
 
   if (visible.length === 0) return null;
 
@@ -74,7 +88,7 @@ export function MemberFilter({
         >
           Everyone
         </button>
-        {visible.map((member) => {
+        {visible.map((member, index) => {
           const on = all || selectedMembers.includes(member.id);
           const style = styleFor(member.id);
           return (
@@ -85,13 +99,13 @@ export function MemberFilter({
               aria-pressed={on}
               title={on ? `${member.name} — shown. Tap to hide.` : `${member.name} — hidden. Tap to show.`}
               className={cn(
-                "relative flex h-10 items-center justify-center gap-1.5 rounded-full text-sm font-bold transition-all",
+                "relative flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-full text-sm font-bold transition-all",
                 on
-                  ? cn("w-10", style.badge, !all && cn("ring-2 ring-offset-2 ring-offset-background", style.ring))
-                  : "w-10 border border-dashed border-border bg-surface text-muted-foreground/60 hover:text-muted-foreground",
+                  ? cn("min-w-10 px-3", style.badge, !all && cn("ring-2 ring-offset-2 ring-offset-background", style.ring))
+                  : "min-w-10 border border-dashed border-border bg-surface px-3 text-muted-foreground/60 hover:text-muted-foreground",
               )}
             >
-              {member.initial}
+              {filterLabel(index)}
               {!on && (
                 <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-muted border border-border">
                   <EyeOff className="h-2.5 w-2.5 text-muted-foreground" aria-hidden />
