@@ -42,10 +42,10 @@ function todayGuide(audience: TutorialAudience): HelpGuide {
   return {
     id: "today-home", title: "Today & Home", summary: "Read your daily schedule and open event details.",
     slides: [
-      slide("Your daily schedule", caregiver ? "Today starts with your shifts and shared plans for the current day." : "Today starts with your family’s schedule for the current day.", "home"),
+      slide("Your daily schedule", audience === "independent" ? "Today starts with your privately managed shifts for your client families." : caregiver ? "Today starts with your shifts and shared plans for the current day." : "Today starts with your family’s schedule for the current day.", "home"),
       slide("Upcoming days and events", "Scroll through the next three days to see what is coming up without changing your calendar date.", "calendar"),
       slide("People and colors", caregiver ? "Family colors, badges and caregiver assignments identify who each permitted event or shift belongs to." : "Family-member badges, event colors and caregiver assignments show who each plan involves.", "caregivers"),
-      slide("Open and add events", audience === "viewer" || audience === "connected" ? "Tap an event for details. Add Event appears only when you have permission to create it." : "Tap an event for details, or use Add Event to create one where authorized.", "edit"),
+      slide(audience === "independent" || audience === "both" ? "Open and add shifts" : audience === "viewer" ? "Open event details" : "Open and add events", audience === "independent" ? "Tap a privately managed shift to review it, or use Add shift to select the client family, date and hours, then save." : audience === "both" ? "Tap a private shift or permitted family event for details. Use Add shift for your client families; Add event is available for connected families only where the Owner grants editing permission." : audience === "viewer" ? "Tap a permitted event for details. Your family calendar access is read-only; creating, editing and deleting events are unavailable." : audience === "connected" ? "Tap a permitted family event for details. Add event, editing and deletion are available only where the family Owner grants permission." : "Tap an event for details, or use Add Event to create one where authorized.", "edit"),
     ],
   };
 }
@@ -54,7 +54,7 @@ function calendarGuide(audience: TutorialAudience, options: HelpGuideOptions): H
   const viewer = audience === "viewer";
   const connected = audience === "connected";
   const caregiver = connected || audience === "independent" || audience === "both";
-  const editable = !viewer && (!connected || options.calendarEditable === true);
+  const editable = !viewer && (!(connected || audience === "both") || options.calendarEditable === true);
   if (audience === "independent") return {
     id: "calendar", title: "Calendar", summary: "Navigate your private childcare calendar, add shifts and review hours.",
     slides: [
@@ -70,8 +70,8 @@ function calendarGuide(audience: TutorialAudience, options: HelpGuideOptions): H
     slides: [
       slide("Views and dates", options.device === "mobile" ? "Choose the available Month, Week or 3 Day/Day controls, then use the arrows and Today to navigate." : "Choose Month, Week, 3-Day or Day where available, then use the arrows and Today to navigate.", "calendar"),
       slide("Colors, people and filters", caregiver ? "Use the family filter and calendar colors to focus on permitted events. Family-member badges identify shared plans." : "Use calendar colors, family-member badges and member filters to focus on the plans you need.", "caregivers"),
-      slide("Create and categorize", editable ? "Use Add Event to assign family members and select a category. Authorized family editors can also create a category from the selector." : "Authorized family editors create events, assign people and choose categories. Your current access does not include those controls.", "edit"),
-      slide("Event details and recurrence", editable ? "Open a permitted event to edit or delete it. When it repeats, choose only the occurrence or series scope the editor offers." : "Open a permitted event for details. Editing, deletion and recurrence changes are unavailable with read-only access.", "repeat"),
+      slide("Create and categorize", caregiver ? audience === "both" ? "Use Add shift to create privately managed shifts for your client families. For connected family events, Add event and the available member and category fields require the Owner’s editing permission; creating household categories is unavailable." : editable ? "Use Add event for a family that grants editing permission, choosing from its available member and category fields. Creating household categories is unavailable." : "View permitted family events. Creating events and changing their members or categories require the family Owner’s editing permission." : editable ? "Use Add Event to assign family members and select a category. Authorized family editors can also create a category from the selector." : "Authorized family editors create events, assign people and choose categories. Your current access does not include those controls.", "edit"),
+      slide("Event details and recurrence", audience === "both" ? "Open a privately managed shift to edit or delete it using the available repeat options. Connected family events are read-only unless the Owner grants editing permission; use only the occurrence or recurrence scope offered for an authorized event." : editable ? "Open a permitted event to edit or delete it. When it repeats, choose only the occurrence or series scope the editor offers." : "Open a permitted event for details. Editing, deletion and recurrence changes are unavailable with read-only access.", "repeat"),
       slide("External calendars", audience === "both" ? "Manage your supported Google Calendar connection in Settings; connected families control their own connections." : connected || viewer ? "Your family manages supported external calendar connections and decides which calendars you can view." : audience === "editor" ? "Manage supported external calendars available to your role. Household Owners control Google Calendar connections." : "Connect and manage supported Google calendars from Settings using the existing calendar controls.", "sync"),
     ],
   };
