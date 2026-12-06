@@ -51,8 +51,10 @@ export const loadScheduleWorkspace = createServerFn({ method: "GET" }).middlewar
       else if (row.event_id && !publishedEvents[row.draft_shift_id]) publishedEvents[row.draft_shift_id] = row.event_id;
     }
     const coverage = await loadCoverageSettings(db, data.familyId, bundle.family?.babysitter_calendar_source_id ?? null);
+    const { protectedScheduleOccurrences } = await import("@/lib/schedule-timesheet-safety.server");
+    const protectedOccurrences = await protectedScheduleOccurrences(data.familyId, data.month);
     await checkWorkVisibility(data.familyId, data.month, coverage.settings, bundle);
-    return { publishedEvents, appliedRemovals, coverage, regularCaregiverId: family.data.default_babysitter_member_id ?? null, referenced, checkedEventIds: refIds, bundle, timeZone: family.data.timezone, draft: draft.data ? { revision: draft.data.revision, content: draftSchema.parse(draft.data.content) } : null,
+    return { protectedOccurrences, publishedEvents, appliedRemovals, coverage, regularCaregiverId: family.data.default_babysitter_member_id ?? null, referenced, checkedEventIds: refIds, bundle, timeZone: family.data.timezone, draft: draft.data ? { revision: draft.data.revision, content: draftSchema.parse(draft.data.content) } : null,
       templates: (templates.data ?? []).map(t => ({ id: t.id, name: t.name, revision: t.revision, content: templateSchema.parse(t.content) })),
       lineage: Object.fromEntries((lineage.data ?? []).map(e => [e.id, { split_from_event_id: e.split_from_event_id, split_from_date: e.split_from_date }])),
     };

@@ -145,7 +145,7 @@ export function planPublish(draft: ScheduleDraft, existing: ExistingShift[], map
       continue;
     }
     referenced.add(match.key);
-    if (sameSlot(shift, match)) {
+    if (sameSlot(shift, match) && shift.title === match.title) {
       ops.push({
         shiftId: shift.id,
         kind: "unchanged",

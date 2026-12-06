@@ -118,6 +118,18 @@ export async function loadPublishPlan(
   for (const op of plan.ops) {
     if (op.original) op.original = { ...op.original, eventVersion: eventVersions[op.original.eventId] ?? null };
   }
+  const { protectedScheduleOccurrences } = await import("@/lib/schedule-timesheet-safety.server");
+  const protectedKeys = new Set(await protectedScheduleOccurrences(familyId, month));
+  for (const op of plan.ops) {
+    if ((op.kind !== "update" && op.kind !== "exclude") || !op.original) continue;
+    const original = op.original;
+    const proposal = [...content.shifts, ...(content.removals ?? [])].find(s => s.id === op.shiftId);
+    const ref = proposal?.existing;
+    if (![`${original.eventId}:${original.date}`, ...(ref?.splitFromEventId && ref.splitFromDate ? [`${ref.splitFromEventId}:${ref.splitFromDate}`] : [])].some(key => protectedKeys.has(key))) continue;
+    plan.counts[op.kind] -= 1; plan.counts.conflict += 1;
+    op.kind = "conflict"; op.requiresReview = true;
+    op.reason = "This shift has confirmed hours, payment details or protected timesheet history. Review it in Timesheets before changing the schedule.";
+  }
 
   return {
     draft: { id: draft.data.id as string, revision: draft.data.revision as number, content },
@@ -149,7 +161,7 @@ export async function executePublish(
   reviewedEventVersions: Record<string, string>,
   previewId: string,
 ): Promise<PublishExecutionResult> {
-  const { draft, timeZone, babysitterSourceId } = await loadPublishPlan(
+  const { draft, timeZone, babysitterSourceId, plan: currentPlan } = await loadPublishPlan(
     db,
     userId,
     familyId,
@@ -169,6 +181,9 @@ export async function executePublish(
   if (previewError || !preview) throw new Error("Reload the publish preview before publishing.");
   const plan = preview.plan as unknown as PublishPlan;
   const immutableVersions = preview.event_versions as Record<string, string>;
+  if (currentPlan.ops.some(op => op.kind === "conflict" && plan.ops.some(reviewed => reviewed.shiftId === op.shiftId && (reviewed.kind === "update" || reviewed.kind === "exclude")))) {
+    throw new Error("Some reviewed shifts are no longer safe to change. Nothing was published — refresh Review and resolve them first.");
+  }
   // Authoritative historical-date boundary: revalidate the stored plan against
   // the household's current local date before anything is written.
   const today = formatInTimeZone(new Date(), timeZone, "yyyy-MM-dd");

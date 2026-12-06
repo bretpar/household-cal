@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, Undo2, Redo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, Undo2, Redo2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -24,6 +24,7 @@ import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, reso
 import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
 import { createDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange, sameDraft, type ScheduleDraftHistory } from "@/lib/schedule-draft-history";
+import { bulkCandidates, bulkCaregiverKey, previewBulkChange, type BulkOperation } from "@/lib/schedule-bulk";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const fieldClass = "space-y-1 text-sm font-medium";
@@ -63,6 +64,8 @@ function ScheduleWorkspace({ familyId }: { familyId: string }) {
 type WorkspaceData = Awaited<ReturnType<typeof loadScheduleWorkspace>>;
 
 function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { familyId: string; month: string; data: WorkspaceData; changeMonth: (m: string) => void; reload: () => Promise<WorkspaceData> }) {
+  const { role } = useCalendar();
+  const [bulkOpen, setBulkOpen] = useState(false);
   const save = useServerFn(saveScheduleDraft); const saveTemplate = useServerFn(saveScheduleTemplate);
   const deleteTemplate = useServerFn(deleteScheduleTemplate);
   const [templateRows, setTemplateRows] = useState(data.templates);
@@ -136,7 +139,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     updateHistory(changed); showDraft(changed.present);
   };
   const travelHistory = (direction: "undo" | "redo") => {
-    if (savingRef.current || reviewingRef.current || reviewOpen || editing || templateOpen || coverageOpen || conflict) return;
+    if (savingRef.current || reviewingRef.current || reviewOpen || editing || templateOpen || coverageOpen || bulkOpen || conflict) return;
     const next = direction === "undo" ? undoDraftChange(historyRef.current) : redoDraftChange(historyRef.current);
     if (next === historyRef.current) return;
     updateHistory(next); showDraft(next.present); setHighlightedShiftId(null);
@@ -235,8 +238,9 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         <div className="min-w-52 text-center"><h2 className="text-xl font-bold">{labelDate(`${month}-01`, { month: "long", year: "numeric" })}</h2><p className="text-xs text-muted-foreground">{data.timeZone} · Private draft{dirty ? " · Unsaved" : revision ? ` · Revision ${revision}` : ""}</p></div>
         <Button variant="ghost" size="icon" aria-label="Next month" onClick={() => leave(() => changeMonth(shiftMonth(month, 1)))}><ChevronRight /></Button></div>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" title="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button>
-        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Redo draft change" title="Redo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || history.future.length === 0} onClick={() => travelHistory("redo")}><Redo2 className="h-4 w-4" /></Button>
+        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" title="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button>
+        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Redo draft change" title="Redo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.future.length === 0} onClick={() => travelHistory("redo")}><Redo2 className="h-4 w-4" /></Button>
+        {role === "owner" && <Button variant="outline" disabled={busy || conflict || historical} onClick={() => setBulkOpen(true)}><ListChecks className="h-4 w-4" />Bulk Edit</Button>}
         <Button variant="outline" disabled={busy} onClick={() => {
           if (window.confirm("Clear this draft? Unpublished draft changes will be discarded. Published calendar events will remain unchanged.")) {
             setEditing(null);
@@ -296,6 +300,10 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     {pendingRemovals.length > 0 && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Shifts to Remove</h3>
       {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => { setHighlightedShiftId(null); modify(undoDraftRemoval(draftRef.current, s.id)); }}>Undo deletion</Button></div>)}
     </section>}
+    {bulkOpen && role === "owner" && <BulkShiftDialog month={month} today={today} draft={draft} existing={existing} mapped={data.publishedEvents} protectedOccurrences={data.protectedOccurrences} caregivers={caregivers} assignmentLabel={assignmentLabel} onClose={() => setBulkOpen(false)} onApply={(next, count) => {
+      if (busy || conflict || role !== "owner") return;
+      modify(next); setBulkOpen(false); setMessage(`${count} shifts changed in the private draft. Review Schedule before publishing.`);
+    }} />}
     {templateOpen && <TemplateDialog onOpenChange={setTemplateOpen} caregivers={caregivers} templates={templateRows} month={month} today={today} draft={draft} regularCaregiverId={data.regularCaregiverId}
       onBuild={(additions) => {
         const current = draftRef.current;
@@ -375,6 +383,46 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         const saved = await reload(); acceptSaved(saved, true);
       }} />}
   </div>;
+}
+
+function BulkShiftDialog({ month, today, draft, existing, mapped, protectedOccurrences, caregivers, assignmentLabel, onClose, onApply }: {
+  month: string; today: string; draft: ScheduleDraft; existing: ExistingShift[]; mapped: Record<string, string>; protectedOccurrences: string[];
+  caregivers: FamilyMember[]; assignmentLabel: (a: Assignment) => string; onClose: () => void; onApply: (draft: ScheduleDraft, count: number) => void;
+}) {
+  const candidates = useMemo(() => bulkCandidates(draft, existing, mapped), [draft, existing, mapped]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [from, setFrom] = useState(today > `${month}-01` ? today : `${month}-01`);
+  const [to, setTo] = useState(monthDates(month).at(-1) ?? from);
+  const [caregiver, setCaregiver] = useState("all");
+  const [operation, setOperation] = useState<BulkOperation>({ kind: "assign", assignment: { kind: "none" } });
+  const [preview, setPreview] = useState<ReturnType<typeof previewBulkChange> | null>(null);
+  const [error, setError] = useState("");
+  const previewDraft = useRef(draft); const previewExisting = useRef(existing); const previewProtected = useRef(protectedOccurrences);
+  const stale = !!preview && (previewDraft.current !== draft || previewExisting.current !== existing || previewProtected.current !== protectedOccurrences);
+  const reset = () => { setPreview(null); setError(""); };
+  const changeOperation = (next: BulkOperation) => { setOperation(next); reset(); };
+  const toggle = (key: string, checked: boolean) => { setSelected(ids => checked ? [...new Set([...ids, key])] : ids.filter(id => id !== key)); reset(); };
+  const describe = (s: ProposedShift) => `${s.title} · ${s.start}–${s.end} · ${assignmentLabel(s.assignment)}`;
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="max-w-3xl" onEditorClose={onClose}>
+    <DialogHeader><DialogTitle>Bulk edit shifts · {selected.length} selected</DialogTitle></DialogHeader>
+    <div className="min-h-0 space-y-4 overflow-y-auto">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <label className={fieldClass}>From<Input type="date" min={today > `${month}-01` ? today : `${month}-01`} max={monthDates(month).at(-1)} value={from} onChange={e => { setFrom(e.target.value); reset(); }} /></label>
+        <label className={fieldClass}>Through<Input type="date" min={from} max={monthDates(month).at(-1)} value={to} onChange={e => { setTo(e.target.value); reset(); }} /></label>
+        <div className={fieldClass}><label>Caregiver</label><Select value={caregiver} onValueChange={v => { setCaregiver(v); reset(); }}><SelectTrigger aria-label="Filter caregiver"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All caregivers</SelectItem>{caregivers.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}<SelectItem value="other">Other</SelectItem><SelectItem value="none">Unassigned</SelectItem></SelectContent></Select></div>
+      </div>
+      <div className="flex gap-2"><Button variant="outline" onClick={() => { setSelected(candidates.filter(c => c.shift.date >= today && c.shift.date >= from && c.shift.date <= to && (caregiver === "all" || bulkCaregiverKey(c.shift.assignment) === caregiver)).map(c => c.key)); reset(); }}>Select matching shifts</Button><Button variant="ghost" onClick={() => { setSelected([]); reset(); }}>Clear selection</Button></div>
+      <div className="max-h-52 space-y-2 overflow-y-auto border-y border-border py-3">{candidates.map(c => <label key={c.key} className="flex items-start gap-2 text-sm"><Checkbox disabled={c.shift.date < today} checked={selected.includes(c.key)} onCheckedChange={v => toggle(c.key, v === true)} /><span className="min-w-0 break-words">{c.shift.date} · {c.shift.title} · {c.shift.start}–{c.shift.end} · {assignmentLabel(c.shift.assignment)}{"key" in c.shift ? " · Published" : " · Draft"}</span></label>)}{!candidates.length && <p className="text-sm text-muted-foreground">No shifts in this month.</p>}</div>
+      <Select value={operation.kind} onValueChange={kind => changeOperation(kind === "times" ? { kind, start: "09:00", end: "17:00" } : kind === "rename" ? { kind, title: "" } : kind === "remove" ? { kind } : { kind: "assign", assignment: { kind: "none" } })}><SelectTrigger aria-label="Bulk operation"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="assign">Replace caregiver</SelectItem><SelectItem value="times">Change start/end times</SelectItem><SelectItem value="rename">Rename titles</SelectItem><SelectItem value="remove">Remove shifts</SelectItem></SelectContent></Select>
+      {operation.kind === "assign" && <CaregiverSelect caregivers={caregivers} value={operation.assignment} onChange={assignment => changeOperation({ kind: "assign", assignment })} />}
+      {operation.kind === "times" && <div className="grid grid-cols-2 gap-3">{(["start", "end"] as const).map(k => <label key={k} className={fieldClass}>{k === "start" ? "Start" : "End"}<Input type="time" value={operation[k]} onChange={e => changeOperation({ ...operation, [k]: e.target.value })} /></label>)}</div>}
+      {operation.kind === "rename" && <label className={cn(fieldClass, "block")}>New title<Input maxLength={200} value={operation.title} onChange={e => changeOperation({ ...operation, title: e.target.value })} /></label>}
+      <Button variant="outline" disabled={!selected.length} onClick={() => { try { previewDraft.current = draft; previewExisting.current = existing; previewProtected.current = protectedOccurrences; setPreview(previewBulkChange(draft, month, candidates, selected, operation, existing, today, () => crypto.randomUUID(), mapped, protectedOccurrences)); setError(""); } catch { setPreview(null); setError("Enter a valid title, caregiver and same-day start/end times."); } }}>Preview changes</Button>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {preview && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">{preview.changes.length} affected shifts</h3>{preview.changes.map(c => <div key={c.key} className="space-y-1 border-b border-border pb-2 text-sm"><p className="font-semibold">{c.before.date}</p><p className="break-words text-muted-foreground">Before: {describe(c.before)}</p><p className="break-words">After: {c.after ? describe(c.after) : "Remove shift"}</p></div>)}{preview.blockers.map((reason, i) => <p role="alert" key={i} className="text-sm text-destructive">{reason}</p>)}{!preview.changes.length && !preview.blockers.length && <p className="text-sm text-muted-foreground">No changes to apply.</p>}{stale && <p role="alert" className="text-sm text-destructive">The schedule changed. Preview again before applying.</p>}</section>}
+    </div>
+    <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!preview?.ready || stale} onClick={() => { if (preview?.ready && !stale) onApply(preview.draft, preview.changes.length); }}>Apply to Draft</Button></div>
+  </DialogContent></Dialog>;
 }
 
 export function CaregiverSelect({ value, onChange, caregivers }: { value: Assignment; onChange: (a: Assignment) => void; caregivers: FamilyMember[] }) {
