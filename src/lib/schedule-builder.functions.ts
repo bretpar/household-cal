@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { loadFamilyBundle, type Db } from "@/lib/calendar-ops";
-import { type ReferencedEvent, draftSchema, monthSchema, templateSchema, monthDates, type Assignment, type ScheduleDraft, type ScheduleTemplate } from "@/lib/schedule-builder";
+import { type ReferencedEvent, draftSchema, monthSchema, templateSchema, templateAssignments, monthDates, type Assignment, type ScheduleDraft, type ScheduleTemplate } from "@/lib/schedule-builder";
 import { importRange, sourceHealth, visibilityHealth, type CoverageSettings, type ParentCalendar } from "@/lib/smart-coverage";
 import type { supabase } from "@/integrations/supabase/client";
 type Client = typeof supabase;
@@ -72,14 +72,29 @@ export const saveScheduleDraft = createServerFn({ method: "POST" }).middleware([
     return { conflict: false as const, revision: result.data?.revision ?? data.revision };
   });
 export const saveScheduleTemplate = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator(data => z.object({ familyId: z.uuid(), name: z.string().trim().min(1).max(80), content: templateSchema }).parse(data))
+  .inputValidator(data => z.object({ familyId: z.uuid(), name: z.string().trim().min(1).max(80), content: templateSchema,
+    existing: z.object({ id: z.uuid(), revision: z.number().int().positive() }).optional() }).parse(data))
   .handler(async ({ data, context }) => {
     await owner(context.supabase, context.userId, data.familyId);
-    await validateAssignments(context.supabase, data.familyId, [data.content.assignment]);
+    await validateAssignments(context.supabase, data.familyId, templateAssignments(data.content));
     const content = JSON.parse(JSON.stringify(data.content)) as ScheduleTemplate;
-    const { data: row, error } = await context.supabase.from("babysitter_schedule_templates").insert({ family_id: data.familyId, name: data.name, content }).select("id").single();
+    const { data: row, error } = data.existing
+      ? await context.supabase.from("babysitter_schedule_templates").update({ name: data.name, content, revision: data.existing.revision + 1 })
+        .eq("family_id", data.familyId).eq("id", data.existing.id).eq("revision", data.existing.revision).select("id,revision").maybeSingle()
+      : await context.supabase.from("babysitter_schedule_templates").insert({ family_id: data.familyId, name: data.name, content }).select("id,revision").single();
+    if (!error && !row && data.existing) throw new Error("This template changed or was deleted. Reload templates before updating.");
     if (error || !row) throw new Error("Template could not be saved.");
-    return { id: row.id };
+    return { id: row.id, revision: row.revision, name: data.name, content: data.content };
+  });
+export const deleteScheduleTemplate = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(data => z.object({ familyId: z.uuid(), id: z.uuid(), revision: z.number().int().positive() }).parse(data))
+  .handler(async ({ data, context }) => {
+    await owner(context.supabase, context.userId, data.familyId);
+    const result = await context.supabase.from("babysitter_schedule_templates").delete()
+      .eq("family_id", data.familyId).eq("id", data.id).eq("revision", data.revision).select("id").maybeSingle();
+    if (result.error) throw new Error("Template could not be deleted.");
+    if (!result.data) throw new Error("This template changed or was deleted. Reload templates before deleting.");
+    return { id: result.data.id };
   });
 /**
  * Owner already verified. Compares every work-calendar event that overlaps the

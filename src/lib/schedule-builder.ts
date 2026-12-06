@@ -74,12 +74,35 @@ export function undoDraftRemoval(draft: ScheduleDraft, id: string): ScheduleDraf
   const { restoreProposal, ...proposal } = shift;
   return draftSchema.parse({ ...draft, shifts: restoreProposal ? [...draft.shifts, proposal] : draft.shifts, removals: draft.removals?.filter(s => s.id !== id) });
 }
-export const templateSchema = z.object({
+export const weeklyTemplateSchema = z.object({
   assignment: assignmentSchema,
-  weekdays: z.array(z.object({ day: z.number().int().min(0).max(6), start: timeSchema, end: timeSchema })
+  weekdays: z.array(z.object({ day: z.number().int().min(0).max(6), start: timeSchema, end: timeSchema, assignment: assignmentSchema.optional() })
     .refine(d => d.start < d.end, { message: "End time must be after start time." })).min(1).max(7),
 }).refine(t => new Set(t.weekdays.map(d => d.day)).size === t.weekdays.length, { message: "Choose each weekday once." });
+export const monthlyTemplateSchema = z.object({
+  kind: z.literal("monthly"),
+  sourceMonth: monthSchema,
+  entries: z.array(z.object({
+    day: z.number().int().min(0).max(6), occurrence: z.number().int().min(1).max(5),
+    start: timeSchema, end: timeSchema, title: z.string().trim().min(1).max(200), assignment: assignmentSchema,
+  }).refine(s => s.start < s.end, { message: "End time must be after start time." })).min(1).max(500),
+});
+export const templateSchema = z.union([weeklyTemplateSchema, monthlyTemplateSchema]);
 export type ScheduleTemplate = z.infer<typeof templateSchema>;
+export type WeeklyScheduleTemplate = z.infer<typeof weeklyTemplateSchema>;
+export function templateAssignments(t: ScheduleTemplate): Assignment[] {
+  return "kind" in t ? t.entries.map(e => e.assignment) : [t.assignment, ...t.weekdays.flatMap(w => w.assignment ? [w.assignment] : [])];
+}
+/** Store reusable weekday/ordinal slots, never event identities or deletion intent. */
+export function monthlyTemplateFromDraft(month: string, draft: ScheduleDraft): ScheduleTemplate {
+  monthSchema.parse(month);
+  const parsed = draftSchema.parse(draft);
+  if (parsed.shifts.some(s => !s.date.startsWith(`${month}-`))) throw new Error("Every shift must be in the source month.");
+  return monthlyTemplateSchema.parse({ kind: "monthly", sourceMonth: month, entries: parsed.shifts.map(s => ({
+    day: new Date(`${s.date}T12:00:00Z`).getUTCDay(), occurrence: Math.floor((Number(s.date.slice(8)) - 1) / 7) + 1,
+    start: s.start, end: s.end, title: s.title, assignment: s.assignment,
+  })) });
+}
 
 export function monthDates(month: string): string[] {
   monthSchema.parse(month);
@@ -92,12 +115,28 @@ export function shiftMonth(month: string, offset: number): string {
   return d.toISOString().slice(0, 7);
 }
 export function buildTemplate(month: string, template: ScheduleTemplate, makeId: () => string): ProposedShift[] {
+  const preview = previewTemplate(month, template, makeId);
+  if (preview.unmapped.length) throw new Error("Some template shifts cannot map to this month. Review the template preview.");
+  return preview.shifts;
+}
+export function previewTemplate(month: string, template: ScheduleTemplate, makeId: () => string): { shifts: ProposedShift[]; unmapped: { index: number; day: number; occurrence: number; title: string }[] } {
   const t = templateSchema.parse(template);
-  return monthDates(month).flatMap(date => {
+  const dates = monthDates(month);
+  if ("kind" in t) {
+    const shifts: ProposedShift[] = [];
+    const unmapped: { index: number; day: number; occurrence: number; title: string }[] = [];
+    t.entries.forEach((entry, index) => {
+      const date = dates.filter(d => new Date(`${d}T12:00:00Z`).getUTCDay() === entry.day)[entry.occurrence - 1];
+      if (!date) { unmapped.push({ index, day: entry.day, occurrence: entry.occurrence, title: entry.title }); return; }
+      shifts.push({ id: makeId(), date, start: entry.start, end: entry.end, title: entry.title, assignment: entry.assignment });
+    });
+    return { shifts, unmapped };
+  }
+  return { shifts: dates.flatMap(date => {
     const day = new Date(`${date}T12:00:00Z`).getUTCDay();
     const row = t.weekdays.find(w => w.day === day);
-    return row ? [{ id: makeId(), date, start: row.start, end: row.end, title: "Babysitter", assignment: t.assignment }] : [];
-  });
+    return row ? [{ id: makeId(), date, start: row.start, end: row.end, title: "Babysitter", assignment: row.assignment ?? t.assignment }] : [];
+  }), unmapped: [] };
 }
 export interface ExistingShift {
   key: string; eventId: string; date: string; title: string; start: string; end: string;

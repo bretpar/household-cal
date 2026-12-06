@@ -19,9 +19,9 @@ import { cn } from "@/lib/utils";
 import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
 import { useScheduleDrag } from "@/hooks/use-schedule-drag";
-import { monthDates, shiftMonth, buildTemplate, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
+import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
   editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
-import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate } from "@/lib/schedule-builder.functions";
+import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -63,6 +63,12 @@ type WorkspaceData = Awaited<ReturnType<typeof loadScheduleWorkspace>>;
 
 function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { familyId: string; month: string; data: WorkspaceData; changeMonth: (m: string) => void; reload: () => Promise<WorkspaceData> }) {
   const save = useServerFn(saveScheduleDraft); const saveTemplate = useServerFn(saveScheduleTemplate);
+  const deleteTemplate = useServerFn(deleteScheduleTemplate);
+  const [templateRows, setTemplateRows] = useState(data.templates);
+  useEffect(() => { setTemplateRows(data.templates); }, [data.templates]);
+  const updateTemplateCache = (update: (rows: WorkspaceData["templates"]) => WorkspaceData["templates"]) => {
+    setTemplateRows(update);
+  };
   const [draft, setDraft] = useState<ScheduleDraft>(data.draft?.content ?? { shifts: [] });
   const [revision, setRevision] = useState(data.draft?.revision ?? 0);
   const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false);
@@ -261,9 +267,8 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     {pendingRemovals.length > 0 && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Shifts to Remove</h3>
       {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => { setHighlightedShiftId(null); modify(undoDraftRemoval(draftRef.current, s.id)); }}>Undo deletion</Button></div>)}
     </section>}
-    <TemplateDialog open={templateOpen} onOpenChange={setTemplateOpen} caregivers={caregivers} templates={data.templates}
-      onBuild={(t) => {
-        const additions = buildTemplate(month, t, () => crypto.randomUUID()).filter(x => !isPast(x.date));
+    {templateOpen && <TemplateDialog onOpenChange={setTemplateOpen} caregivers={caregivers} templates={templateRows} month={month} today={today} draft={draft} regularCaregiverId={data.regularCaregiverId}
+      onBuild={(additions) => {
         const current = draftRef.current;
         const next = appendProposals(current, additions, existing);
         const added = next.shifts.length - current.shifts.length;
@@ -276,7 +281,16 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
             : "No shifts added. Matching shifts already exist; select an existing shift card to edit it."
           : added > 0 ? `Added ${added} ${added === 1 ? "shift" : "shifts"} from the template.` : "No shifts added for this month.");
       }}
-      onSave={async (name, content) => { await saveTemplate({ data: { familyId, name, content } }); }} />
+      onSave={async (name, content, selected) => {
+        const row = await saveTemplate({ data: { familyId, name, content, ...(selected ? { existing: { id: selected.id, revision: selected.revision } } : {}) } });
+        updateTemplateCache(rows => [...rows.filter(t => t.id !== row.id), row].sort((a, b) => a.name.localeCompare(b.name)));
+        return row;
+      }}
+      onDelete={async selected => {
+        await deleteTemplate({ data: { familyId, id: selected.id, revision: selected.revision } });
+        updateTemplateCache(rows => rows.filter(t => t.id !== selected.id));
+      }}
+      onReload={async () => (await reload()).templates} />}
     {editing && <ShiftDialog key={editing.id} timeZone={data.timeZone} shift={editing} month={month} caregivers={caregivers} onClose={() => setEditing(null)}
       isNew={!editing.existing && !draft.shifts.some(s => s.id === editing.id)}
       onSave={s => {
@@ -389,16 +403,73 @@ function ShiftDialog({ shift, month, timeZone, caregivers, isNew, onClose, onSav
     </form>
   </DialogContent></Dialog>;
 }
-function TemplateDialog({ open, onOpenChange, caregivers, templates, onBuild, onSave }: { open: boolean; onOpenChange: (v: boolean) => void; caregivers: FamilyMember[]; templates: WorkspaceData["templates"]; onBuild: (t: ScheduleTemplate) => void; onSave: (name: string, t: ScheduleTemplate) => Promise<void> }) {
-  const [value, setValue] = useState<ScheduleTemplate>({ assignment: { kind: "none" }, weekdays: [1,2,3,4,5].map(day => ({ day, start: "09:00", end: "17:00" })) });
+type SavedTemplate = WorkspaceData["templates"][number];
+function TemplateDialog({ onOpenChange, caregivers, templates, onBuild, onSave, onDelete, onReload, month, today, draft, regularCaregiverId }: {
+  onOpenChange: (v: boolean) => void; caregivers: FamilyMember[]; templates: SavedTemplate[];
+  onBuild: (shifts: ProposedShift[]) => void;
+  onSave: (name: string, t: ScheduleTemplate, selected?: SavedTemplate) => Promise<SavedTemplate>;
+  onDelete: (selected: SavedTemplate) => Promise<void>; onReload: () => Promise<SavedTemplate[]>;
+  month: string; today: string; draft: ScheduleDraft; regularCaregiverId: string | null;
+}) {
+  const blank = (): ScheduleTemplate => ({ assignment: regularCaregiverId && caregivers.some(c => c.id === regularCaregiverId) ? { kind: "caregiver", family_member_id: regularCaregiverId } : { kind: "none" }, weekdays: [1,2,3,4,5].map(day => ({ day, start: "09:00", end: "17:00" })) });
+  const [value, setValue] = useState<ScheduleTemplate>(blank);
   const [name, setName] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(templates);
-  return <Dialog open={open} onOpenChange={onOpenChange}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>Add from Template</DialogTitle></DialogHeader><div className="space-y-4">
-    {saved.length > 0 && <Select onValueChange={id => { const t = saved.find(t => t.id === id); if (t) { setValue(t.content); setName(t.name); } }}><SelectTrigger aria-label="Saved templates"><SelectValue placeholder="Choose a saved template" /></SelectTrigger><SelectContent>{saved.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent></Select>}
-    <div className="space-y-2">{weekdays.map((day, i) => { const row = value.weekdays.find(w => w.day === i); return <div key={day} className="grid grid-cols-1 items-center gap-2 min-[400px]:grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)_minmax(9rem,auto)] sm:gap-3"><label className="flex min-[400px]:col-span-2 min-w-0 items-center gap-2 text-sm sm:col-span-1"><Checkbox checked={!!row} onCheckedChange={checked => setValue({ ...value, weekdays: checked ? [...value.weekdays, { day: i, start: "09:00", end: "17:00" }] : value.weekdays.filter(w => w.day !== i) })} />{day}</label>{(["start", "end"] as const).map(k => <Input key={k} type="time" className="w-full min-w-0 px-2 tabular-nums sm:min-w-[9rem] sm:px-3" aria-label={`${day} ${k}`} disabled={!row} value={row?.[k] ?? "09:00"} onChange={e => setValue({ ...value, weekdays: value.weekdays.map(w => w.day === i ? { ...w, [k]: e.target.value } : w) })} />)}</div>; })}</div>
-    <CaregiverSelect value={value.assignment} onChange={assignment => setValue({ ...value, assignment })} caregivers={caregivers} />
-    <label className={cn(fieldClass, "block")}>Template name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
-    {error && <p role="status" className="text-sm text-destructive">{error}</p>}
-    <div className="flex justify-between gap-2"><Button variant="outline" disabled={busy || !name.trim()} onClick={async () => { setBusy(true); try { const t = templateSchema.parse(value); await onSave(name, t); setSaved([...saved, { id: `local-${Date.now()}`, name, revision: 1, content: t }]); setError("Template saved."); } catch { setError("Template could not be saved. Check weekdays, times, and caregiver."); } finally { setBusy(false); } }}>Save reusable template</Button><Button disabled={busy} onClick={() => { try { onBuild(templateSchema.parse(value)); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Add Shifts from Template</Button></div>
-  </div></DialogContent></Dialog>;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = saved.find(t => t.id === selectedId);
+  const [preview, setPreview] = useState<ReturnType<typeof previewTemplate> | null>(null);
+  const [acceptUnmapped, setAcceptUnmapped] = useState(false);
+  const change = (next: ScheduleTemplate) => { setValue(next); setPreview(null); setAcceptUnmapped(false); setError(""); };
+  const assignmentLabel = (a: Assignment) => a.kind === "caregiver" ? caregivers.find(c => c.id === a.family_member_id)?.name ?? "Former caregiver" : a.kind === "other" ? a.name : "Unassigned";
+  const persist = async (update: boolean) => {
+    setBusy(true); setError("");
+    try {
+      const row = await onSave(name, templateSchema.parse(value), update ? selected : undefined);
+      setSaved(rows => [...rows.filter(t => t.id !== row.id), row].sort((a, b) => a.name.localeCompare(b.name)));
+      setSelectedId(row.id); setName(row.name); setError("Template saved.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Template could not be saved."); }
+    finally { setBusy(false); }
+  };
+  return <Dialog open onOpenChange={open => { if (!busy) onOpenChange(open); }}><DialogContent className="max-w-2xl" onEditorClose={() => { if (!busy) onOpenChange(false); }}><DialogHeader><DialogTitle>Schedule templates</DialogTitle></DialogHeader>
+    <div className="min-h-0 overflow-y-auto space-y-4">
+    <fieldset disabled={busy} className="space-y-4">
+      <Select value={selectedId ?? "new"} onValueChange={id => { const t = saved.find(t => t.id === id); setSelectedId(t?.id ?? null); setName(t?.name ?? ""); change(t?.content ?? blank()); }}>
+        <SelectTrigger aria-label="Saved templates"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new">New weekly template</SelectItem>{saved.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
+      </Select>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={!draft.shifts.length} onClick={() => { try { change(monthlyTemplateFromDraft(month, draft)); } catch (e) { setError(e instanceof Error ? e.message : "Could not capture this draft."); } }}>Use monthly draft</Button>
+        <Button variant="ghost" onClick={async () => { setBusy(true); try { setSaved(await onReload()); setSelectedId(null); setName(""); change(blank()); } catch { setError("Templates could not be refreshed. Your changes remain here."); } finally { setBusy(false); } }}>Reload templates</Button>
+      </div>
+      {"kind" in value ? <section className="space-y-2">
+        <h3 className="text-sm font-semibold">Monthly draft · {value.sourceMonth}</h3>
+        {value.entries.map((entry, index) => <p key={index} className="text-sm">{entry.title} · {entry.occurrence}{["st", "nd", "rd"][entry.occurrence - 1] ?? "th"} {weekdays[entry.day]} · {entry.start}–{entry.end} · {assignmentLabel(entry.assignment)}</p>)}
+      </section> : <>
+        <section className="space-y-2"><h3 className="text-sm font-semibold">Default caregiver</h3><CaregiverSelect value={value.assignment} onChange={assignment => change({ ...value, assignment })} caregivers={caregivers} /></section>
+        <div className="space-y-3">{weekdays.map((day, i) => {
+          const row = value.weekdays.find(w => w.day === i);
+          return <div key={day} className="space-y-2 border-b border-border pb-3">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2"><label className="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={!!row} onCheckedChange={checked => change({ ...value, weekdays: checked ? [...value.weekdays, { day: i, start: "09:00", end: "17:00" }] : value.weekdays.filter(w => w.day !== i) })} />{day}</label>
+              {(["start", "end"] as const).map(k => <Input key={k} type="time" className="min-w-0 px-2 tabular-nums" aria-label={`${day} ${k}`} disabled={!row} value={row?.[k] ?? (k === "start" ? "09:00" : "17:00")} onChange={e => change({ ...value, weekdays: value.weekdays.map(w => w.day === i ? { ...w, [k]: e.target.value } : w) })} />)}
+            </div>
+            {row && <div className="space-y-2"><label className="flex items-center gap-2 text-xs"><Checkbox checked={!!row.assignment} onCheckedChange={checked => change({ ...value, weekdays: value.weekdays.map(w => { if (w.day !== i) return w; const { assignment: _assignment, ...base } = w; return checked ? { ...base, assignment: value.assignment } : base; }) })} />Override caregiver for {day}</label>{row.assignment && <CaregiverSelect value={row.assignment} caregivers={caregivers} onChange={assignment => change({ ...value, weekdays: value.weekdays.map(w => w.day === i ? { ...w, assignment } : w) })} />}</div>}
+          </div>;
+        })}</div>
+      </>}
+      <label className={cn(fieldClass, "block")}>Template name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={!name.trim()} onClick={() => void persist(false)}>Save as new template</Button>
+        {selected && <><Button variant="outline" disabled={!name.trim()} onClick={() => { if (window.confirm(`Update “${selected.name}”? Existing drafts and published events will not change.`)) void persist(true); }}>Update template</Button><Button variant="ghost" onClick={async () => { if (!window.confirm(`Delete “${selected.name}”? Existing drafts and published events will remain unchanged.`)) return; setBusy(true); try { await onDelete(selected); setSaved(rows => rows.filter(t => t.id !== selected.id)); setSelectedId(null); setName(""); setError("Template deleted."); } catch (e) { setError(e instanceof Error ? e.message : "Template could not be deleted."); } finally { setBusy(false); } }}><Trash2 className="h-4 w-4" />Delete template</Button></>}
+      </div>
+      <Button variant="outline" onClick={() => { try { setPreview(previewTemplate(month, value, () => crypto.randomUUID())); setAcceptUnmapped(false); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Preview dates in {month}</Button>
+    </fieldset>
+    {preview && <section className="space-y-2 border-t border-border pt-3">
+      <h3 className="text-sm font-semibold">Mapped dates · {month}</h3>
+      {preview.shifts.map(s => <p key={s.id} className={cn("text-sm", s.date < today && "text-muted-foreground")}>{s.date} · {s.title} · {s.start}–{s.end} · {assignmentLabel(s.assignment)}{s.date < today ? " · Past date — not added" : ""}</p>)}
+      {preview.unmapped.map(s => <p key={s.index} className="text-sm text-destructive">Cannot map: {s.title} · occurrence {s.occurrence} of {weekdays[s.day]} is absent in {month}.</p>)}
+      {preview.unmapped.length > 0 && <label className="flex items-start gap-2 text-sm"><Checkbox checked={acceptUnmapped} onCheckedChange={v => setAcceptUnmapped(v === true)} disabled={busy} />Add only mapped dates; leave the {preview.unmapped.length} unmappable shifts out of this draft.</label>}
+      <Button disabled={busy || !preview.shifts.some(s => s.date >= today) || (preview.unmapped.length > 0 && !acceptUnmapped)} onClick={() => onBuild(preview.shifts.filter(s => s.date >= today))}>Add mapped shifts to draft</Button>
+    </section>}
+    {error && <p role="status" className="text-sm">{error}</p>}
+    </div>
+  </DialogContent></Dialog>;
 }

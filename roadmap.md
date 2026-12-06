@@ -67,3 +67,5 @@
 - [x] Clarify Schedule Builder add/edit/template actions and prevent duplicate insertions with an edit path
 - [x] Add conflict resolution navigation and confirmed Clear Draft; preserve publishing protections and leave unpublished
 - [x] Add nested category creation to family event forms using existing permissions, validation and settings fields; preserve drafts and leave unpublished
+- [x] Extend backward-compatible weekly templates and monthly draft mapping with explicit preview
+- [x] Add named template update/delete management with existing household authorization and revision guards

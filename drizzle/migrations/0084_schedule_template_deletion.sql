@@ -1,0 +1,2 @@
+GRANT DELETE ON public.babysitter_schedule_templates TO authenticated;
+CREATE POLICY "Editors delete schedule templates" ON public.babysitter_schedule_templates FOR DELETE TO authenticated USING (public.can_edit_family(family_id));

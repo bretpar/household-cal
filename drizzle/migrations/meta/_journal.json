@@ -589,6 +589,13 @@
       "when": 1796258857034,
       "tag": "0083_preserve_timesheet_removal_snapshots_and_exclusions",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796520861291,
+      "tag": "0084_schedule_template_deletion",
+      "breakpoints": true
     }
   ]
 }
