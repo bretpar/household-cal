@@ -77,10 +77,6 @@ export function BabysitterShiftSettings() {
         </div> : null}
       </div>
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold">Caregivers</h3>
-        <p className="text-xs text-muted-foreground">Add caregivers and manage invitations and app access separately in Household. A caregiver does not need an account to be assigned to shifts.</p>
-      </div>
-      <div className="space-y-1">
         <Label>Default babysitter</Label>
         <Select
           value={settings.default_member_id ?? NONE}

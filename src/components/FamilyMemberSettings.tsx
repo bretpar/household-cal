@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { MoreHorizontal, Plus, UserRound, Users } from "lucide-react";
+import { Plus, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -31,12 +31,6 @@ import { getShiftSettings } from "@/lib/babysitter-shifts.functions";
 import { deleteCaregiver, keepCaregiverLoginAsViewer, removeCaregiverAppAccess, setCaregiverArchived, setCaregiverTimesheets, setCaregiverTimesheetStart } from "@/lib/caregiver-management.functions";
 import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { getHouseholdAccess, inviteHouseholdUser } from "@/lib/household.functions";
 import {
@@ -99,7 +93,8 @@ function draftFrom(member: FamilyMember | null): Draft {
  * the record's id, so historical event assignments are untouched; people are
  * deactivated rather than deleted.
  */
-export function FamilyMemberSettings() {
+/** scope "family" = Settings (household members); "caregivers" = Activities → Caregivers. */
+export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "family" | "caregivers" } = {}) {
   const { members, isOwner } = useCalendar();
   const queryClient = useQueryClient();
   const save = useServerFn(saveFamilyMemberFn);
@@ -125,6 +120,7 @@ export function FamilyMemberSettings() {
   const deleteFn = useServerFn(deleteCaregiver);
   const [action, setAction] = useState<{ kind: "archive" | "delete"; member: FamilyMember } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [managingId, setManagingId] = useState<string | null>(null);
   const removeAccessFn = useServerFn(removeCaregiverAppAccess);
   const keepViewerFn = useServerFn(keepCaregiverLoginAsViewer);
   const [removeAccess, setRemoveAccessRaw] = useState<FamilyMember | null>(null);
@@ -229,6 +225,13 @@ export function FamilyMemberSettings() {
     </article>
   );
 
+  const paymentLabel = (m: FamilyMember) =>
+    m.caregiver_payment_type === "paid" ? "Paid Caregiver" : m.caregiver_payment_type === "unpaid" ? "Unpaid Caregiver" : "Caregiver";
+  const calendarSummary = (m: FamilyMember) =>
+    hasAccess(m) ? "Calendar · limited caregiver view" : pendingInviteFor(m) ? "Calendar · after they accept" : "Calendar · no access";
+  const managed = isOwner && scope !== "family" ? caregivers.find((m) => m.id === managingId) ?? null : null;
+  const openFrom = (open: () => void) => { setManagingId(null); open(); };
+
   const submit = () =>
     runGuardedMutation({
       busy,
@@ -260,6 +263,7 @@ export function FamilyMemberSettings() {
 
   return (
     <section className="space-y-3">
+      {scope !== "caregivers" ? <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-sm font-bold tracking-wide text-muted-foreground uppercase">
           <Users className="h-4 w-4" aria-hidden />
@@ -296,8 +300,10 @@ export function FamilyMemberSettings() {
           ),
         )}
       </div>
+      </> : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
+      {scope !== "family" ? <>
+      <div className={cn("flex flex-wrap items-center justify-between gap-2", scope === "all" && "pt-3")}>
         <h2 className="flex items-center gap-2 text-sm font-bold tracking-wide text-muted-foreground uppercase">
           <UserRound className="h-4 w-4" aria-hidden />
           Caregivers · {caregivers.length} active
@@ -324,53 +330,12 @@ export function FamilyMemberSettings() {
             card(
               member,
               isOwner ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="icon" variant="ghost" className="h-9 w-9 rounded-full" aria-label={`Manage ${member.name}`}>
-                      <MoreHorizontal className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setDraft(draftFrom(member))}>Edit</DropdownMenuItem>
-                    {accessMembership(member) ? (
-                      <>
-                        <DropdownMenuItem
-                          onSelect={() => setEditAccess({ member, membershipId: accessMembership(member)! })}
-                        >
-                          Manage app access
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onSelect={() => setPreview({ member, membershipId: accessMembership(member)! })}
-                        >
-                          Preview what she sees
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setRemoveAccess(member, "viewer")}>Keep as Viewer</DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setRemoveAccess(member)}>Remove app access</DropdownMenuItem>
-                      </>
-                    ) : (
-                      <DropdownMenuItem onSelect={() => setGiveAccess(member)}>
-                        {pendingInviteFor(member) ? "Resend sign-in invitation" : "Give sign-in access"}
-                      </DropdownMenuItem>
-                    )}
-                    {showTimesheets ? (
-                      <DropdownMenuItem onSelect={() => void toggleTimesheets(member)}>
-                        {timesheetsOn(member) ? "Turn Timesheets off" : "Turn Timesheets on"}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {showTimesheets ? (
-                      <DropdownMenuItem onSelect={() => setStartEdit({ member, value: startOf(member) ?? "" })}>
-                        Timesheet start date
-                      </DropdownMenuItem>
-                    ) : null}
-                    <DropdownMenuItem onSelect={() => setAction({ kind: "archive", member })}>Archive</DropdownMenuItem>
-                    <DropdownMenuItem className="text-destructive" onSelect={() => setAction({ kind: "delete", member })}>
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <Button size="sm" variant="ghost" className="h-9 rounded-full font-bold" aria-label={`Manage ${member.name}`} onClick={() => setManagingId(member.id)}>
+                  Manage
+                </Button>
               ) : null,
               isOwner
-                ? `${member.caregiver_payment_type === "paid" ? "Paid Caregiver" : member.caregiver_payment_type === "unpaid" ? "Unpaid Caregiver" : "Caregiver"}${isDefault(member) ? " · Default" : ""}\n${hasAccess(member) ? `${loginEmail(member) ? `${loginEmail(member)} · ` : ""}Access active` : pendingInviteFor(member) ? "Invitation sent" : "No app access"}${showTimesheets ? `\nTimesheets · ${timesheetsOn(member) ? "On" : "Off"}${timesheetsOn(member) && startOf(member) ? ` · from ${new Date(`${startOf(member)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ""}${timesheetsOn(member) && member.timesheet_emails_enabled === false ? " · Timesheet emails off" : ""}` : ""}`
+                ? `${member.caregiver_payment_type === "paid" ? "Paid Caregiver" : member.caregiver_payment_type === "unpaid" ? "Unpaid Caregiver" : "Caregiver"}${isDefault(member) ? " · Default" : ""}\n${hasAccess(member) ? `${loginEmail(member) ? `${loginEmail(member)} · ` : ""}Connected` : pendingInviteFor(member) ? "Invitation pending" : "No account"}${showTimesheets ? `\nTimesheets · ${timesheetsOn(member) ? "On" : "Off"}${timesheetsOn(member) && startOf(member) ? ` · from ${new Date(`${startOf(member)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ""}${timesheetsOn(member) && member.timesheet_emails_enabled === false ? " · Timesheet emails off" : ""}` : ""}\n${calendarSummary(member)}`
                 : "Caregiver",
             ),
           )}
@@ -393,6 +358,65 @@ export function FamilyMemberSettings() {
             ),
           )}
         </div>
+      ) : null}
+      </> : null}
+
+      {managed ? (
+        <Dialog open onOpenChange={(o) => !o && setManagingId(null)}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{managed.name}</DialogTitle>
+              <DialogDescription>
+                {paymentLabel(managed)}{isDefault(managed) ? " · Default babysitter" : ""}
+              </DialogDescription>
+            </DialogHeader>
+            <ManageGroup title="Profile & account">
+              <p className="text-sm text-muted-foreground">
+                {hasAccess(managed) ? `Connected${loginEmail(managed) ? ` · ${loginEmail(managed)}` : ""}` : pendingInviteFor(managed) ? "Invitation pending" : "No account — can still be scheduled"}
+              </p>
+              <ManageAction onClick={() => openFrom(() => setDraft(draftFrom(managed)))}>Edit name, color & caregiver type</ManageAction>
+              {accessMembership(managed) ? null : (
+                <ManageAction onClick={() => openFrom(() => setGiveAccess(managed))}>
+                  {pendingInviteFor(managed) ? "Resend sign-in invitation" : "Give sign-in access"}
+                </ManageAction>
+              )}
+            </ManageGroup>
+            {accessMembership(managed) ? (
+              <ManageGroup title="Role, permissions & calendar access">
+                <p className="text-sm text-muted-foreground">Viewer with caregiver limits. Choose which calendars and days they see, and whether they can edit.</p>
+                <ManageAction onClick={() => openFrom(() => setEditAccess({ member: managed, membershipId: accessMembership(managed)! }))}>Calendar access & editing</ManageAction>
+                <ManageAction onClick={() => openFrom(() => setPreview({ member: managed, membershipId: accessMembership(managed)! }))}>Preview what they see</ManageAction>
+                <ManageAction onClick={() => openFrom(() => setRemoveAccess(managed, "viewer"))}>Keep as Viewer</ManageAction>
+                <ManageAction onClick={() => openFrom(() => setRemoveAccess(managed))}>Remove app access</ManageAction>
+              </ManageGroup>
+            ) : (
+              <ManageGroup title="Role, permissions & calendar access">
+                <p className="text-sm text-muted-foreground">No calendar access until they have a sign-in. You can still assign them shifts.</p>
+              </ManageGroup>
+            )}
+            {showTimesheets ? (
+              <ManageGroup title="Timesheets">
+                <p className="text-sm text-muted-foreground">
+                  {timesheetsOn(managed) ? `On${hasAccess(managed) ? " · caregiver submits" : " · you manage their time cards"}` : "Off"}
+                  {timesheetsOn(managed) && startOf(managed) ? ` · from ${startOf(managed)}` : ""}
+                </p>
+                <ManageAction onClick={() => void toggleTimesheets(managed)}>{timesheetsOn(managed) ? "Turn Timesheets off" : "Turn Timesheets on"}</ManageAction>
+                <ManageAction onClick={() => openFrom(() => setStartEdit({ member: managed, value: startOf(managed) ?? "" }))}>Timesheet start date</ManageAction>
+              </ManageGroup>
+            ) : null}
+            {showTimesheets && timesheetsOn(managed) && hasAccess(managed) ? (
+              <ManageGroup title="Communication">
+                <p className="text-sm text-muted-foreground">
+                  Timesheet emails {managed.timesheet_emails_enabled === false ? "turned off by the caregiver" : "on"}. Household email rules are in Settings → Timesheets.
+                </p>
+              </ManageGroup>
+            ) : null}
+            <ManageGroup title="Remove">
+              <ManageAction onClick={() => openFrom(() => setAction({ kind: "archive", member: managed }))}>Archive</ManageAction>
+              <ManageAction destructive onClick={() => openFrom(() => setAction({ kind: "delete", member: managed }))}>Delete</ManageAction>
+            </ManageGroup>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       <Dialog open={!!startEdit} onOpenChange={(o) => !o && setStartEdit(null)}>
@@ -846,5 +870,22 @@ function GiveSignInAccessDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ManageGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2 border-t border-border-soft pt-3 first-of-type:border-t-0 first-of-type:pt-0">
+      <h3 className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function ManageAction({ onClick, destructive, children }: { onClick: () => void; destructive?: boolean; children: React.ReactNode }) {
+  return (
+    <Button type="button" variant="outline" onClick={onClick} className={cn("h-10 w-full justify-start rounded-xl", destructive && "text-destructive")}>
+      {children}
+    </Button>
   );
 }

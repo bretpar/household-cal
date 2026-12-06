@@ -239,7 +239,7 @@ export function HouseholdAccess({ inviteOnly = false, inviteOpen, onInviteOpenCh
                 {isBabysitterInvite ? (
                   <>
                   <p className="text-xs text-muted-foreground">
-                    Already listed under Caregivers? Use “Give sign-in access” on their card instead.
+                    Already listed under Caregivers? Use “Give sign-in access” in Activities → Caregivers instead.
                   </p>
                   <BabysitterConfigFields
                     setup={babysitterSetup.data && {

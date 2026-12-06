@@ -8,13 +8,15 @@ import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, format } from "date-fns";
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Info, Pencil, Repeat, Search } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Info, Pencil, Repeat, Search, Users } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
 import { ParentOnly } from "@/components/CaregiverGate";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { MemberBadgeRow } from "@/components/MemberBadge";
 import { Button } from "@/components/ui/button";
+import { FamilyMemberSettings } from "@/components/FamilyMemberSettings";
+import { BabysitterShiftSettings } from "@/components/BabysitterShiftSettings";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { useCalendar } from "@/lib/calendar-store";
@@ -41,9 +43,9 @@ export const Route = createFileRoute("/_authenticated/activities")({
   }),
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: "timesheets" | "recurring"; timesheet?: string } => ({
-    ...(search["tab"] === "timesheets" || search["tab"] === "recurring"
-      ? { tab: search["tab"] as "timesheets" | "recurring" }
+  ): { tab?: "timesheets" | "recurring" | "caregivers"; timesheet?: string } => ({
+    ...(search["tab"] === "timesheets" || search["tab"] === "recurring" || search["tab"] === "caregivers"
+      ? { tab: search["tab"] as "timesheets" | "recurring" | "caregivers" }
       : {}),
     ...(typeof search["timesheet"] === "string" ? { timesheet: search["timesheet"] } : {}),
   }),
@@ -73,20 +75,23 @@ function ActivitiesPage() {
   const showTimesheets = isOwner && hasFeature("timesheets", { familyId: family?.id }) && (ts.active || ts.history);
   const historyOnly = showTimesheets && !ts.active;
   const pending = usePendingTimesheetCount(showTimesheets && ts.active);
-  const tab: "hub" | "timesheets" | "recurring" = !showTimesheets && !(canEdit && desktop)
+  type Tab = "hub" | "timesheets" | "recurring" | "caregivers";
+  const tab: Tab = isOwner && search.tab === "caregivers"
+    ? "caregivers"
+    : !showTimesheets && !(canEdit && desktop) && !isOwner
     ? "recurring"
     : search.tab === "timesheets" || search.timesheet
       ? "timesheets"
       : search.tab === "recurring"
         ? "recurring"
         : "hub";
-  const goto = (t: "hub" | "timesheets" | "recurring") =>
+  const goto = (t: Tab) =>
     void navigate({ search: t === "hub" ? {} : { tab: t } });
   return (
     <AppShell>
       <div className="space-y-5">
         <header className="flex items-center gap-2">
-          {tab !== "hub" && (showTimesheets || canEdit) ? (
+          {tab !== "hub" && (showTimesheets || canEdit || isOwner) ? (
             <button
               type="button"
               aria-label="Back to Activities"
@@ -98,9 +103,9 @@ function ActivitiesPage() {
           ) : null}
           <div>
             <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
-              {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : "Activities"}
+              {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : tab === "caregivers" ? "Caregivers" : "Activities"}
               {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
-              {canEdit && tab !== "timesheets" && <Popover>
+              {canEdit && tab !== "timesheets" && tab !== "caregivers" && <Popover>
                 <PopoverTrigger aria-label={tab === "recurring" ? "About Recurring Activities" : "About the Schedule Builder"} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary lg:hidden">
                   <Info className="h-4 w-4" aria-hidden />
                 </PopoverTrigger>
@@ -111,7 +116,9 @@ function ActivitiesPage() {
               </Popover>}
             </h1>
             {tab !== "timesheets" && <p className="mt-1 text-sm text-muted-foreground">
-              {tab === "recurring"
+              {tab === "caregivers"
+                  ? "People & access: profiles, permissions, calendars and timesheets."
+                  : tab === "recurring"
                   ? "Repeating events on the family calendar."
                   : "Family schedules & more."}
             </p>}
@@ -164,8 +171,21 @@ function ActivitiesPage() {
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><CalendarDays className="h-4 w-4" aria-hidden /></span>
                   <span className="min-w-0"><span className="block text-sm font-bold">Babysitter Schedule</span><span className="block text-xs text-muted-foreground">Build monthly shifts</span></span>
                 </Button>}
+                {isOwner && <Button type="button" variant="ghost" onClick={() => goto("caregivers")}
+                  className="flex h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><Users className="h-4 w-4" aria-hidden /></span>
+                  <span className="min-w-0"><span className="block text-sm font-bold">Caregivers</span><span className="block text-xs text-muted-foreground">People &amp; Access</span></span>
+                </Button>}
                 {isOwner && <HelpGuides audience="owner" variant="tile" />}
               </div>
+            </section>
+          </div>
+        ) : tab === "caregivers" ? (
+          <div className="space-y-6">
+            <FamilyMemberSettings scope="caregivers" />
+            <section aria-labelledby="childcare-heading" className="space-y-3 rounded-2xl border border-border-soft bg-card p-4">
+              <h2 id="childcare-heading" className="text-sm font-bold tracking-wide text-muted-foreground uppercase">Childcare scheduling</h2>
+              <BabysitterShiftSettings />
             </section>
           </div>
         ) : tab === "timesheets" ? (

@@ -26,7 +26,6 @@ import { EmailSummarySettings } from "@/components/EmailSummarySettings";
 import { EventCategorySettings } from "@/components/EventCategorySettings";
 import { FamilyMemberSettings } from "@/components/FamilyMemberSettings";
 import { HouseholdAccess } from "@/components/HouseholdAccess";
-import { BabysitterShiftSettings } from "@/components/BabysitterShiftSettings";
 import { SettingsSection } from "@/components/SettingsSection";
 import { SignOutButton } from "@/components/SignOutButton";
 import { TimesheetSettings } from "@/components/TimesheetSettings";
@@ -118,17 +117,14 @@ function FamilyPage() {
           description="Family members, colors, invitations and access"
           icon={<House className="h-5 w-5" aria-hidden />}
         >
-          <FamilyMemberSettings />
+          <FamilyMemberSettings scope="family" />
           <HouseholdAccess />
         </SettingsSection>
 
-        {isOwner ? <SettingsSection
-          title="Childcare scheduling"
-          description="Organize babysitting shifts and caregiver schedules."
-          icon={<Heart className="h-5 w-5" aria-hidden />}
-        >
-          <BabysitterShiftSettings />
-        </SettingsSection> : null}
+        {isOwner ? <Link to="/activities" search={{ tab: "caregivers" }} className="flex items-center gap-3 rounded-2xl border border-border-soft bg-card p-4 text-sm shadow-soft hover:bg-secondary">
+          <Heart className="h-5 w-5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1"><span className="block font-bold">Caregivers</span><span className="block text-muted-foreground">Caregiver profiles, access, timesheets and childcare scheduling now live in Activities.</span></span>
+        </Link> : null}
 
         {isOwner ? (
           <SettingsSection
