@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Check, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,14 +14,18 @@ import { CAREGIVER_TOUR_VERSION, TOUR_VERSION, caregiverTourSteps, shouldAutoSta
 
 const TourContext = createContext<(() => void) | null>(null);
 
+export function useAppTourReplay() {
+  return useContext(TourContext);
+}
+
 export function AppTourProvider({ children }: { children: ReactNode }) {
   const onboarding = useRouterState({ select: (s) => s.location.pathname.startsWith("/onboarding") });
-  const { family, isOwner } = useCalendar();
+  const { family, isOwner, canEdit } = useCalendar();
   const { resolved, failed, isCaregiver } = useCaregiver();
   const ts = useTimesheetsStatus();
   const steps = useMemo(() => {
-    return tourSteps(isCaregiver, isOwner, hasFeature("timesheets", { familyId: family?.id }) && ts.active);
-  }, [isCaregiver, isOwner, family?.id, ts.active]);
+    return tourSteps(isCaregiver, isOwner, hasFeature("timesheets", { familyId: family?.id }) && ts.active, canEdit);
+  }, [isCaregiver, isOwner, canEdit, family?.id, ts.active]);
   const accessReady = resolved && !failed && !!family && !onboarding;
   return <TourHost steps={steps} ready={accessReady} resetKey={family?.id ?? ""} version={TOUR_VERSION} home="/today"
     shouldAuto={async (user, local) => shouldAutoStartTour(user.created_at, local)}>{children}</TourHost>;
@@ -147,9 +151,4 @@ function TourHost({ steps, ready: accessReady, resetKey, version, home, shouldAu
       </div>, document.body,
     )}
   </TourContext.Provider>;
-}
-
-export function ReplayAppTour() {
-  const replay = useContext(TourContext);
-  return <Button variant="outline" className="w-full justify-start" disabled={!replay} onClick={() => replay?.()}><RotateCcw />Replay app tour</Button>;
 }

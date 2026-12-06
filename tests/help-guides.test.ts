@@ -1,18 +1,50 @@
 import { describe, expect, it } from "vitest";
 import { helpGuidesFor } from "@/lib/help-guides";
 
-describe("Help & Guides", () => {
-  it("gives owners Timesheets, Schedule Builder and Recurring Activities guides", () => {
-    expect(helpGuidesFor("owner").map((guide) => guide.id)).toEqual([
-      "timesheets", "schedule-builder", "recurring-activities",
+const text = (audience: Parameters<typeof helpGuidesFor>[0], device: "mobile" | "desktop" = "desktop") =>
+  helpGuidesFor(audience, { device }).flatMap(guide => guide.slides).map(slide => `${slide.heading} ${slide.description}`).join(" ");
+
+describe("Help & Guides tutorial library", () => {
+  it("gives owners every family and owner-management guide with the specified slide counts", () => {
+    const guides = helpGuidesFor("owner");
+    expect(guides.map(guide => guide.id)).toEqual([
+      "getting-started", "today-home", "calendar", "recurring-activities", "schedule-builder", "caregiver-setup", "timesheets",
     ]);
+    expect(guides.map(guide => guide.slides.length)).toEqual([4, 4, 5, 3, 5, 4, 5]);
   });
 
-  it("limits connected and independent caregivers to their applicable Timesheets workflow", () => {
-    for (const audience of ["connected", "independent", "both"] as const) {
-      expect(helpGuidesFor(audience).map((guide) => guide.id)).toEqual(["timesheets"]);
+  it("allows Editors to use scheduling guidance but keeps template management Owner-only", () => {
+    const guides = helpGuidesFor("editor");
+    expect(guides.some(guide => guide.id === "schedule-builder")).toBe(true);
+    expect(guides.some(guide => guide.id === "caregiver-setup" || guide.id === "timesheets")).toBe(false);
+    expect(text("editor")).toContain("Only Owners can save, update or delete templates");
+  });
+
+  it("gives family Viewers read-only guidance without scheduling or owner controls", () => {
+    const guides = helpGuidesFor("viewer");
+    expect(guides.map(guide => guide.id)).toEqual(["getting-started", "today-home", "calendar", "recurring-activities"]);
+    expect(text("viewer")).toContain("read-only");
+    expect(text("viewer")).not.toContain("Use Add Event to assign");
+  });
+
+  it("uses the three-slide mobile Schedule Builder guide with the existing copy action", () => {
+    const guide = helpGuidesFor("editor", { device: "mobile" }).find(item => item.id === "schedule-builder");
+    expect(guide?.slides).toHaveLength(3);
+    expect(guide?.slides[2]?.action).toBe("copy-website");
+    expect(guide?.slides[2]?.description).toContain("www.ourfamilycalendar.com");
+  });
+
+  it("separates connected, independent and combined caregiver Timesheet workflows", () => {
+    expect(helpGuidesFor("connected").find(guide => guide.id === "timesheets")?.slides).toHaveLength(5);
+    expect(helpGuidesFor("independent").find(guide => guide.id === "timesheets")?.slides).toHaveLength(5);
+    expect(helpGuidesFor("both").map(guide => guide.id)).toContain("independent-timesheets");
+    expect(text("connected")).toContain("Submit for family review");
+    expect(text("independent")).toContain("email action or PDF-sharing options");
+  });
+
+  it("leaves screenshot slots unconfigured rather than displaying placeholders", () => {
+    for (const audience of ["owner", "editor", "viewer", "connected", "independent", "both"] as const) {
+      expect(helpGuidesFor(audience).every(guide => guide.slides.every(slide => slide.screenshot === undefined))).toBe(true);
     }
-    expect(helpGuidesFor("connected")[0]?.steps.join(" ")).toContain("Submit the timesheet");
-    expect(helpGuidesFor("independent")[0]?.steps.join(" ")).toContain("share its PDF");
   });
 });

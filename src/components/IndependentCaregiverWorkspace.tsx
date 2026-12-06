@@ -25,7 +25,6 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { WeekView } from "@/components/WeekView";
 import { TimesheetEmailPref } from "./TimesheetEmailPreference";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
-import { ReplayAppTour } from "./AppTour";
 import { AccountDeletion } from "@/components/AccountDeletion";
 import { SignOutButton } from "@/components/SignOutButton";
 import { CaregiverGoogleSettings } from "./CaregiverGoogleSettings";
@@ -376,16 +375,15 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           }} className="size-8 rounded-full"><span className={cn("size-5 rounded-full", styleForColor(color).dot)} /></Button>)}</div></fieldset>)}
           <section className="space-y-3" aria-label="Help & Guides">
             <h2 className="text-lg font-bold">Help & Guides</h2>
-            <HelpGuides audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} />
+            <HelpGuides audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} timesheets={households.length > 0} calendarEditable={canAddConnectedEvent} />
           </section>
           <section className="space-y-3" aria-label="Timesheet Settings">
             <h2 className="text-lg font-bold">Timesheets</h2>
             <AppBadgeToggle />
             {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
-            <TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} replay />
           </section>
           <CaregiverGoogleSettings userId={identity.data} />
-          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><ReplayAppTour /><SignOutButton /><AccountDeletion /></section>
+          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><SignOutButton /><AccountDeletion /></section>
         </div>}
       </CaregiverCalendarStore>}
     </div>

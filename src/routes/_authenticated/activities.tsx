@@ -78,9 +78,7 @@ function ActivitiesPage() {
   type Tab = "hub" | "timesheets" | "recurring" | "caregivers";
   const tab: Tab = isOwner && search.tab === "caregivers"
     ? "caregivers"
-    : !showTimesheets && !(canEdit && desktop) && !isOwner
-    ? "recurring"
-    : search.tab === "timesheets" || search.timesheet
+    : showTimesheets && (search.tab === "timesheets" || search.timesheet)
       ? "timesheets"
       : search.tab === "recurring"
         ? "recurring"
@@ -91,7 +89,7 @@ function ActivitiesPage() {
     <AppShell>
       <div className="space-y-5">
         <header className="flex items-center gap-2">
-          {tab !== "hub" && (showTimesheets || canEdit || isOwner) ? (
+          {tab !== "hub" ? (
             <button
               type="button"
               aria-label="Back to Activities"
@@ -111,7 +109,7 @@ function ActivitiesPage() {
                 </PopoverTrigger>
                 <PopoverContent align="start" className="w-64 text-xs text-muted-foreground">
                   <p>{tab === "recurring" ? "Find repeating events here, then choose Edit to manage an event or its repeat pattern." : "The Babysitter Schedule Builder is available on desktop. Published babysitter shifts appear in your calendar on mobile."}</p>
-                  {isOwner && <HelpGuides audience="owner" initialGuide={tab === "recurring" ? "recurring-activities" : "schedule-builder"} variant="link" />}
+                  <HelpGuides audience={role ?? "viewer"} initialGuide={tab === "recurring" ? "recurring-activities" : "schedule-builder"} variant="link" />
                 </PopoverContent>
               </Popover>}
             </h1>
@@ -171,7 +169,7 @@ function ActivitiesPage() {
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><Users className="h-4 w-4" aria-hidden /></span>
                   <span className="min-w-0"><span className="block text-sm font-bold">Caregivers</span><span className="block text-xs text-muted-foreground">People &amp; Access</span></span>
                 </Button>}
-                {isOwner && <HelpGuides audience="owner" variant="tile" />}
+                <HelpGuides audience={role ?? "viewer"} variant="tile" timesheets={showTimesheets} calendarEditable={canEdit} />
               </div>
             </section>
           </div>

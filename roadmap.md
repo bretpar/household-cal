@@ -77,3 +77,4 @@
 - [x] Align household bulk draft editing with Owner/Editor roles while preserving private and connected caregiver permissions
 - [x] Add paid/unpaid caregiver classification with owner-overridable new-caregiver Timesheets defaults
 - [x] Add authorized mobile Schedule Builder discovery and desktop information modal; leave unpublished
+- [x] Expand Help & Guides into a shared role/device tutorial library; leave unpublished

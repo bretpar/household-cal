@@ -1,61 +1,71 @@
-import { useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, ChevronRight } from "lucide-react";
+import { useAppTourReplay } from "@/components/AppTour";
+import { TutorialViewer } from "@/components/TutorialViewer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { helpGuidesFor, type HelpGuideId } from "@/lib/help-guides";
-import type { TimesheetsTutorialAudience } from "@/lib/timesheets-tutorial";
-import { cn } from "@/lib/utils";
+import { helpGuidesFor, type HelpGuideId, type HelpGuideOptions, type TutorialAudience } from "@/lib/help-guides";
 
-export function HelpGuides({ audience, initialGuide = "timesheets", variant = "button" }: {
-  audience: TimesheetsTutorialAudience;
+export function HelpGuides({ audience, initialGuide = "timesheets", variant = "button", timesheets, calendarEditable }: {
+  audience: TutorialAudience;
   initialGuide?: HelpGuideId;
   variant?: "button" | "tile" | "link";
+  timesheets?: boolean;
+  calendarEditable?: boolean;
 }) {
-  const guides = helpGuidesFor(audience);
+  const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState<HelpGuideId>(initialGuide);
-  const id = useId();
-  const selectedGuide = guides.find((guide) => guide.id === selected) ?? guides[0];
+  const [selected, setSelected] = useState<HelpGuideId | null>(null);
+  const replayTour = useAppTourReplay();
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDevice(media.matches ? "desktop" : "mobile");
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const options: HelpGuideOptions = { device, ...(timesheets === undefined ? {} : { timesheets }), ...(calendarEditable === undefined ? {} : { calendarEditable }) };
+  const guides = helpGuidesFor(audience, options);
+  const selectedGuide = guides.find(guide => guide.id === selected);
   const show = () => {
-    setSelected(guides.some((guide) => guide.id === initialGuide) ? initialGuide : (guides[0]?.id ?? "timesheets"));
+    setSelected(variant === "link" && guides.some(guide => guide.id === initialGuide) ? initialGuide : null);
     setOpen(true);
   };
-  const guideTitle = guides.find((guide) => guide.id === initialGuide)?.title ?? "Help & Guides";
+  const guideTitle = guides.find(guide => guide.id === initialGuide)?.title ?? "Help & Guides";
+  const closeDialog = (next: boolean) => {
+    setOpen(next);
+    if (!next) setSelected(null);
+  };
+  const replay = replayTour ? () => {
+    closeDialog(false);
+    replayTour();
+  } : null;
 
   return <>
     {variant === "tile" ? <Button type="button" variant="ghost" onClick={show}
       className="flex h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><BookOpen className="h-4 w-4" aria-hidden /></span>
-      <span className="min-w-0"><span className="block text-sm font-bold">Help & Guides</span><span className="block text-xs text-muted-foreground">Tips & how-tos</span></span>
+      <span className="min-w-0"><span className="block text-sm font-bold">Help & Guides</span><span className="block text-xs text-muted-foreground">Tutorials & how-tos</span></span>
     </Button> : variant === "link" ? <button type="button" onClick={show} className="inline-flex min-h-8 items-center gap-1 text-xs font-semibold text-primary underline-offset-4 hover:underline">
       Open {guideTitle} guide<ChevronRight className="size-3.5" aria-hidden />
     </button> : <Button type="button" variant="outline" onClick={show} className="min-h-11 w-full justify-start rounded-xl">
       <BookOpen className="size-4" aria-hidden />Help & Guides
     </Button>}
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent mobileViewportSafe className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Help & Guides</DialogTitle>
-          <DialogDescription>Quick guidance for the tools available to you.</DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Guide topics">
-            {guides.map((guide) => <Button key={guide.id} type="button" role="tab" id={`${id}-${guide.id}`} aria-selected={selectedGuide?.id === guide.id}
-              aria-controls={`${id}-panel`} variant={selectedGuide?.id === guide.id ? "secondary" : "outline"} size="sm" onClick={() => setSelected(guide.id)}>
-              {guide.title}
-            </Button>)}
+    <Dialog open={open} onOpenChange={closeDialog}>
+      <DialogContent mobileViewportSafe className="sm:max-w-xl">
+        {selectedGuide ? <TutorialViewer key={selectedGuide.id} guide={selectedGuide} onClose={() => setSelected(null)} onFinished={() => setSelected(null)} onReplayTour={replay} /> : <>
+          <DialogHeader>
+            <DialogTitle>Help & Guides</DialogTitle>
+            <DialogDescription>Step-by-step tutorials for the tools available to you.</DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
+            {guides.map(guide => <button key={guide.id} type="button" onClick={() => setSelected(guide.id)} className="flex w-full items-center gap-3 rounded-xl border border-border-soft bg-card p-3 text-left hover:bg-secondary">
+              <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{guide.title}</span><span className="block text-xs leading-relaxed text-muted-foreground">{guide.summary}</span></span>
+              <span className="shrink-0 text-xs font-semibold text-muted-foreground">{guide.slides.length} slides</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>)}
           </div>
-          {selectedGuide ? <section role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${selectedGuide.id}`} className="rounded-2xl bg-surface-muted/60 p-4">
-            <h3 className="font-bold">{selectedGuide.title}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{selectedGuide.summary}</p>
-            <ol className="mt-4 space-y-3">
-              {selectedGuide.steps.map((step, index) => <li key={step} className="flex gap-3 text-sm leading-relaxed">
-                <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground")}>{index + 1}</span>
-                <span>{step}</span>
-              </li>)}
-            </ol>
-          </section> : null}
-        </div>
+        </>}
       </DialogContent>
     </Dialog>
   </>;

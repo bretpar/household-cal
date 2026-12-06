@@ -11,7 +11,6 @@ import {
 
 
 import { AccountDeletion } from "@/components/AccountDeletion";
-import { ReplayAppTour } from "@/components/AppTour";
 import { AppShell } from "@/components/AppShell";
 import { ParentOnly } from "@/components/CaregiverGate";
 import { CalendarAppearanceSettings } from "@/components/CalendarAppearanceSettings";
@@ -22,6 +21,7 @@ import { BuildDiagnostics } from "@/components/BuildDiagnostics";
 import { CaregiverVisibilityDiagnostic } from "@/components/CaregiverVisibilityDiagnostic";
 import { DeveloperTools } from "@/components/DeveloperTools";
 import { GoogleCalendarMaintenance } from "@/components/GoogleCalendarMaintenance";
+import { HelpGuides } from "@/components/HelpGuides";
 import { EmailSummarySettings } from "@/components/EmailSummarySettings";
 import { EventCategorySettings } from "@/components/EventCategorySettings";
 import { FamilyMemberSettings } from "@/components/FamilyMemberSettings";
@@ -31,6 +31,8 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { TimesheetSettings } from "@/components/TimesheetSettings";
 import { WeekStartSetting } from "@/components/WeekStartSetting";
 import { useCalendar } from "@/lib/calendar-store";
+import { hasFeature } from "@/lib/features";
+import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
 import { SUPPORT_EMAIL } from "@/lib/support-contact";
 
 
@@ -78,6 +80,7 @@ function FamilyPageRoute() {
 
 function FamilyPage() {
   const { family, role, isOwner } = useCalendar();
+  const timesheets = useTimesheetsStatus();
 
 
   return (
@@ -139,6 +142,14 @@ function FamilyPage() {
 
 
         <SettingsSection
+          title="Help & Guides"
+          description="Role-specific tutorials and replayable guidance"
+          icon={<Heart className="h-5 w-5" aria-hidden />}
+        >
+          <HelpGuides audience={role ?? "viewer"} timesheets={isOwner && timesheets.active && hasFeature("timesheets", { familyId: family?.id })} />
+        </SettingsSection>
+
+        <SettingsSection
           title="Account"
           description="Your access level and sign-in controls"
           icon={<UserRound className="h-5 w-5" aria-hidden />}
@@ -150,7 +161,6 @@ function FamilyPage() {
             </p>
           </div>
           <ChangePasswordDialog />
-          <ReplayAppTour />
           <AccountDeletion />
           <GoogleCalendarMaintenance>
             <BuildDiagnostics />
