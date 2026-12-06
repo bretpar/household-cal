@@ -75,3 +75,5 @@
 - [x] Restrict saved template writes and server-computed bulk changes to Owners without narrowing ordinary Editor scheduling
 - [x] Preserve failed-publication draft history and safely fence/reconcile partial publication; leave unpublished
 - [x] Align household bulk draft editing with Owner/Editor roles while preserving private and connected caregiver permissions
+- [x] Add paid/unpaid caregiver classification with owner-overridable new-caregiver Timesheets defaults
+- [x] Add authorized mobile Schedule Builder discovery and desktop information modal; leave unpublished

@@ -74,6 +74,9 @@ interface Draft {
   role: string;
   access: string;
   active: boolean;
+  caregiver_payment_type: "paid" | "unpaid" | null;
+  timesheets_enabled: boolean;
+  timesheetsOverridden: boolean;
 }
 
 function draftFrom(member: FamilyMember | null): Draft {
@@ -85,6 +88,9 @@ function draftFrom(member: FamilyMember | null): Draft {
     role: member?.role ?? "child",
     access: member?.access ?? "view_only",
     active: member?.active ?? true,
+    caregiver_payment_type: member ? member.caregiver_payment_type ?? null : "paid",
+    timesheets_enabled: member?.timesheets_enabled ?? true,
+    timesheetsOverridden: false,
   };
 }
 
@@ -229,8 +235,17 @@ export function FamilyMemberSettings() {
       setBusy,
       perform: async () => {
         if (!draft) return;
-        await save({ data: draft });
-        await queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
+        const { timesheetsOverridden, caregiver_payment_type, timesheets_enabled, ...memberDraft } = draft;
+        await save({ data: {
+          ...memberDraft,
+          ...(draft.role === "caregiver" ? {
+            caregiver_payment_type,
+            ...(!draft.id || timesheetsOverridden ? { timesheets_enabled } : {}),
+          } : {}),
+        } });
+        await refresh();
+        void queryClient.invalidateQueries({ queryKey: ["owner-managed-caregivers"] });
+        void queryClient.invalidateQueries({ queryKey: ["timesheets-status"] });
       },
       onSuccess: () => {
         toast.success(draft?.id ? "Family member updated" : "Family member added");
@@ -287,6 +302,9 @@ export function FamilyMemberSettings() {
           <UserRound className="h-4 w-4" aria-hidden />
           Caregivers · {caregivers.length} active
         </h2>
+        {isOwner ? <Button size="sm" variant="secondary" className="h-9 rounded-full font-bold" onClick={() => setDraft({ ...draftFrom(null), role: "caregiver" })}>
+          <Plus className="h-4 w-4" aria-hidden />Add caregiver
+        </Button> : null}
         {isOwner && archived.length > 0 ? (
           <Button
             size="sm"
@@ -352,7 +370,7 @@ export function FamilyMemberSettings() {
                 </DropdownMenu>
               ) : null,
               isOwner
-                ? `Caregiver${isDefault(member) ? " · Default" : ""}\n${hasAccess(member) ? `${loginEmail(member) ? `${loginEmail(member)} · ` : ""}Access active` : pendingInviteFor(member) ? "Invitation sent" : "No app access"}${showTimesheets ? `\nTimesheets · ${timesheetsOn(member) ? "On" : "Off"}${timesheetsOn(member) && startOf(member) ? ` · from ${new Date(`${startOf(member)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ""}${timesheetsOn(member) && member.timesheet_emails_enabled === false ? " · Timesheet emails off" : ""}` : ""}`
+                ? `${member.caregiver_payment_type === "paid" ? "Paid Caregiver" : member.caregiver_payment_type === "unpaid" ? "Unpaid Caregiver" : "Caregiver"}${isDefault(member) ? " · Default" : ""}\n${hasAccess(member) ? `${loginEmail(member) ? `${loginEmail(member)} · ` : ""}Access active` : pendingInviteFor(member) ? "Invitation sent" : "No app access"}${showTimesheets ? `\nTimesheets · ${timesheetsOn(member) ? "On" : "Off"}${timesheetsOn(member) && startOf(member) ? ` · from ${new Date(`${startOf(member)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` : ""}${timesheetsOn(member) && member.timesheet_emails_enabled === false ? " · Timesheet emails off" : ""}` : ""}`
                 : "Caregiver",
             ),
           )}
@@ -493,7 +511,7 @@ export function FamilyMemberSettings() {
       <Dialog open={draft !== null} onOpenChange={(next) => (next ? null : setDraft(null))}>
         <DialogContent className="rounded-3xl sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{draft?.id ? "Edit family member" : "Add family member"}</DialogTitle>
+            <DialogTitle>{draft?.role === "caregiver" ? (draft.id ? "Edit caregiver" : "Add caregiver") : draft?.id ? "Edit family member" : "Add family member"}</DialogTitle>
             <DialogDescription>
               Member colors are used for the small initial badge and stay separate from category
               colors.
@@ -555,6 +573,26 @@ export function FamilyMemberSettings() {
                   </SelectContent>
                 </Select>
               </div>
+              {draft.role === "caregiver" ? <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="caregiver-payment-type">Caregiver type</Label>
+                  <Select value={draft.caregiver_payment_type ?? ""} onValueChange={(value) => {
+                    if (value !== "paid" && value !== "unpaid") return;
+                    setDraft((previous) => previous ? {
+                      ...previous, caregiver_payment_type: value,
+                      ...(!previous.id && !previous.timesheetsOverridden ? { timesheets_enabled: value === "paid" } : {}),
+                    } : previous);
+                  }}>
+                    <SelectTrigger id="caregiver-payment-type" className="h-11 rounded-xl"><SelectValue placeholder="Choose caregiver type" /></SelectTrigger>
+                    <SelectContent><SelectItem value="paid">Paid Caregiver</SelectItem><SelectItem value="unpaid">Unpaid Caregiver</SelectItem></SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Unpaid caregivers may include grandparents, relatives and friends.</p>
+                </div>
+                {hasFeature("timesheets") ? <div className="flex items-center justify-between rounded-xl bg-surface-muted px-3 py-2.5">
+                  <Label htmlFor="caregiver-timesheets" className="font-semibold">Timesheets</Label>
+                  <Switch id="caregiver-timesheets" checked={draft.timesheets_enabled} onCheckedChange={(enabled) => setDraft((previous) => previous ? { ...previous, timesheets_enabled: enabled, timesheetsOverridden: true } : previous)} />
+                </div> : null}
+              </> : null}
               <div className="flex items-center justify-between rounded-xl bg-surface-muted px-3 py-2.5">
                 <div className="min-w-0 pr-3">
                   <Label htmlFor="member-active" className="font-semibold">

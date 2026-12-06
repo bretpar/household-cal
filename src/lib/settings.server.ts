@@ -18,6 +18,8 @@ import { DEFAULT_CATEGORIES } from "@/lib/event-categories";
 import { resolveWritableFamily, type Db } from "@/lib/calendar-ops";
 import { requireOwner, resolveCurrentFamily } from "@/lib/household.server";
 import { MEMBER_COLORS, type MemberColor } from "@/lib/family-data";
+import { caregiverPaymentPatch, type CaregiverPaymentType } from "@/lib/caregiver-payment";
+import { assertFeature } from "@/lib/features";
 
 async function listCategories(db: Db, familyId: string): Promise<EventCategory[]> {
   const { data, error } = await db
@@ -118,6 +120,8 @@ export interface FamilyMemberInput {
   role?: string;
   access?: string;
   active?: boolean;
+  caregiver_payment_type?: CaregiverPaymentType | null;
+  timesheets_enabled?: boolean;
 }
 
 function assertMemberColor(color: unknown): MemberColor {
@@ -150,11 +154,15 @@ export async function saveFamilyMember(
     : "other";
   const access = input.access === "full" ? "full" : "view_only";
   const active = input.active !== false;
+  const caregiverPatch = role === "caregiver" ? caregiverPaymentPatch(input) : {};
+  if (caregiverPatch.timesheets_enabled !== undefined) {
+    assertFeature("timesheets", { familyId: current.familyId });
+  }
 
   if (input.id) {
     const { error } = await db
       .from("family_members")
-      .update({ name, initial, color, role, access, active })
+      .update({ name, initial, color, role, access, active, ...caregiverPatch })
       .eq("id", input.id)
       .eq("family_id", current.familyId);
     if (error) throw error;
@@ -179,6 +187,7 @@ export async function saveFamilyMember(
       access,
       active,
       sort_order: sortOrder,
+      ...caregiverPatch,
     })
     .select("id")
     .single();

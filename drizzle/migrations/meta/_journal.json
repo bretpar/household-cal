@@ -603,6 +603,13 @@
       "when": 1796525734042,
       "tag": "0085_schedule_templates_owner_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796531643739,
+      "tag": "0086_caregiver_payment_classification",
+      "breakpoints": true
     }
   ]
 }

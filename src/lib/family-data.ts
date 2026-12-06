@@ -77,6 +77,8 @@ export interface FamilyMember {
   removed_at?: string | null;
   /** caregiver-controlled timesheet email preference */
   timesheet_emails_enabled?: boolean;
+  caregiver_payment_type?: "paid" | "unpaid" | null;
+  timesheets_enabled?: boolean;
 }
 
 export interface CalendarSource {

@@ -1882,6 +1882,7 @@ export type Database = {
         Row: {
           access: Database["public"]["Enums"]["member_access"]
           active: boolean
+          caregiver_payment_type: string | null
           color: string
           created_at: string
           family_id: string
@@ -1901,6 +1902,7 @@ export type Database = {
         Insert: {
           access?: Database["public"]["Enums"]["member_access"]
           active?: boolean
+          caregiver_payment_type?: string | null
           color?: string
           created_at?: string
           family_id: string
@@ -1919,6 +1921,7 @@ export type Database = {
         Update: {
           access?: Database["public"]["Enums"]["member_access"]
           active?: boolean
+          caregiver_payment_type?: string | null
           color?: string
           created_at?: string
           family_id?: string

@@ -1,5 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
+import { ScheduleBuilderDesktopNotice } from "@/components/ScheduleBuilderDesktopNotice";
+import { canBuildSchedule } from "@/lib/schedule-builder";
 import { HelpGuides } from "@/components/HelpGuides";
 import { OwnerTimesheets, usePendingTimesheetCount } from "@/components/TimesheetSettings";
 import { hasFeature } from "@/lib/features";
@@ -57,7 +59,7 @@ function ActivitiesPageRoute() {
 }
 
 function ActivitiesPage() {
-  const { isOwner, canEdit, family } = useCalendar();
+  const { isOwner, canEdit, family, role } = useCalendar();
   const [desktop, setDesktop] = useState(false);
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -115,9 +117,7 @@ function ActivitiesPage() {
             </p>}
           </div>
         </header>
-        {/* Mobile-only Schedule Builder guidance: rendered once for the whole
-            page so it also reaches owners/editors who land directly on
-            Recurring Activities or have no timesheets at all. */}
+        {canBuildSchedule(role) ? <ScheduleBuilderDesktopNotice /> : null}
         {tab === "hub" ? (
           <div className="space-y-5">
             {showTimesheets && <Button

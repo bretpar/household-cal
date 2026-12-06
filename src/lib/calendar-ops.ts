@@ -284,6 +284,8 @@ export async function loadFamilyBundle(
     active: m.active,
     sort_order: m.sort_order,
     removed_at: m.removed_at ?? null,
+    caregiver_payment_type: m.caregiver_payment_type ?? null,
+    timesheets_enabled: m.timesheets_enabled === true,
   }));
 
   const events: CalendarEvent[] = (eventsRes.data ?? []).map((e: any) => {
