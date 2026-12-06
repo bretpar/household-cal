@@ -254,7 +254,7 @@ export const MonthScrollView = forwardRef<
       );
       const measured = rows
         .map((row) => ({
-          id: row.dataset["monthStart"] ?? "",
+          id: row.dataset["month"] ?? "",
           offset: row.getBoundingClientRect().top - boundary,
         }))
         .filter((row) => row.id)
