@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
 import { useScheduleDrag } from "@/hooks/use-schedule-drag";
-import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
+import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, resolveTemplatePreview, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
   editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
 import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
@@ -418,8 +418,9 @@ function TemplateDialog({ onOpenChange, caregivers, templates, onBuild, onSave, 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = saved.find(t => t.id === selectedId);
   const [preview, setPreview] = useState<ReturnType<typeof previewTemplate> | null>(null);
-  const [acceptUnmapped, setAcceptUnmapped] = useState(false);
-  const change = (next: ScheduleTemplate) => { setValue(next); setPreview(null); setAcceptUnmapped(false); setError(""); };
+  const [unmappedChoices, setUnmappedChoices] = useState<Record<number, string | null>>({});
+  const resolvedPreview = useMemo(() => preview ? resolveTemplatePreview(month, value, preview, unmappedChoices, () => crypto.randomUUID(), today) : null, [month, value, preview, unmappedChoices, today]);
+  const change = (next: ScheduleTemplate) => { setValue(next); setPreview(null); setUnmappedChoices({}); setError(""); };
   const assignmentLabel = (a: Assignment) => a.kind === "caregiver" ? caregivers.find(c => c.id === a.family_member_id)?.name ?? "Former caregiver" : a.kind === "other" ? a.name : "Unassigned";
   const persist = async (update: boolean) => {
     setBusy(true); setError("");
@@ -460,14 +461,18 @@ function TemplateDialog({ onOpenChange, caregivers, templates, onBuild, onSave, 
         <Button variant="outline" disabled={!name.trim()} onClick={() => void persist(false)}>Save as new template</Button>
         {selected && <><Button variant="outline" disabled={!name.trim()} onClick={() => { if (window.confirm(`Update “${selected.name}”? Existing drafts and published events will not change.`)) void persist(true); }}>Update template</Button><Button variant="ghost" onClick={async () => { if (!window.confirm(`Delete “${selected.name}”? Existing drafts and published events will remain unchanged.`)) return; setBusy(true); try { await onDelete(selected); setSaved(rows => rows.filter(t => t.id !== selected.id)); setSelectedId(null); setName(""); setError("Template deleted."); } catch (e) { setError(e instanceof Error ? e.message : "Template could not be deleted."); } finally { setBusy(false); } }}><Trash2 className="h-4 w-4" />Delete template</Button></>}
       </div>
-      <Button variant="outline" onClick={() => { try { setPreview(previewTemplate(month, value, () => crypto.randomUUID())); setAcceptUnmapped(false); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Preview dates in {month}</Button>
+      <Button variant="outline" onClick={() => { try { setPreview(previewTemplate(month, value, () => crypto.randomUUID())); setUnmappedChoices({}); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Preview dates in {month}</Button>
     </fieldset>
     {preview && <section className="space-y-2 border-t border-border pt-3">
       <h3 className="text-sm font-semibold">Mapped dates · {month}</h3>
-      {preview.shifts.map(s => <p key={s.id} className={cn("text-sm", s.date < today && "text-muted-foreground")}>{s.date} · {s.title} · {s.start}–{s.end} · {assignmentLabel(s.assignment)}{s.date < today ? " · Past date — not added" : ""}</p>)}
-      {preview.unmapped.map(s => <p key={s.index} className="text-sm text-destructive">Cannot map: {s.title} · occurrence {s.occurrence} of {weekdays[s.day]} is absent in {month}.</p>)}
-      {preview.unmapped.length > 0 && <label className="flex items-start gap-2 text-sm"><Checkbox checked={acceptUnmapped} onCheckedChange={v => setAcceptUnmapped(v === true)} disabled={busy} />Add only mapped dates; leave the {preview.unmapped.length} unmappable shifts out of this draft.</label>}
-      <Button disabled={busy || !preview.shifts.some(s => s.date >= today) || (preview.unmapped.length > 0 && !acceptUnmapped)} onClick={() => onBuild(preview.shifts.filter(s => s.date >= today))}>Add mapped shifts to draft</Button>
+      {resolvedPreview?.shifts.map(s => <p key={s.id} className={cn("text-sm", s.date < today && "text-muted-foreground")}>{s.date} · {s.title} · {s.start}–{s.end} · {assignmentLabel(s.assignment)}{s.date < today ? " · Past date — not added" : ""}</p>)}
+      {preview.unmapped.map(s => <div key={s.index} className="space-y-2 border-t border-border pt-3">
+        <p className="text-sm text-destructive">Cannot map: {s.title} · occurrence {s.occurrence} of {weekdays[s.day]} is absent in {month}.</p>
+        <label className={cn(fieldClass, "block")}>Choose a date for {s.title}<Input type="date" min={today > `${month}-01` ? today : `${month}-01`} max={monthDates(month).at(-1)} value={unmappedChoices[s.index] ?? ""} disabled={busy || unmappedChoices[s.index] === null} onChange={e => setUnmappedChoices(choices => ({ ...choices, [s.index]: e.target.value }))} /></label>
+        <label className="flex items-start gap-2 text-sm"><Checkbox checked={unmappedChoices[s.index] === null} onCheckedChange={v => setUnmappedChoices(choices => ({ ...choices, [s.index]: v === true ? null : "" }))} disabled={busy} />Leave this shift out of this draft</label>
+        {unmappedChoices[s.index] === null ? <p className="text-xs text-muted-foreground">Explicitly left out · saved template unchanged</p> : resolvedPreview?.unresolved.includes(s.index) ? <p className="text-xs text-muted-foreground">Choose a non-past date in {month}, or explicitly leave this shift out.</p> : <p className="text-xs">Chosen date: {unmappedChoices[s.index]} · saved template unchanged</p>}
+      </div>)}
+      <Button disabled={busy || !resolvedPreview || resolvedPreview.unresolved.length > 0 || !resolvedPreview.shifts.some(s => s.date >= today)} onClick={() => { if (resolvedPreview && resolvedPreview.unresolved.length === 0) onBuild(resolvedPreview.shifts.filter(s => s.date >= today)); }}>Add mapped shifts to draft</Button>
     </section>}
     {error && <p role="status" className="text-sm">{error}</p>}
     </div>

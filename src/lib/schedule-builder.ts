@@ -138,6 +138,21 @@ export function previewTemplate(month: string, template: ScheduleTemplate, makeI
     return row ? [{ id: makeId(), date, start: row.start, end: row.end, title: "Babysitter", assignment: row.assignment ?? t.assignment }] : [];
   }), unmapped: [] };
 }
+/** Only explicit per-entry choices resolve missing monthly slots; the saved template stays unchanged. */
+export function resolveTemplatePreview(month: string, template: ScheduleTemplate, preview: ReturnType<typeof previewTemplate>,
+  choices: Record<number, string | null>, makeId: () => string, minDate = `${month}-01`): { shifts: ProposedShift[]; unresolved: number[]; omitted: number[] } {
+  const t = templateSchema.parse(template);
+  const dates = new Set(monthDates(month));
+  const shifts = [...preview.shifts]; const unresolved: number[] = []; const omitted: number[] = [];
+  for (const missing of preview.unmapped) {
+    const choice = choices[missing.index];
+    if (choice === null) { omitted.push(missing.index); continue; }
+    const entry = "kind" in t ? t.entries[missing.index] : undefined;
+    if (!entry || !choice || !dates.has(choice) || choice < minDate) { unresolved.push(missing.index); continue; }
+    shifts.push(shiftSchema.parse({ id: makeId(), date: choice, start: entry.start, end: entry.end, title: entry.title, assignment: entry.assignment }));
+  }
+  return { shifts, unresolved, omitted };
+}
 export interface ExistingShift {
   key: string; eventId: string; date: string; title: string; start: string; end: string;
   allDay: boolean; assignment: Assignment; startAt: string; endDate: string;

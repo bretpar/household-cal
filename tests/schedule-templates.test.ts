@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTemplate, monthlyTemplateFromDraft, previewTemplate, templateAssignments, templateSchema, type ProposedShift } from "@/lib/schedule-builder";
+import { buildTemplate, monthlyTemplateFromDraft, previewTemplate, resolveTemplatePreview, templateAssignments, templateSchema, type ProposedShift } from "@/lib/schedule-builder";
 
 let counter = 0;
 const id = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
@@ -41,5 +41,28 @@ describe("reusable schedule templates", () => {
     expect(preview.shifts).toEqual([]);
     expect(preview.unmapped).toEqual([{ index: 0, day: 1, occurrence: 5, title: "Fifth Monday" }]);
     expect(() => buildTemplate("2027-04", t, id)).toThrow("cannot map");
+  });
+  it("keeps missing slots unresolved until a date or explicit omission is chosen", () => {
+    const t = monthlyTemplateFromDraft("2027-03", { shifts: [{ id: id(), date: "2027-03-29", start: "10:15", end: "16:45", title: "Fifth Monday", assignment: { kind: "other", name: "Alex" } }] });
+    const preview = previewTemplate("2027-04", t, id);
+    expect(resolveTemplatePreview("2027-04", t, preview, {}, id)).toEqual({ shifts: [], unresolved: [0], omitted: [] });
+    expect(resolveTemplatePreview("2027-04", t, preview, { 0: null }, id)).toEqual({ shifts: [], unresolved: [], omitted: [0] });
+  });
+  it("preserves the shift and saved pattern when an explicit replacement date is chosen", () => {
+    const t = monthlyTemplateFromDraft("2027-03", { shifts: [{ id: id(), date: "2027-03-29", start: "10:15", end: "16:45", title: "Fifth Monday", assignment: { kind: "other", name: "Alex" } }] });
+    const before = structuredClone(t);
+    const preview = previewTemplate("2027-04", t, id);
+    const result = resolveTemplatePreview("2027-04", t, preview, { 0: "2027-04-30" }, id);
+    expect(result.unresolved).toEqual([]);
+    expect(result.shifts).toHaveLength(1);
+    expect(result.shifts[0]).toMatchObject({ date: "2027-04-30", start: "10:15", end: "16:45", title: "Fifth Monday", assignment: { kind: "other", name: "Alex" } });
+    expect(t).toEqual(before);
+  });
+  it("rejects invalid, out-of-month and past replacement dates", () => {
+    const t = monthlyTemplateFromDraft("2027-03", { shifts: [{ id: id(), date: "2027-03-29", start: "09:00", end: "17:00", title: "Fifth Monday", assignment: { kind: "none" } }] });
+    const preview = previewTemplate("2027-04", t, id);
+    for (const date of ["2027-04-31", "2027-05-03", "2027-04-01"]) {
+      expect(resolveTemplatePreview("2027-04", t, preview, { 0: date }, id, "2027-04-15")).toEqual({ shifts: [], unresolved: [0], omitted: [] });
+    }
   });
 });

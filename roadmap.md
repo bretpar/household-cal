@@ -69,3 +69,4 @@
 - [x] Add nested category creation to family event forms using existing permissions, validation and settings fields; preserve drafts and leave unpublished
 - [x] Extend backward-compatible weekly templates and monthly draft mapping with explicit preview
 - [x] Add named template update/delete management with existing household authorization and revision guards
+- [x] Resolve each unmappable monthly template shift with an explicit target date or omission before draft application
