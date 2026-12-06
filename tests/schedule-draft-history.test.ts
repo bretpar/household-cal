@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appendProposals, buildTemplate, deleteDraftShift, type ProposedShift, type ScheduleDraft } from "@/lib/schedule-builder";
-import { createDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange } from "@/lib/schedule-draft-history";
+import { createDraftHistory, reconcileDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange } from "@/lib/schedule-draft-history";
 
 let counter = 0;
 const id = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
@@ -8,6 +8,43 @@ const scope = "household-a:2027-02";
 const shift = (): ProposedShift => ({ id: id(), date: "2027-02-01", start: "09:00", end: "17:00", title: "Babysitter", assignment: { kind: "none" } });
 
 describe("private schedule draft history", () => {
+  it("preserves the complete draft and both history stacks when zero operations publish", () => {
+    const proposal = shift();
+    const staged = { ...shift(), existing: { eventId: id(), occurrenceKey: "removed", startAt: "2027-02-01T09:00:00Z", splitFromEventId: null, splitFromDate: null } };
+    const draft: ScheduleDraft = { shifts: [proposal], removals: [staged], coverage: { ignored: ["gap"], noCare: ["2027-02-03"] } };
+    const before = recordDraftChange(createDraftHistory(scope, { shifts: [] }), draft);
+    const history = undoDraftChange(recordDraftChange(before, { ...draft, shifts: [{ ...proposal, title: "Later edit" }] }));
+    const result = reconcileDraftHistory(history, []);
+    expect(result).toBe(history);
+    expect(result.present).toEqual(draft);
+    expect(result.past).toHaveLength(1);
+    expect(result.future).toHaveLength(1);
+  });
+  it("retains remaining drafts but makes applied operations unreachable through undo or redo", () => {
+    const applied = shift(); const remaining = shift(); const removal = shift();
+    const draft: ScheduleDraft = { shifts: [applied, remaining], removals: [removal], coverage: { ignored: ["gap"], noCare: [] } };
+    const history = recordDraftChange(createDraftHistory(scope, { shifts: [] }), draft);
+    const result = reconcileDraftHistory(history, [applied.id]);
+    expect(result.present.shifts).toEqual([remaining]);
+    expect(result.present.removals).toEqual([removal]);
+    expect(result.present.coverage).toEqual(draft.coverage);
+    expect(result.past).toEqual([]);
+    expect(result.future).toEqual([]);
+    expect(undoDraftChange(result)).toBe(result);
+    expect(redoDraftChange(result)).toBe(result);
+    const next = recordDraftChange(result, { ...result.present, shifts: [{ ...remaining, title: "Next edit" }] });
+    expect(undoDraftChange(next).present.shifts).toEqual([remaining]);
+  });
+  it("resets history after fully successful publication including staged removals", () => {
+    const added = shift(); const removed = shift();
+    const draft: ScheduleDraft = { shifts: [added], removals: [removed] };
+    const history = recordDraftChange(createDraftHistory(scope, { shifts: [] }), draft);
+    const result = reconcileDraftHistory(history, [added.id, removed.id]);
+    expect(result.present.shifts).toEqual([]);
+    expect(result.present.removals).toEqual([]);
+    expect(result.past).toEqual([]);
+    expect(result.future).toEqual([]);
+  });
   it("keeps exactly the last 30 meaningful actions", () => {
     let history = createDraftHistory(scope, { shifts: [shift()] });
     for (let action = 1; action <= 35; action++) history = recordDraftChange(history, { shifts: history.present.shifts.map(s => ({ ...s, title: `Change ${action}` })) });

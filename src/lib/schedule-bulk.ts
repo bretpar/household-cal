@@ -1,4 +1,16 @@
-import { deleteDraftShift, draftSchema, existingToProposal, proposalConflictReason, proposalOrphaned, sameIdentity, sameSlot, shiftSchema, type Assignment, type ExistingShift, type ProposedShift, type ScheduleDraft } from "@/lib/schedule-builder";
+import { z } from "zod";
+import { assignmentSchema, deleteDraftShift, draftSchema, existingToProposal, proposalConflictReason, proposalOrphaned, sameIdentity, sameSlot, shiftSchema, type Assignment, type ExistingShift, type ProposedShift, type ScheduleDraft } from "@/lib/schedule-builder";
+
+export const bulkOperationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("assign"), assignment: assignmentSchema }),
+  z.object({ kind: z.literal("times"), start: z.string(), end: z.string() }),
+  z.object({ kind: z.literal("rename"), title: z.string().trim().min(1).max(200) }),
+  z.object({ kind: z.literal("remove") }),
+]);
+
+export function requireScheduleOwnerRole(role: string | null | undefined) {
+  if (role !== "owner") throw new Error("Only a household Owner can manage saved templates or bulk edit shifts.");
+}
 
 export type BulkOperation =
   | { kind: "assign"; assignment: Assignment }
@@ -24,7 +36,7 @@ export function bulkCaregiverKey(a: Assignment): string { return a.kind === "car
 
 /** One immutable draft result, never live mutations; unsafe selections block the whole application. */
 export function previewBulkChange(draft: ScheduleDraft, month: string, candidates: BulkCandidate[], selected: readonly string[],
-  operation: BulkOperation, existing: ExistingShift[], today: string, makeId: () => string, mapped: Record<string, string> = {}, protectedOccurrences: readonly string[] = []) {
+  operation: BulkOperation, existing: ExistingShift[], today: string, makeId: (key: string) => string, mapped: Record<string, string> = {}, protectedOccurrences: readonly string[] = []) {
   const keys = new Set(selected);
   const changes: BulkChange[] = [];
   let next = draftSchema.parse(draft);
@@ -35,7 +47,7 @@ export function previewBulkChange(draft: ScheduleDraft, month: string, candidate
     if ("key" in source && (source.allDay || source.date !== source.endDate || source.start >= source.end)) {
       blockers.push(`${source.date}: all-day or overnight shifts need individual review.`); continue;
     }
-    const before = "key" in source ? existingToProposal(source, makeId()) : source;
+    const before = "key" in source ? existingToProposal(source, makeId(candidate.key)) : source;
     const original = existing.find(e => sameIdentity(before, e) || mapped[before.id] === e.eventId);
     if (before.existing && (original && original.date < today || proposalOrphaned(before, existing, mapped))) {
       blockers.push(`${source.date}: the original shift needs individual review.`); continue;

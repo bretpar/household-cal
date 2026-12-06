@@ -43,7 +43,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   onClose: () => void;
   onResolve: (shiftId: string) => void;
   onUndoRemoval: (id: string) => Promise<void>;
-  onPublished: () => Promise<void>;
+  onPublished: (result: PublishExecutionResult) => Promise<void>;
 }) {
   const loadPreview = useServerFn(planSchedulePublish);
   const draftRef = useRef(draft);
@@ -112,8 +112,10 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
         reviewedShiftIds: [...confirmed], reviewedEventVersions: preview.eventVersions,
       } });
       setResult(published);
-      try { await onPublished(); }
-      catch { setError("The schedule was published, but the builder couldn't refresh. Return to the builder and reload it."); }
+      if (published.appliedShiftIds.length > 0) {
+        try { await onPublished(published); }
+        catch { setError("Published operations are saved, but the builder couldn't refresh. Return to the builder and reload it before making further changes."); }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Publishing failed. Nothing new was confirmed.");
     } finally {
@@ -391,7 +393,9 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
         {result && (
           <div className="space-y-1 rounded-md border border-border p-3 text-sm" role="status">
             <p className="font-medium">
-              {result.needsAttention === 0
+              {result.appliedShiftIds.length === 0 && result.needsAttention > 0
+                ? `Nothing published: ${result.needsAttention} need attention. Your draft and Undo/Redo history are preserved.`
+                : result.needsAttention === 0
                 ? `Saved to your family calendar: ${result.applied} applied, ${result.skipped} unchanged.`
                 : `Saved with issues: ${result.applied} applied, ${result.needsAttention} need attention.`}
             </p>
@@ -400,7 +404,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
                 {[...new Set(result.conflicts.map((c) => c.reason))].map((r) => <li key={r}>{r}</li>)}
               </ul>
             )}
-            {!result.draftReconciled && <p className="text-xs">Published shifts are saved. Refresh the schedule to clear their old proposal entries.</p>}
+            {result.appliedShiftIds.length > 0 && !result.draftReconciled && <p className="text-xs">Published shifts are saved. Refresh the schedule to clear their old proposal entries.</p>}
             {result.timesheetReconcile === "pending" && <p className="text-xs">Timesheet update is pending and will retry.</p>}
             <p className="text-xs text-muted-foreground">{googleLabel[result.google.status]}</p>
           </div>

@@ -20,10 +20,10 @@ import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
 import { useScheduleDrag } from "@/hooks/use-schedule-drag";
 import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, resolveTemplatePreview, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
-  editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
-import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate } from "@/lib/schedule-builder.functions";
+  editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, reconcilePublishedDraft, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
+import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate, applyScheduleBulkChange } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
-import { createDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange, sameDraft, type ScheduleDraftHistory } from "@/lib/schedule-draft-history";
+import { createDraftHistory, reconcileDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange, sameDraft, type ScheduleDraftHistory } from "@/lib/schedule-draft-history";
 import { bulkCandidates, bulkCaregiverKey, previewBulkChange, type BulkOperation } from "@/lib/schedule-bulk";
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -68,6 +68,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const [bulkOpen, setBulkOpen] = useState(false);
   const save = useServerFn(saveScheduleDraft); const saveTemplate = useServerFn(saveScheduleTemplate);
   const deleteTemplate = useServerFn(deleteScheduleTemplate);
+  const applyBulk = useServerFn(applyScheduleBulkChange);
   const [templateRows, setTemplateRows] = useState(data.templates);
   useEffect(() => { setTemplateRows(data.templates); }, [data.templates]);
   const updateTemplateCache = (update: (rows: WorkspaceData["templates"]) => WorkspaceData["templates"]) => {
@@ -89,19 +90,23 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const [history, setHistory] = useState(() => createDraftHistory(historyScope, draft));
   const historyRef = useRef(history);
   const savedDraftRef = useRef(draft);
+  const publicationRefreshPending = useRef(false);
+  const appliedShiftIds = useRef<string[]>([]);
   const updateHistory = (next: ScheduleDraftHistory) => { historyRef.current = next; setHistory(next); };
   const dragClickUntil = useRef(0);
   const acceptSaved = (saved: WorkspaceData, resetHistory = false) => {
-    const content = saved.draft?.content ?? { shifts: [] };
-    const externalReplacement = (saved.draft?.revision ?? 0) !== revisionRef.current || !sameDraft(savedDraftRef.current, content);
+    const persisted = saved.draft?.content ?? { shifts: [] };
+    const content = reconcilePublishedDraft(persisted, appliedShiftIds.current);
+    const externalReplacement = (saved.draft?.revision ?? 0) !== revisionRef.current || !sameDraft(savedDraftRef.current, persisted);
     updateHistory(replaceDraftHistory(historyRef.current, historyScope, content, resetHistory || externalReplacement));
-    savedDraftRef.current = content;
-    draftRef.current = content; dirtyRef.current = false;
+    publicationRefreshPending.current = false;
+    savedDraftRef.current = persisted;
+    draftRef.current = content; dirtyRef.current = !sameDraft(content, persisted);
     revisionRef.current = saved.draft?.revision ?? 0;
-    setDraft(content); setRevision(revisionRef.current); setDirty(false); setConflict(false); setMessage("");
+    setDraft(content); setRevision(revisionRef.current); setDirty(dirtyRef.current); setConflict(false); setMessage("");
   };
   useEffect(() => {
-    if (savingRef.current) return;
+    if (savingRef.current || publicationRefreshPending.current) return;
     // A cached pre-save response is not an external draft replacement.
     if ((data.draft?.revision ?? 0) < revisionRef.current) return;
     if (!dirtyRef.current) acceptSaved(data);
@@ -134,12 +139,13 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     setDraft(next); setDirty(dirtyRef.current); setMessage("");
   };
   const modify = (next: ScheduleDraft) => {
+    if (publicationRefreshPending.current) return;
     const changed = recordDraftChange(historyRef.current, next);
     if (changed === historyRef.current) return;
     updateHistory(changed); showDraft(changed.present);
   };
   const travelHistory = (direction: "undo" | "redo") => {
-    if (savingRef.current || reviewingRef.current || reviewOpen || editing || templateOpen || coverageOpen || bulkOpen || conflict) return;
+    if (publicationRefreshPending.current || savingRef.current || reviewingRef.current || reviewOpen || editing || templateOpen || coverageOpen || bulkOpen || conflict) return;
     const next = direction === "undo" ? undoDraftChange(historyRef.current) : redoDraftChange(historyRef.current);
     if (next === historyRef.current) return;
     updateHistory(next); showDraft(next.present); setHighlightedShiftId(null);
@@ -178,6 +184,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const leave = (action: () => void) => { if (!savingRef.current && (!dirtyRef.current || window.confirm("Discard unsaved draft changes?"))) action(); };
   useEffect(() => { const guard = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); }; window.addEventListener("beforeunload", guard); return () => window.removeEventListener("beforeunload", guard); }, [dirty]);
   async function saveDraft(forReview = false): Promise<boolean> {
+    if (publicationRefreshPending.current) { setMessage("Reload the saved draft before making further changes. Published operations cannot be undone."); return false; }
     if (savingRef.current) return false;
     savingRef.current = true;
     setBusy(true); setMessage("");
@@ -300,11 +307,18 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     {pendingRemovals.length > 0 && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Shifts to Remove</h3>
       {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => { setHighlightedShiftId(null); modify(undoDraftRemoval(draftRef.current, s.id)); }}>Undo deletion</Button></div>)}
     </section>}
-    {bulkOpen && role === "owner" && <BulkShiftDialog month={month} today={today} draft={draft} existing={existing} mapped={data.publishedEvents} protectedOccurrences={data.protectedOccurrences} caregivers={caregivers} assignmentLabel={assignmentLabel} onClose={() => setBulkOpen(false)} onApply={(next, count) => {
-      if (busy || conflict || role !== "owner") return;
-      modify(next); setBulkOpen(false); setMessage(`${count} shifts changed in the private draft. Review Schedule before publishing.`);
+    {bulkOpen && role === "owner" && <BulkShiftDialog month={month} today={today} draft={draft} existing={existing} mapped={data.publishedEvents} protectedOccurrences={data.protectedOccurrences} caregivers={caregivers} assignmentLabel={assignmentLabel} onClose={() => setBulkOpen(false)} onApply={async (preview, selected, operation) => {
+      if (busy || conflict || role !== "owner") throw new Error("Resolve the draft conflict before bulk editing.");
+      const snapshot = draftRef.current;
+      setBusy(true);
+      try {
+        const result = await applyBulk({ data: { familyId, month, revision: revisionRef.current, content: snapshot, selected, operation,
+          preview: preview.draft, proposalIds: Object.fromEntries(preview.changes.map(c => [c.key, c.before.id])) } });
+        if (draftRef.current !== snapshot || publicationRefreshPending.current) throw new Error("The draft changed. Preview again before applying.");
+        modify(result.draft); setBulkOpen(false); setMessage(`${result.count} shifts changed in the private draft. Review Schedule before publishing.`);
+      } finally { setBusy(false); }
     }} />}
-    {templateOpen && <TemplateDialog onOpenChange={setTemplateOpen} caregivers={caregivers} templates={templateRows} month={month} today={today} draft={draft} regularCaregiverId={data.regularCaregiverId}
+    {templateOpen && <TemplateDialog canManage={role === "owner"} onOpenChange={setTemplateOpen} caregivers={caregivers} templates={templateRows} month={month} today={today} draft={draft} regularCaregiverId={data.regularCaregiverId}
       onBuild={(additions) => {
         const current = draftRef.current;
         const next = appendProposals(current, additions, existing);
@@ -377,9 +391,14 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       }} onUndoRemoval={async id => {
         modify(undoDraftRemoval(draftRef.current, id));
         if (!(await saveDraft(true))) throw new Error("Undo could not be saved. Your changes are preserved in the builder.");
-      }} onPublished={async () => {
-        // Reset even if the post-publication refresh fails: published operations cannot be undone here.
-        updateHistory(createDraftHistory(historyScope, draftRef.current));
+      }} onPublished={async result => {
+        if (!result.appliedShiftIds.length) return;
+        appliedShiftIds.current = [...new Set([...appliedShiftIds.current, ...result.appliedShiftIds])];
+        const next = reconcileDraftHistory(historyRef.current, result.appliedShiftIds);
+        updateHistory(next); showDraft(next.present);
+        // Drop committed operations before refreshing, and fence stale saves/history if refresh fails.
+        publicationRefreshPending.current = true; setConflict(true);
+        setMessage("Reload the saved draft before making further changes. Published operations cannot be undone.");
         const saved = await reload(); acceptSaved(saved, true);
       }} />}
   </div>;
@@ -387,7 +406,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
 
 function BulkShiftDialog({ month, today, draft, existing, mapped, protectedOccurrences, caregivers, assignmentLabel, onClose, onApply }: {
   month: string; today: string; draft: ScheduleDraft; existing: ExistingShift[]; mapped: Record<string, string>; protectedOccurrences: string[];
-  caregivers: FamilyMember[]; assignmentLabel: (a: Assignment) => string; onClose: () => void; onApply: (draft: ScheduleDraft, count: number) => void;
+  caregivers: FamilyMember[]; assignmentLabel: (a: Assignment) => string; onClose: () => void; onApply: (preview: ReturnType<typeof previewBulkChange>, selected: string[], operation: BulkOperation) => Promise<void>;
 }) {
   const candidates = useMemo(() => bulkCandidates(draft, existing, mapped), [draft, existing, mapped]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -397,15 +416,16 @@ function BulkShiftDialog({ month, today, draft, existing, mapped, protectedOccur
   const [operation, setOperation] = useState<BulkOperation>({ kind: "assign", assignment: { kind: "none" } });
   const [preview, setPreview] = useState<ReturnType<typeof previewBulkChange> | null>(null);
   const [error, setError] = useState("");
+  const [applying, setApplying] = useState(false);
   const previewDraft = useRef(draft); const previewExisting = useRef(existing); const previewProtected = useRef(protectedOccurrences);
   const stale = !!preview && (previewDraft.current !== draft || previewExisting.current !== existing || previewProtected.current !== protectedOccurrences);
   const reset = () => { setPreview(null); setError(""); };
   const changeOperation = (next: BulkOperation) => { setOperation(next); reset(); };
   const toggle = (key: string, checked: boolean) => { setSelected(ids => checked ? [...new Set([...ids, key])] : ids.filter(id => id !== key)); reset(); };
   const describe = (s: ProposedShift) => `${s.title} · ${s.start}–${s.end} · ${assignmentLabel(s.assignment)}`;
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="max-w-3xl" onEditorClose={onClose}>
+  return <Dialog open onOpenChange={open => { if (!open && !applying) onClose(); }}><DialogContent className="max-w-3xl" onEditorClose={() => { if (!applying) onClose(); }}>
     <DialogHeader><DialogTitle>Bulk edit shifts · {selected.length} selected</DialogTitle></DialogHeader>
-    <div className="min-h-0 space-y-4 overflow-y-auto">
+    <fieldset disabled={applying} className="min-h-0 space-y-4 overflow-y-auto">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className={fieldClass}>From<Input type="date" min={today > `${month}-01` ? today : `${month}-01`} max={monthDates(month).at(-1)} value={from} onChange={e => { setFrom(e.target.value); reset(); }} /></label>
         <label className={fieldClass}>Through<Input type="date" min={from} max={monthDates(month).at(-1)} value={to} onChange={e => { setTo(e.target.value); reset(); }} /></label>
@@ -420,8 +440,8 @@ function BulkShiftDialog({ month, today, draft, existing, mapped, protectedOccur
       <Button variant="outline" disabled={!selected.length} onClick={() => { try { previewDraft.current = draft; previewExisting.current = existing; previewProtected.current = protectedOccurrences; setPreview(previewBulkChange(draft, month, candidates, selected, operation, existing, today, () => crypto.randomUUID(), mapped, protectedOccurrences)); setError(""); } catch { setPreview(null); setError("Enter a valid title, caregiver and same-day start/end times."); } }}>Preview changes</Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {preview && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">{preview.changes.length} affected shifts</h3>{preview.changes.map(c => <div key={c.key} className="space-y-1 border-b border-border pb-2 text-sm"><p className="font-semibold">{c.before.date}</p><p className="break-words text-muted-foreground">Before: {describe(c.before)}</p><p className="break-words">After: {c.after ? describe(c.after) : "Remove shift"}</p></div>)}{preview.blockers.map((reason, i) => <p role="alert" key={i} className="text-sm text-destructive">{reason}</p>)}{!preview.changes.length && !preview.blockers.length && <p className="text-sm text-muted-foreground">No changes to apply.</p>}{stale && <p role="alert" className="text-sm text-destructive">The schedule changed. Preview again before applying.</p>}</section>}
-    </div>
-    <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!preview?.ready || stale} onClick={() => { if (preview?.ready && !stale) onApply(preview.draft, preview.changes.length); }}>Apply to Draft</Button></div>
+    </fieldset>
+    <div className="flex justify-end gap-2"><Button variant="ghost" disabled={applying} onClick={onClose}>Cancel</Button><Button disabled={applying || !preview?.ready || stale} onClick={async () => { if (!preview?.ready || stale || applying) return; setApplying(true); setError(""); try { await onApply(preview, selected, operation); } catch (e) { setError(e instanceof Error ? e.message : "Bulk changes could not be applied."); } finally { setApplying(false); } }}>{applying ? "Applying…" : "Apply to Draft"}</Button></div>
   </DialogContent></Dialog>;
 }
 
@@ -485,7 +505,8 @@ function ShiftDialog({ shift, month, timeZone, caregivers, isNew, onClose, onSav
   </DialogContent></Dialog>;
 }
 type SavedTemplate = WorkspaceData["templates"][number];
-function TemplateDialog({ onOpenChange, caregivers, templates, onBuild, onSave, onDelete, onReload, month, today, draft, regularCaregiverId }: {
+function TemplateDialog({ canManage, onOpenChange, caregivers, templates, onBuild, onSave, onDelete, onReload, month, today, draft, regularCaregiverId }: {
+  canManage: boolean;
   onOpenChange: (v: boolean) => void; caregivers: FamilyMember[]; templates: SavedTemplate[];
   onBuild: (shifts: ProposedShift[]) => void;
   onSave: (name: string, t: ScheduleTemplate, selected?: SavedTemplate) => Promise<SavedTemplate>;
@@ -537,11 +558,11 @@ function TemplateDialog({ onOpenChange, caregivers, templates, onBuild, onSave, 
           </div>;
         })}</div>
       </>}
-      <label className={cn(fieldClass, "block")}>Template name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
+      {canManage && <><label className={cn(fieldClass, "block")}>Template name<Input value={name} maxLength={80} onChange={e => setName(e.target.value)} /></label>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={!name.trim()} onClick={() => void persist(false)}>Save as new template</Button>
         {selected && <><Button variant="outline" disabled={!name.trim()} onClick={() => { if (window.confirm(`Update “${selected.name}”? Existing drafts and published events will not change.`)) void persist(true); }}>Update template</Button><Button variant="ghost" onClick={async () => { if (!window.confirm(`Delete “${selected.name}”? Existing drafts and published events will remain unchanged.`)) return; setBusy(true); try { await onDelete(selected); setSaved(rows => rows.filter(t => t.id !== selected.id)); setSelectedId(null); setName(""); setError("Template deleted."); } catch (e) { setError(e instanceof Error ? e.message : "Template could not be deleted."); } finally { setBusy(false); } }}><Trash2 className="h-4 w-4" />Delete template</Button></>}
-      </div>
+      </div></>}
       <Button variant="outline" onClick={() => { try { setPreview(previewTemplate(month, value, () => crypto.randomUUID())); setUnmappedChoices({}); setError(""); } catch { setError("Choose weekdays, valid same-day times, and a caregiver name if Other."); } }}>Preview dates in {month}</Button>
     </fieldset>
     {preview && <section className="space-y-2 border-t border-border pt-3">

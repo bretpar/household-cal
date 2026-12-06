@@ -1,4 +1,4 @@
-import { draftSchema, type ScheduleDraft } from "@/lib/schedule-builder";
+import { draftSchema, reconcilePublishedDraft, type ScheduleDraft } from "@/lib/schedule-builder";
 
 export const DRAFT_HISTORY_LIMIT = 30;
 export interface ScheduleDraftHistory {
@@ -23,6 +23,10 @@ export function sameDraft(a: ScheduleDraft, b: ScheduleDraft): boolean {
 const snapshot = (draft: ScheduleDraft): ScheduleDraft => structuredClone(draftSchema.parse(draft));
 export function createDraftHistory(scope: string, draft: ScheduleDraft): ScheduleDraftHistory {
   return { scope, past: [], present: snapshot(draft), future: [] };
+}
+/** Only confirmed live changes invalidate draft history; failed publication is a no-op. */
+export function reconcileDraftHistory(history: ScheduleDraftHistory, appliedShiftIds: readonly string[]): ScheduleDraftHistory {
+  return appliedShiftIds.length === 0 ? history : createDraftHistory(history.scope, reconcilePublishedDraft(history.present, appliedShiftIds));
 }
 export function replaceDraftHistory(history: ScheduleDraftHistory, scope: string, draft: ScheduleDraft, reset = false): ScheduleDraftHistory {
   return !reset && scope === history.scope && sameDraft(history.present, draft) ? history : createDraftHistory(scope, draft);

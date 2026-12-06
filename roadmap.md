@@ -72,3 +72,5 @@
 - [x] Resolve each unmappable monthly template shift with an explicit target date or omission before draft application
 - [x] Add scoped 30-action draft Undo/Redo, preserving save history and resetting on publication or external replacement
 - [x] Add previewed bulk draft selection/changes with one Undo/Redo action and existing publication/timesheet safeguards; leave unpublished
+- [x] Restrict saved template writes and server-computed bulk changes to Owners without narrowing ordinary Editor scheduling
+- [x] Preserve failed-publication draft history and safely fence/reconcile partial publication; leave unpublished

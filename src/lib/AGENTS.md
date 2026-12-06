@@ -1,5 +1,5 @@
 - Smart Coverage logic stays UI-free; work-calendar picks live in babysitter_coverage_settings, skip decisions in the draft. Why: reusable on iPhone.
-- Template, bulk and history logic stays UI-free; bulk uses one snapshot. Why: mobile-ready drafts.
+- Template/bulk/history stays UI-free; bulk/templates verify Owner; published IDs fence history. Why: mobile reuse.
 - Caregiver weekly series reuse seriesOccursOnKey and bounded unique series/date work_shifts; Google advances a 90-day horizon through existing leases, with version-checked splits preserving IDs/exceptions. Why: no unlimited future rows or duplicate Google delivery.
 - Start edits share endAfterStartChange after resolving existing timezone/instants; explicit end edits establish the next duration and recurrence-until stays unchanged. Why: preserve elapsed durations without opening-editor mutations.
 - Caregiver dates use TZDate real instants in the saved workspace zone; shared renderers preserve Date constructors only when supplied. Caregiver mutations acquire the per-user advisory lock before row locks, and account removal retains soft-deleted delivery history until remote cleanup and revocation finish. Why: stable business dates and retry-safe deletion without household rendering changes.

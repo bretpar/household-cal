@@ -2,15 +2,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { loadFamilyBundle, type Db } from "@/lib/calendar-ops";
-import { type ReferencedEvent, draftSchema, monthSchema, templateSchema, templateAssignments, monthDates, type Assignment, type ScheduleDraft, type ScheduleTemplate } from "@/lib/schedule-builder";
+import { type ReferencedEvent, draftSchema, monthSchema, templateSchema, templateAssignments, monthDates, existingMonthShifts, type Assignment, type ScheduleDraft, type ScheduleTemplate } from "@/lib/schedule-builder";
+import { bulkCandidates, bulkOperationSchema, previewBulkChange, requireScheduleOwnerRole } from "@/lib/schedule-bulk";
+import { sameDraft } from "@/lib/schedule-draft-history";
 import { importRange, sourceHealth, visibilityHealth, type CoverageSettings, type ParentCalendar } from "@/lib/smart-coverage";
 import type { supabase } from "@/integrations/supabase/client";
 type Client = typeof supabase;
 const scope = z.object({ familyId: z.uuid(), month: monthSchema });
 
-async function owner(db: Client, userId: string, familyId: string) {
+async function owner(db: Client, userId: string, familyId: string, ownerOnly = false) {
   const { data, error } = await db.from("family_users").select("role").eq("family_id", familyId).eq("user_id", userId).single();
   if (error || (data?.role !== "owner" && data?.role !== "editor")) throw new Error("Only a household Owner or Editor can use schedule drafts.");
+  if (ownerOnly) requireScheduleOwnerRole(data.role);
 }
 async function validateAssignments(db: Client, familyId: string, assignments: Assignment[]) {
   const ids = [...new Set(assignments.flatMap(a => a.kind === "caregiver" ? [a.family_member_id] : []))];
@@ -20,10 +23,13 @@ async function validateAssignments(db: Client, familyId: string, assignments: As
 }
 export const loadScheduleWorkspace = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
   .inputValidator(data => scope.parse(data)).handler(async ({ data, context }) => {
-    const db = context.supabase; await owner(db, context.userId, data.familyId);
+    return loadWorkspace(context.supabase, context.userId, data);
+  });
+async function loadWorkspace(db: Client, userId: string, data: z.infer<typeof scope>) {
+    await owner(db, userId, data.familyId);
     const dates = monthDates(data.month);
     const [bundle, family, draft, templates, lineage] = await Promise.all([
-      loadFamilyBundle(db as unknown as Db, context.userId, undefined, { from: `${data.month}-01`, to: dates.at(-1) ?? `${data.month}-01` }),
+      loadFamilyBundle(db as unknown as Db, userId, undefined, { from: `${data.month}-01`, to: dates.at(-1) ?? `${data.month}-01` }),
       db.from("families").select("timezone,default_babysitter_member_id").eq("id", data.familyId).single().throwOnError(),
       db.from("babysitter_schedule_drafts").select("*").eq("family_id", data.familyId).eq("month", `${data.month}-01`).maybeSingle().throwOnError(),
       db.from("babysitter_schedule_templates").select("*").eq("family_id", data.familyId).order("name").throwOnError(),
@@ -58,6 +64,30 @@ export const loadScheduleWorkspace = createServerFn({ method: "GET" }).middlewar
       templates: (templates.data ?? []).map(t => ({ id: t.id, name: t.name, revision: t.revision, content: templateSchema.parse(t.content) })),
       lineage: Object.fromEntries((lineage.data ?? []).map(e => [e.id, { split_from_event_id: e.split_from_event_id, split_from_date: e.split_from_date }])),
     };
+}
+/** Owner authorization is unconditional, independent of operation labels or selection size. */
+export const applyScheduleBulkChange = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(data => scope.extend({ content: draftSchema, revision: z.number().int().nonnegative(),
+    selected: z.array(z.string()).min(1).max(1000), operation: bulkOperationSchema, preview: draftSchema,
+    proposalIds: z.record(z.string(), z.uuid()) }).parse(data))
+  .handler(async ({ data, context }) => {
+    await owner(context.supabase, context.userId, data.familyId, true);
+    const workspace = await loadWorkspace(context.supabase, context.userId, data);
+    if ((workspace.draft?.revision ?? 0) !== data.revision) throw new Error("The saved draft changed. Reload before bulk editing.");
+    if (data.content.shifts.some(s => !s.date.startsWith(`${data.month}-`)) || (data.content.removals ?? []).some(s => !s.date.startsWith(`${data.month}-`))) throw new Error("Every proposal must be inside the selected month.");
+    const existing = existingMonthShifts(workspace.bundle.events.filter(e => e.calendar_source_id === workspace.bundle.family?.babysitter_calendar_source_id), data.month, workspace.timeZone, workspace.lineage);
+    const { formatInTimeZone } = await import("date-fns-tz");
+    const candidates = bulkCandidates(data.content, existing, workspace.publishedEvents);
+    const result = previewBulkChange(data.content, data.month, candidates, data.selected, data.operation, existing,
+      formatInTimeZone(new Date(), workspace.timeZone, "yyyy-MM-dd"), key => {
+        const id = data.proposalIds[key];
+        if (!id) throw new Error("Preview the selected shifts again.");
+        return id;
+      }, workspace.publishedEvents, workspace.protectedOccurrences);
+    if (!result.ready) throw new Error(result.blockers[0] ?? "No changes to apply.");
+    await validateAssignments(context.supabase, data.familyId, result.draft.shifts.map(s => s.assignment));
+    if (!sameDraft(result.draft, data.preview)) throw new Error("The schedule changed. Preview again before applying.");
+    return { draft: result.draft, count: result.changes.length };
   });
 export const saveScheduleDraft = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(data => scope.extend({ revision: z.number().int().nonnegative(), content: draftSchema }).parse(data))
@@ -77,7 +107,7 @@ export const saveScheduleTemplate = createServerFn({ method: "POST" }).middlewar
   .inputValidator(data => z.object({ familyId: z.uuid(), name: z.string().trim().min(1).max(80), content: templateSchema,
     existing: z.object({ id: z.uuid(), revision: z.number().int().positive() }).optional() }).parse(data))
   .handler(async ({ data, context }) => {
-    await owner(context.supabase, context.userId, data.familyId);
+    await owner(context.supabase, context.userId, data.familyId, true);
     await validateAssignments(context.supabase, data.familyId, templateAssignments(data.content));
     const content = JSON.parse(JSON.stringify(data.content)) as ScheduleTemplate;
     const { data: row, error } = data.existing
@@ -91,7 +121,7 @@ export const saveScheduleTemplate = createServerFn({ method: "POST" }).middlewar
 export const deleteScheduleTemplate = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(data => z.object({ familyId: z.uuid(), id: z.uuid(), revision: z.number().int().positive() }).parse(data))
   .handler(async ({ data, context }) => {
-    await owner(context.supabase, context.userId, data.familyId);
+    await owner(context.supabase, context.userId, data.familyId, true);
     const result = await context.supabase.from("babysitter_schedule_templates").delete()
       .eq("family_id", data.familyId).eq("id", data.id).eq("revision", data.revision).select("id").maybeSingle();
     if (result.error) throw new Error("Template could not be deleted.");
