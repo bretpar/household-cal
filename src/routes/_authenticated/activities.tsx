@@ -8,7 +8,7 @@ import { hasFeature } from "@/lib/features";
 import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, format } from "date-fns";
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, Info, Pencil, Repeat, Search, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, Info, Pencil, Repeat, Search, Users } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
 import { ParentOnly } from "@/components/CaregiverGate";
@@ -124,7 +124,6 @@ function ActivitiesPage() {
             </p>}
           </div>
         </header>
-        {canBuildSchedule(role) ? <ScheduleBuilderDesktopNotice /> : null}
         {tab === "hub" ? (
           <div className="space-y-5">
             {showTimesheets && <Button
@@ -166,11 +165,7 @@ function ActivitiesPage() {
                     <span className="block text-xs text-muted-foreground">Manage schedules</span>
                   </span>
                 </Button>
-                {canEdit && <Button type="button" variant="ghost" onClick={() => void navigate({ to: "/babysitter-schedule" })}
-                  className="hidden h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left lg:flex">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><CalendarDays className="h-4 w-4" aria-hidden /></span>
-                  <span className="min-w-0"><span className="block text-sm font-bold">Babysitter Schedule</span><span className="block text-xs text-muted-foreground">Build monthly shifts</span></span>
-                </Button>}
+                {canBuildSchedule(role) && <ScheduleBuilderDesktopNotice desktop={desktop} />}
                 {isOwner && <Button type="button" variant="ghost" onClick={() => goto("caregivers")}
                   className="flex h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><Users className="h-4 w-4" aria-hidden /></span>

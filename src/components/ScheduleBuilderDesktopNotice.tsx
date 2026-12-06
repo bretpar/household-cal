@@ -1,11 +1,17 @@
 import { useState } from "react";
-import { CalendarDays, ChevronRight, Copy, Monitor } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { CalendarDays, Copy, Monitor } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-export function ScheduleBuilderDesktopNotice() {
+export function ScheduleBuilderDesktopNotice({ desktop = false }: { desktop?: boolean }) {
   const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const openBuilder = () => {
+    if (desktop) void navigate({ to: "/babysitter-schedule" });
+    else setOpen(true);
+  };
   const copyAddress = async () => {
     try {
       await navigator.clipboard.writeText("www.ourfamilycalendar.com");
@@ -15,11 +21,10 @@ export function ScheduleBuilderDesktopNotice() {
     }
   };
   return <>
-    <Button variant="ghost" onClick={() => setOpen(true)} className="flex h-auto w-full justify-start gap-3 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left lg:hidden">
-      <CalendarDays className="h-5 w-5 shrink-0 text-primary" aria-hidden />
-      <span className="min-w-0 flex-1 text-sm font-bold">Childcare Schedule Builder</span>
-      <Monitor className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+    <Button type="button" variant="ghost" onClick={openBuilder}
+      className="flex h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><CalendarDays className="h-4 w-4" aria-hidden /></span>
+      <span className="min-w-0"><span className="block text-sm font-bold">Babysitter Schedule</span><span className="block text-xs text-muted-foreground">Build monthly shifts</span></span>
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-md">
