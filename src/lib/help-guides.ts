@@ -55,6 +55,16 @@ function calendarGuide(audience: TutorialAudience, options: HelpGuideOptions): H
   const connected = audience === "connected";
   const caregiver = connected || audience === "independent" || audience === "both";
   const editable = !viewer && (!connected || options.calendarEditable === true);
+  if (audience === "independent") return {
+    id: "calendar", title: "Calendar", summary: "Navigate your private childcare calendar, add shifts and review hours.",
+    slides: [
+      slide("Navigate your calendar", "Open Calendar and choose Month, Week or Day, then use the previous and next arrows and Today to move through your own schedule.", "calendar"),
+      slide("Shifts and client families", "Every shift you manage appears with its family color. Use the family filter to show All Families or one client family at a time.", "caregivers"),
+      slide("Add shift", "Choose Add shift, select the family, set the start and end times, add notes if useful, then choose Save shift.", "edit"),
+      slide("Review, edit or delete", "Open a shift you manage to change its family, hours, notes or weekly repeat, or choose Delete shift. For a repeating shift, pick whether the change applies to this occurrence only or this and future shifts.", "review"),
+      slide("Shifts and Timesheets", "Scheduled shift hours populate the family's timesheet for its configured period. Review the period, adjust recorded actual hours when needed, then review and share.", "timesheets"),
+    ],
+  };
   return {
     id: "calendar", title: "Calendar", summary: "Navigate, filter and work with permitted calendar events.",
     slides: [
@@ -62,7 +72,7 @@ function calendarGuide(audience: TutorialAudience, options: HelpGuideOptions): H
       slide("Colors, people and filters", caregiver ? "Use the family filter and calendar colors to focus on permitted events. Family-member badges identify shared plans." : "Use calendar colors, family-member badges and member filters to focus on the plans you need.", "caregivers"),
       slide("Create and categorize", editable ? "Use Add Event to assign family members and select a category. Authorized family editors can also create a category from the selector." : "Authorized family editors create events, assign people and choose categories. Your current access does not include those controls.", "edit"),
       slide("Event details and recurrence", editable ? "Open a permitted event to edit or delete it. When it repeats, choose only the occurrence or series scope the editor offers." : "Open a permitted event for details. Editing, deletion and recurrence changes are unavailable with read-only access.", "repeat"),
-      slide("External calendars", audience === "independent" || audience === "both" ? "Manage your supported Google Calendar connection in Settings; connected families control their own connections." : connected || viewer ? "Your family manages supported external calendar connections and decides which calendars you can view." : audience === "editor" ? "Manage supported external calendars available to your role. Household Owners control Google Calendar connections." : "Connect and manage supported Google calendars from Settings using the existing calendar controls.", "sync"),
+      slide("External calendars", audience === "both" ? "Manage your supported Google Calendar connection in Settings; connected families control their own connections." : connected || viewer ? "Your family manages supported external calendar connections and decides which calendars you can view." : audience === "editor" ? "Manage supported external calendars available to your role. Household Owners control Google Calendar connections." : "Connect and manage supported Google calendars from Settings using the existing calendar controls.", "sync"),
     ],
   };
 }

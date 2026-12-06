@@ -42,6 +42,20 @@ describe("Help & Guides tutorial library", () => {
     expect(text("independent")).toContain("email action or PDF-sharing options");
   });
 
+  it("gives independent caregivers a five-slide private childcare calendar guide", () => {
+    const guide = helpGuidesFor("independent").find(item => item.id === "calendar");
+    expect(guide?.slides).toHaveLength(5);
+    const calendarText = (guide?.slides ?? []).map(slide => `${slide.heading} ${slide.description}`).join(" ");
+    expect(calendarText).toContain("Add shift");
+    expect(calendarText).toContain("All Families");
+    expect(calendarText).toContain("Delete shift");
+    expect(calendarText).toContain("Scheduled shift hours populate the family's timesheet");
+    expect(calendarText).not.toContain("Add Event");
+    expect(calendarText).not.toContain("categor");
+    expect(calendarText).not.toContain("Google");
+    expect(calendarText).not.toContain("family-member");
+  });
+
   it("leaves screenshot slots unconfigured rather than displaying placeholders", () => {
     for (const audience of ["owner", "editor", "viewer", "connected", "independent", "both"] as const) {
       expect(helpGuidesFor(audience).every(guide => guide.slides.every(slide => slide.screenshot === undefined))).toBe(true);
