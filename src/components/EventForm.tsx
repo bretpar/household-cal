@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, format } from "date-fns";
 import { CalendarDays, ChevronDown, Repeat2 } from "lucide-react";
 
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { TimeField } from "@/components/TimeField";
+import { CreateEventCategoryDialog } from "@/components/EventCategoryEditor";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import {
@@ -32,6 +33,8 @@ import {
   UNCATEGORIZED_LABEL,
   resolvedCategoryId,
   UNCATEGORIZED_VALUE,
+  canAddCategory,
+  type EventCategory,
 } from "@/lib/event-categories";
 
 /** Select needs a non-empty value for the system Uncategorized state. */
@@ -665,7 +668,20 @@ export function EventFormFields({
   onChange: (next: EventFormState, hydration?: boolean) => void;
   idPrefix?: string;
 }) {
-  const { members, styleFor, sources, categories, family, caregiverShiftSettings } = useCalendar();
+  const { members, styleFor, sources, categories: savedCategories, family, role, caregiverShiftSettings } = useCalendar();
+  const canCreateCategory = !!family && (role === "owner" || role === "editor");
+  const [categoryEditorOpen, setCategoryEditorOpen] = useState(false);
+  const [createdCategories, setCreatedCategories] = useState<EventCategory[]>([]);
+  // Keep a freshly saved selection available while the household list refreshes.
+  const categories = [...savedCategories, ...createdCategories.filter((c) => c.family_id === family?.id && !savedCategories.some((saved) => saved.id === c.id))];
+  const latestDraft = useRef({ state, onChange, familyId: family?.id });
+  latestDraft.current = { state, onChange, familyId: family?.id };
+  useEffect(() => {
+    setCreatedCategories((rows) => {
+      const remaining = rows.filter((c) => c.family_id === family?.id && !savedCategories.some((saved) => saved.id === c.id));
+      return remaining.length === rows.length ? rows : remaining;
+    });
+  }, [savedCategories, family?.id]);
   // Advanced recurrence controls stay tucked away until the user asks for them.
   const [repeatOpen, setRepeatOpen] = useState(false);
   // Caregivers are family-member records internally but are not household
@@ -1277,12 +1293,15 @@ export function EventFormFields({
         <Label>Category</Label>
         <Select
           value={resolvedCategoryValue ?? UNCATEGORIZED_VALUE}
-          onValueChange={(v) => setCategory(v === UNCATEGORIZED_VALUE ? null : v)}
+          onValueChange={(v) => {
+            if (v === "__create_category__") setCategoryEditorOpen(true);
+            else setCategory(v === UNCATEGORIZED_VALUE ? null : v);
+          }}
         >
           <SelectTrigger className="h-10 rounded-xl sm:h-11">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent onCloseAutoFocus={(event) => { if (categoryEditorOpen) event.preventDefault(); }}>
             {categories.map((category) => (
               <SelectItem key={category.id} value={category.id}>
                 <span className="flex items-center gap-2">
@@ -1303,8 +1322,21 @@ export function EventFormFields({
                 {UNCATEGORIZED_LABEL}
               </span>
             </SelectItem>
+            {canCreateCategory ? (
+              <SelectItem value="__create_category__" disabled={!canAddCategory(categories)}>
+                + Create category
+              </SelectItem>
+            ) : null}
           </SelectContent>
         </Select>
+        {categoryEditorOpen ? (
+          <CreateEventCategoryDialog idPrefix={idPrefix} onClose={() => setCategoryEditorOpen(false)} onCreated={(category) => {
+            const current = latestDraft.current;
+            if (current.familyId !== category.family_id) return;
+            setCreatedCategories((rows) => [...rows, category]);
+            current.onChange({ ...current.state, categoryId: category.id, eventType: eventTypeForCategoryName(category.name) });
+          }} />
+        ) : null}
       </div>
 
       <div className="space-y-1">

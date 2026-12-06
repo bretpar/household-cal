@@ -66,3 +66,4 @@
 - [x] Use collision-aware first names in member filter pills; leave unpublished
 - [x] Clarify Schedule Builder add/edit/template actions and prevent duplicate insertions with an edit path
 - [x] Add conflict resolution navigation and confirmed Clear Draft; preserve publishing protections and leave unpublished
+- [x] Add nested category creation to family event forms using existing permissions, validation and settings fields; preserve drafts and leave unpublished

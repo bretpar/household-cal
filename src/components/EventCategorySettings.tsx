@@ -13,8 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { CategoryEditorFields } from "@/components/EventCategoryEditor";
 import { runGuardedMutation } from "@/lib/async-submit";
 import { FAMILY_BUNDLE_KEY, useCalendar } from "@/lib/calendar-store";
 import {
@@ -33,35 +32,8 @@ import {
   reorderEventCategories,
   updateEventCategory,
 } from "@/lib/settings.functions";
-import { styleForColor, type MemberColor } from "@/lib/family-data";
+import { type MemberColor } from "@/lib/family-data";
 import { cn } from "@/lib/utils";
-
-function ColorPicker({
-  value,
-  onChange,
-}: {
-  value: MemberColor;
-  onChange: (next: MemberColor) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {CATEGORY_COLORS.map((color) => (
-        <button
-          key={color}
-          type="button"
-          aria-label={color}
-          aria-pressed={value === color}
-          onClick={() => onChange(color)}
-          className={cn(
-            "h-9 w-9 rounded-full transition-all",
-            styleForColor(color).dot,
-            value === color ? "ring-2 ring-primary ring-offset-2" : "opacity-70",
-          )}
-        />
-      ))}
-    </div>
-  );
-}
 
 export function EventCategorySettings() {
   const { categories, canEdit } = useCalendar();
@@ -269,22 +241,7 @@ export function EventCategorySettings() {
               Category colors are separate from family-member colors.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="category-name">Name</Label>
-              <Input
-                id="category-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Sports"
-                className="h-11 rounded-xl"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Color</Label>
-              <ColorPicker value={color} onChange={setColor} />
-            </div>
-          </div>
+          <CategoryEditorFields name={name} color={color} onNameChange={setName} onColorChange={setColor} />
           <DialogFooter>
             <Button
               variant="ghost"
