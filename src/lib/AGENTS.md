@@ -26,3 +26,5 @@
 - Household manual sync atomically enqueues durable attempts, shares renewable runner ownership with scheduled reconciliation, and records completion only after eligible-source reconciliation with no pending/failing deliveries; UI checks attempts after lost responses and on resume. Why: app closure and temporary Google failures must not cause false completion or disconnects.
 
 - Caregiver time zones: connected-household events carry work_timezone = families.timezone (server-projected); private work and the combined view use caregiver_workspaces.timezone, editable in caregiver Settings. Why: family-attached sitters follow the family, independents choose their own.
+
+- quick-look.ts groups already authorized events through shared occurrence expansion/filter/day overlap; caregiver renderers and store visibility receive one fenced event list. Why: reuse recurrence and prevent stale connected feeds across views.

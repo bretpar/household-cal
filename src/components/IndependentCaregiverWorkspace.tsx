@@ -9,6 +9,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfDay, startOfMonth, startOfWeek } from "date-fns";
 import { ChevronLeft, ChevronRight, Menu, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { TodayHeader } from "./TodayHeader";
+import { QuickLookCalendar, type QuickLookRange } from "./QuickLookCalendar";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -135,6 +136,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     shiftDraftGuard.reset(shiftDraftValues(initial));
     setShiftFormState(initial);
   };
+  const [quickLookRange, setQuickLookRange] = useState<QuickLookRange | null>(null);
   const anchor = selectedAnchor ?? new Date(0);
   const rangeAnchor = tab === "today" && timezone ? workDate(clock, timezone) : tab === "calendar" && mode === "month" && !isMobile ? visibleMonth ?? anchor : anchor;
   // Calendar ranges cover the whole visible grid plus a buffer; one formula keeps prefetched and
@@ -143,7 +145,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     ? { from: startOfDay(a), to: addDays(startOfDay(a), 3) }
     : tab === "calendar" ? { from: addDays(startOfWeek(startOfMonth(a)), -28), to: addDays(endOfWeek(endOfMonth(a)), 29) }
     : { from: startOfWeek(startOfMonth(a)), to: addDays(endOfWeek(endOfMonth(a)), 1) };
-  const { from, to } = rangeFor(rangeAnchor);
+  const { from, to } = tab === "today" && quickLookRange ? quickLookRange : rangeFor(rangeAnchor);
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
   const loadFamilies = useServerFn(listMyFamilies);
   const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), enabled: Boolean(identity.data) });
@@ -326,23 +328,26 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   if (!shellReady && !workspace.isError && !identity.isError && !zone.isError) return <StartupWaitScreen />;
   const canAddConnectedEvent = households.some(h => h.calendar_editable);
   const familyFilter = <Select value={selectedFamily ?? "all"} onValueChange={family => setSelectedFamily(family === "all" ? null : family)}><SelectTrigger aria-label="Calendar family" className="w-full shrink-0 sm:w-64"><SelectValue placeholder="All Families" /></SelectTrigger><SelectContent><SelectItem value="all">All Families</SelectItem>{households.map(h => <SelectItem key={h.family_id} value={`household:${h.family_id}`}>{h.name}</SelectItem>)}{clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>;
+  const todayFilter = <Popover><PopoverTrigger asChild><Button variant="outline" className={cn("relative size-11 shrink-0 rounded-full p-0", selectedFamily && "border-primary bg-accent text-primary")} aria-label={selectedFamily ? "Calendar family filter — active" : "Calendar family filter"}><SlidersHorizontal aria-hidden />{selectedFamily && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button></PopoverTrigger><PopoverContent align="end" className="w-auto max-w-[calc(100vw-2rem)] rounded-2xl p-3">{familyFilter}</PopoverContent></Popover>;
   const calendarViewControls = <div role="group" aria-label="Calendar view" className="flex gap-1">{(["month", "week", "day"] as const).map(v => <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" onClick={() => { if (visibleMonth) setAnchor(visibleMonth); setVisibleMonth(null); setView(v); }}>{v === "week" && isMobile ? "3 Day" : `${v[0]?.toUpperCase()}${v.slice(1)}`}</Button>)}</div>;
   return <IndependentCaregiverShell fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <StartupHeartReveal loading={false} failed={workspace.isError || identity.isError || zone.isError} />
     <div className={cn("space-y-3", tab === "calendar" && "calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
-      {tab === "today" ? <TodayHeader date={today}
-        filter={<Popover><PopoverTrigger asChild><Button variant="outline" className={cn("relative size-11 shrink-0 rounded-full p-0", selectedFamily && "border-primary bg-accent text-primary")} aria-label={selectedFamily ? "Calendar family filter — active" : "Calendar family filter"}><SlidersHorizontal aria-hidden />{selectedFamily && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button></PopoverTrigger><PopoverContent align="end" className="w-auto max-w-[calc(100vw-2rem)] rounded-2xl p-3">{familyFilter}</PopoverContent></Popover>}
-        action={<Button className="h-11 min-w-0 w-full rounded-full px-3 font-bold" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus aria-hidden />Add shift</Button>}
-        extraAction={canAddConnectedEvent ? <Button variant="outline" className="h-11 rounded-full" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus aria-hidden />Add event</Button> : null} /> : <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? "calendar-desktop-chrome hidden md:flex" : "flex")}><div><h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "calendar" ? "My work calendar" : tab === "timesheets" ? <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
+      {tab !== "today" && <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? "calendar-desktop-chrome hidden md:flex" : "flex")}><div><h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "calendar" ? "My work calendar" : tab === "timesheets" ? <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
         {tab !== "settings" && tab !== "timesheets" && <div className="flex flex-wrap gap-2">{canAddConnectedEvent && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>}
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
-      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connectedData?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily}
+      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connectedData?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily} visibleEvents={shownEvents}
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
           await queryClient.invalidateQueries({ queryKey: ["caregiver-work", identity.data] });
         }}>
+      {tab === "today" ? <TodayHeader date={today}
+        filter={todayFilter}
+        quickLook={<QuickLookCalendar today={today} filter={todayFilter} onRangeChange={setQuickLookRange} connectedUnavailable={connected.isError || families.isError} />}
+        action={<Button className="h-11 min-w-0 w-full rounded-full px-3 font-bold" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus aria-hidden />Add shift</Button>}
+        extraAction={canAddConnectedEvent ? <Button variant="outline" className="h-11 rounded-full" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus aria-hidden />Add event</Button> : null} /> : null}
         {tab === "calendar" ? <div className="calendar-desktop-chrome hidden shrink-0 md:block">{familyFilter}</div> : null}
         {tab === "calendar" && <>
           <div className="calendar-landscape-toolbar hidden h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_auto_2rem] items-center gap-1">

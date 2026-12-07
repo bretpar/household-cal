@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { AgendaView } from "@/components/AgendaView";
 import { TodayHeader } from "@/components/TodayHeader";
+import { QuickLookCalendar } from "@/components/QuickLookCalendar";
 
 import { PeopleFilterButton } from "@/components/MemberFilter";
 import { useCalendar } from "@/lib/calendar-store";
@@ -50,6 +51,7 @@ function TodayPage() {
     <AppShell>
       <div className="space-y-3">
         <TodayHeader date={today} filter={<PeopleFilterButton iconOnly />}
+          quickLook={<QuickLookCalendar today={today} filter={<PeopleFilterButton iconOnly />} />}
           action={canEdit ? <AddEventDialog defaultDate={today} className="w-full min-w-0 px-3" /> : null} />
         {/* Fixed-height slot: the status never inserts/removes a row. */}
         <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">
