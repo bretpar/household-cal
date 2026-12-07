@@ -476,7 +476,8 @@ body:has(.app-tour-layer[data-tour-tab="/caregiver/settings"]) .app-shell-bottom
 
 /* Phone landscape calendar workspace: only the compact calendar toolbar stays
    above the full-height, vertically scrolling 45px/hour timeline. */
-@media (max-width: 767px) and (orientation: landscape) and (max-height: 600px) {
+@media (orientation: landscape) and (max-height: 600px) {
+  .calendar-three-day-landscape .calendar-desktop-chrome,
   .calendar-three-day-landscape .app-shell-header,
   .calendar-three-day-landscape .app-shell-bottom-nav {
     display: none;

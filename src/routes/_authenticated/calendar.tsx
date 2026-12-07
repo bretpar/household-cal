@@ -36,13 +36,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { usePeriodCarousel } from "@/hooks/use-period-carousel";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useCalendar } from "@/lib/calendar-store";
@@ -163,7 +156,7 @@ function CalendarPage() {
   const onCreateRange = canEdit
     ? (at: Date, until: Date) => setQuickAdd({ at, until, withTime: true })
     : undefined;
-  const isMobile = useIsMobile();
+  const isNarrow = useIsMobile();
   // Read orientation/screen size synchronously so the very first render can
   // already honour the saved default view.
   const [isLandscape, setIsLandscape] = useState(
@@ -235,7 +228,11 @@ function CalendarPage() {
     };
   }, []);
 
-  const mode: ViewMode = view;
+  // Phone landscape is a dedicated rolling 5-day timeline; `view` keeps the
+  // portrait choice so rotating back restores it.
+  const phoneLandscape = isPhoneScreen && isLandscape;
+  const isMobile = isNarrow || phoneLandscape;
+  const mode: ViewMode = phoneLandscape ? "week" : view;
   // On entering the phone overview, today's month starts with today selected.
   // Date taps after entry remain selected; other months keep the scoped anchor.
   useLayoutEffect(() => {
@@ -246,7 +243,7 @@ function CalendarPage() {
 
   // Week view is a 7-day calendar where there is room, and a 3-day calendar on
   // phones so each column is wide enough to read.
-  const weekDays = isMobile && !isLandscape ? 3 : 7;
+  const weekDays = phoneLandscape ? 5 : isMobile ? 3 : 7;
 
   // Continuous single-day strip: mobile Day / 3-Day and desktop Week are all one
   // long horizontal sequence of day columns behind a fixed hour rail.
@@ -467,8 +464,8 @@ function CalendarPage() {
 
 
   const viewLabel = (v: ViewMode) =>
-    v === "week" && isMobile && !isLandscape ? "3 Day" : CALENDAR_VIEW_LABEL[v];
-  const phoneViews: ViewMode[] = isLandscape ? ["month", "week", "day"] : ["month", "day"];
+    v === "week" && isMobile && !phoneLandscape ? "3 Day" : CALENDAR_VIEW_LABEL[v];
+  const phoneViews: ViewMode[] = ["month", "week", "day"];
 
 
   const syncTimelineScroll = (scrollTop: number, source: HTMLDivElement) => {
@@ -545,10 +542,10 @@ function CalendarPage() {
     );
 
   return (
-    <AppShell fitViewport compactMobileLandscape={isPhoneScreen && isLandscape}>
+    <AppShell fitViewport compactMobileLandscape={phoneLandscape}>
       <div className="calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 md:block md:space-y-4">
         {/* Desktop / tablet header — unchanged */}
-        <header className="hidden grid-cols-[minmax(0,1fr)_auto] items-center gap-3 md:grid">
+        <header className="calendar-desktop-chrome hidden grid-cols-[minmax(0,1fr)_auto] items-center gap-3 md:grid">
           <h1 className="truncate text-2xl font-bold sm:text-3xl">Calendar</h1>
           <span data-tour-target="calendar-add" className="inline-flex"><AddEventDialog defaultDate={anchor} /></span>
         </header>
@@ -587,7 +584,7 @@ function CalendarPage() {
         </div>
 
         {/* One-row phone landscape workspace toolbar. */}
-        <div className="calendar-landscape-toolbar hidden h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_auto_5.75rem_2rem_2rem] items-center gap-1">
+        <div className="calendar-landscape-toolbar hidden h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_2rem] items-center gap-1">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -626,27 +623,10 @@ function CalendarPage() {
           >
             Today
           </Button>
-          <Select
-            value={mode}
-            onValueChange={(next: ViewMode) => changeView(next)}
-
-          >
-            <SelectTrigger data-tour-target="calendar-views" className="h-8 w-[5.75rem] shrink-0 rounded-full border-border-soft bg-surface px-2 text-xs font-semibold shadow-none">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(["month", "week", "day"] as ViewMode[]).map((option) => (
-                <SelectItem key={option} value={option}>
-                  {CALENDAR_VIEW_LABEL[option]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <CalendarFiltersSheet iconOnly className="h-8 w-8 border-0 bg-transparent" />
           <span data-tour-target="calendar-add" className="inline-flex"><AddEventDialog defaultDate={anchor} compact className="h-8 w-8" /></span>
         </div>
 
-        <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+        <div className="calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-3 md:flex">
           <div className="flex min-w-0 items-center gap-1">
             <Button
               variant="ghost"
