@@ -325,9 +325,14 @@ function CalendarPage() {
     return startOfWeek(at, { weekStartsOn: weekStart });
   }
 
-  // Entering Week view lands on a whole week boundary (once per switch).
+  // Entering Week view lands on a whole week boundary (once per view switch).
+  // Orientation/width changes alone (including transient non-mobile renders
+  // mid-rotation) must never re-snap the exact range start.
+  const previousSnapMode = useRef<ViewMode | null>(null);
   useEffect(() => {
-    if (mode !== "week" || isMobile) return;
+    const switched = previousSnapMode.current !== mode;
+    previousSnapMode.current = mode;
+    if (!switched || mode !== "week" || isMobile) return;
     setAnchor((prev) => startOfWeek(prev, { weekStartsOn: weekStart }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, isMobile]);
