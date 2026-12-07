@@ -3,34 +3,43 @@ import { Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isPreviewHost } from "@/lib/preview-host";
-
-// Example accounts exist only in draft databases; they do not exist in the live app.
-const ACCOUNTS = [
-  { label: "Maya — independent babysitter", email: "maya.sitter@example.com", password: "PreviewSitter2026!" },
-  { label: "Daniel — family owner", email: "demo@example.com", password: "QFAX5TCZ254JJN53TABON2TZY3aA1!" },
-  { label: "Viktor — connected caregiver", email: "viktor@example.com", password: "QFAX5TCZ254JJN53TABON2TZY3aA1!" },
-];
+import { useServerFn } from "@tanstack/react-start";
+import { useQueryClient } from "@tanstack/react-query";
+import { getPreviewExampleAccounts, switchPreviewExample } from "@/lib/preview-examples.functions";
 
 export function PreviewAccountSwitcher() {
   const [show, setShow] = useState(false);
   const [current, setCurrent] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<{ label: string; email: string }[]>([]);
+  const loadAccounts = useServerFn(getPreviewExampleAccounts);
+  const switchAccount = useServerFn(switchPreviewExample);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!isPreviewHost(window.location.hostname)) return;
-    setShow(true);
+    let active = true;
+    void loadAccounts().then((items) => {
+      if (active) { setAccounts(items); setShow(items.length > 0); }
+    }).catch(() => { if (active) setShow(false); });
     void supabase.auth.getSession().then(({ data }) => setCurrent(data.session?.user.email ?? null));
-  }, []);
+    return () => { active = false; };
+  }, [loadAccounts]);
 
   if (!show) return null;
 
-  const switchTo = async (a: (typeof ACCOUNTS)[number]) => {
+  const switchTo = async (a: { email: string }) => {
     setBusy(a.email);
     setError(null);
-    await supabase.auth.signOut({ scope: "local" });
-    const { error: err } = await supabase.auth.signInWithPassword({ email: a.email, password: a.password });
-    if (err) {
+    try {
+      const { tokenHash } = await switchAccount({ data: { email: a.email as "maya.sitter@example.com" | "demo@example.com" | "viktor@example.com" } });
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      await supabase.auth.signOut({ scope: "local" });
+      const result = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+      if (result.error) throw result.error;
+    } catch {
       setBusy(null);
       setError("Couldn't sign in to that example account in this preview.");
       return;
@@ -52,7 +61,7 @@ export function PreviewAccountSwitcher() {
         </PopoverTrigger>
         <PopoverContent side="top" align="start" className="w-72 p-2">
           <p className="px-2 pb-2 text-xs text-muted-foreground">Preview only · switch example account</p>
-          {ACCOUNTS.map((a) => (
+          {accounts.map((a) => (
             <button
               key={a.email}
               type="button"
