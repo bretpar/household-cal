@@ -27,4 +27,4 @@
 
 - Caregiver time zones: connected-household events carry work_timezone = families.timezone (server-projected); private work and the combined view use caregiver_workspaces.timezone, editable in caregiver Settings. Why: family-attached sitters follow the family, independents choose their own.
 
-- quick-look.ts groups already authorized events through shared occurrence expansion/filter/day overlap; caregiver renderers and store visibility receive one fenced event list. Why: reuse recurrence and prevent stale connected feeds across views.
+- quick-look.ts owns the shared initial 7-prior/30-upcoming date window and groups authorized events through existing expansion/filter/day overlap; query caches and caregiver permission fences remain authoritative, never a separate event cache. Why: reuse loaded data without stale or cross-account copies.

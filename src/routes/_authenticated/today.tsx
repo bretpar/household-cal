@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { addDays, format } from "date-fns";
+import { format } from "date-fns";
 
 import { AppShell } from "@/components/AppShell";
 import { AddEventDialog } from "@/components/AddEventDialog";
@@ -10,6 +10,7 @@ import { QuickLookCalendar } from "@/components/QuickLookCalendar";
 
 import { PeopleFilterButton } from "@/components/MemberFilter";
 import { useCalendar } from "@/lib/calendar-store";
+import { quickLookRange } from "@/lib/quick-look";
 
 export const Route = createFileRoute("/_authenticated/today")({
   head: () => ({
@@ -41,10 +42,10 @@ function TodayPage() {
   }, []);
   const today = new Date();
 
-  // Today ±2 days: the same window the calendar store persists.
+  // Warm Quick Look once on Today, using the store's existing scoped window cache.
   useEffect(() => {
-    const now = new Date();
-    setVisibleRange(addDays(now, -2), addDays(now, 3));
+    const range = quickLookRange(new Date());
+    setVisibleRange(range.from, range.to);
   }, [setVisibleRange, dayStamp]);
 
   return (

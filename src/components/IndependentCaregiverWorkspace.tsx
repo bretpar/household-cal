@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
 import { Link, Navigate } from "@tanstack/react-router";
@@ -10,6 +10,7 @@ import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfDay, startOfM
 import { ChevronLeft, ChevronRight, Menu, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { TodayHeader } from "./TodayHeader";
 import { QuickLookCalendar, type QuickLookRange } from "./QuickLookCalendar";
+import { quickLookRange as warmQuickLookRange } from "@/lib/quick-look";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -142,10 +143,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   // Calendar ranges cover the whole visible grid plus a buffer; one formula keeps prefetched and
   // displayed keys identical so cached months render immediately.
   const rangeFor = (a: Date) => tab === "today"
-    ? { from: startOfDay(a), to: addDays(startOfDay(a), 3) }
+    ? warmQuickLookRange(a)
     : tab === "calendar" ? { from: addDays(startOfWeek(startOfMonth(a)), -28), to: addDays(endOfWeek(endOfMonth(a)), 29) }
     : { from: startOfWeek(startOfMonth(a)), to: addDays(endOfWeek(endOfMonth(a)), 1) };
-  const { from, to } = tab === "today" && quickLookRange ? quickLookRange : rangeFor(rangeAnchor);
+  let { from, to } = tab === "today" && quickLookRange ? quickLookRange : rangeFor(rangeAnchor);
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
   const loadFamilies = useServerFn(listMyFamilies);
   const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), enabled: Boolean(identity.data) });
@@ -179,6 +180,22 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     }, staleTime: 60_000, gcTime: 5 * 60_000 });
   const workOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-work", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
     queryFn: ({ signal }: { signal: AbortSignal }) => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }), staleTime: 60_000, gcTime: 5 * 60_000 });
+  // Reuse a fresh wider Calendar window rather than fetching an overlapping Today window.
+  // Both halves must be current, caller-scoped and in the current permission generation.
+  if (tab === "today" && identity.data) {
+    const now = Date.now();
+    const covering = queryClient.getQueryCache().findAll({ queryKey: ["caregiver-connected", identity.data] }).find(query => {
+      const [, , cachedFrom, cachedTo] = query.queryKey;
+      if (typeof cachedFrom !== "string" || typeof cachedTo !== "string" || cachedFrom > from.toISOString() || cachedTo < to.toISOString()) return false;
+      const data = query.state.data as { permission_signature?: string; permissionGeneration?: number } | undefined;
+      if (query.state.status !== "success" || query.state.isInvalidated || now - query.state.dataUpdatedAt >= 60_000 || data?.permissionGeneration !== accessFence.current.generation || (accessFence.current.signature !== null && data.permission_signature !== accessFence.current.signature)) return false;
+      const work = queryClient.getQueryState(["caregiver-work", identity.data, cachedFrom, cachedTo]);
+      return work?.status === "success" && !work.isInvalidated && now - work.dataUpdatedAt < 60_000;
+    });
+    const cachedFrom = covering?.queryKey[2];
+    const cachedTo = covering?.queryKey[3];
+    if (typeof cachedFrom === "string" && typeof cachedTo === "string") { from = new Date(cachedFrom); to = new Date(cachedTo); }
+  }
   // Rapid month taps: a cached range fetches/renders at once; an uncached one waits briefly so only
   // the month the user stops on is requested. Separate keys mean late responses never fill another month.
   const rangeKey = `${from.toISOString()}|${to.toISOString()}`;
@@ -241,6 +258,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   }, [tab, rangeKey, rangeLoading, connectedReady, identity.data]);
   const clients = (workspace.data?.clients ?? []) as CaregiverClient[];
   const shifts = workspace.data?.shifts ?? [];
+  const quickLookShiftIds = useMemo(() => new Set((workspace.data?.shifts ?? []).filter(s => !s.deleted_at).map(s => s.id)), [workspace.data?.shifts]);
   const activeClients = clients.filter(c => !c.archived);
   const openShift = (shift: WorkShift) => { if (!timezone) return; const series = workspace.data?.series.find(s => s.id === shift.series_id); beginShift({ original: shift, client_id: shift.client_id,
     start: workInput(shift.start_at, timezone), end: workInput(shift.end_at, timezone), notes: shift.notes ?? "", weekdays: series?.weekdays ?? [], until: series?.until_date ?? "", scope: "only" }); };
@@ -268,7 +286,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const events = filterCaregiverFamilies([...workEvents(shifts, clients, timezone), ...households.flatMap(h => h.events.map(e => ({ ...e, category_id: `household:${h.family_id}`, source_color: null, source_icon: null, source_name: h.name })))], selectedFamily);
   // While the displayed range is still loading, show no rows from another range: dots, pills and
   // agenda rows appear together once that range's own authorized data arrives.
-  const shownEvents = rangeLoading ? [] : connectedReady ? events : filterCaregiverFamilies(workEvents(shifts, clients, timezone), selectedFamily);
+  const safeTodayPlaceholder = tab === "today" && !fenced && connected.isPlaceholderData && !connected.isError && !families.isError && connectedData?.permission_signature === fence.signature;
+  // Quick Look's warm-window extension may retain same-user private rows and same-fence
+  // connected rows. Standard Calendar still never displays another range's placeholders.
+  const shownEvents = rangeLoading && !(tab === "today" && workspace.data) ? [] : connectedReady || safeTodayPlaceholder ? events : filterCaregiverFamilies(workEvents(shifts, clients, timezone), selectedFamily);
   const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }); };
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
@@ -345,7 +366,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         }}>
       {tab === "today" ? <TodayHeader date={today}
         filter={todayFilter}
-        quickLook={<QuickLookCalendar today={today} filter={todayFilter} onRangeChange={setQuickLookRange} connectedUnavailable={connected.isError || families.isError} caregiverShiftIds={new Set(shifts.filter(s => !s.deleted_at).map(s => s.id))} />}
+        quickLook={<QuickLookCalendar today={today} filter={todayFilter} onRangeChange={setQuickLookRange} connectedUnavailable={connected.isError || families.isError} caregiverShiftIds={quickLookShiftIds} />}
         action={<Button className="h-11 min-w-0 w-full rounded-full px-3 font-bold" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus aria-hidden />Add shift</Button>}
         extraAction={canAddConnectedEvent ? <Button variant="outline" className="h-11 rounded-full" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus aria-hidden />Add event</Button> : null} /> : null}
         {tab === "calendar" ? <div className="calendar-desktop-chrome hidden shrink-0 md:block">{familyFilter}</div> : null}

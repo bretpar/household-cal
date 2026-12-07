@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
 import { Baby, Briefcase, CalendarRange, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useCalendar } from "@/lib/calendar-store";
 import { usePhoneCalendarLayout } from "@/hooks/use-mobile";
-import { QUICK_LOOK_DAYS, quickLookDays, quickLookTime } from "@/lib/quick-look";
+import { QUICK_LOOK_DAYS, quickLookDays, quickLookRange, quickLookTime } from "@/lib/quick-look";
 import { isChildcare, isCoverage, type CalendarEvent, type Occurrence } from "@/lib/family-data";
 import { eventAccentClass, eventTintClass } from "@/lib/event-colors";
 import { cn } from "@/lib/utils";
@@ -28,10 +28,13 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
   onRangeChange?: (range: QuickLookRange | null) => void;
   connectedUnavailable?: boolean;
 }) {
-  const { visibleEvents, selectedMembers, setVisibleRange, openOccurrence, loading, loadingRange, loadError, family } = useCalendar();
+  const { visibleEvents, selectedMembers, setVisibleRange, openOccurrence, loading, loadError, family } = useCalendar();
   const { isLandscape, isPhoneScreen } = usePhoneCalendarLayout();
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
+  const [previousDays, setPreviousDays] = useState(7);
   const openingDetails = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const eventScroller = useRef<HTMLDivElement>(null);
@@ -41,16 +44,26 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
   const columns = isPhoneScreen && !isLandscape ? QUICK_LOOK_DAYS.portrait : QUICK_LOOK_DAYS.wide;
   const anchor = useMemo(() => addDays(startOfDay(today), -DAYS_BEFORE_TODAY), [todayStamp]);
   const start = addDays(startOfDay(today), offset);
+  const warmRange = useMemo(() => quickLookRange(today, previousDays), [todayStamp, previousDays]);
   const days = useMemo(
     () => quickLookDays(caregiverShiftIds ? visibleEvents.filter(e => caregiverShiftIds.has(e.id) || e.is_my_shift === true) : visibleEvents, selectedMembers, anchor, DAYS_BEFORE_TODAY + DAYS_AFTER_TODAY + 1),
     [visibleEvents, selectedMembers, anchor, caregiverShiftIds],
   );
 
   useEffect(() => {
-    if (onRangeChange) onRangeChange(open ? { from: start, to: addDays(start, columns) } : null);
-    else if (open) setVisibleRange(start, addDays(start, columns));
-    else setVisibleRange(addDays(today, -2), addDays(today, 3));
-  }, [open, todayStamp, offset, columns, onRangeChange, setVisibleRange]);
+    // Adapter callbacks must not depend on the adapter's recreated no-op setVisibleRange;
+    // otherwise each new range object triggers another parent render and range callback.
+    onRangeChange?.(warmRange);
+  }, [warmRange, onRangeChange]);
+
+  useEffect(() => {
+    if (!onRangeChange && open) setVisibleRange(warmRange.from, warmRange.to);
+    // Keep the warm range on close; opening and swiping never restore a narrow query.
+  }, [open, warmRange, onRangeChange, setVisibleRange]);
+
+  useEffect(() => {
+    if (open && offset <= -4) setPreviousDays(DAYS_BEFORE_TODAY);
+  }, [open, offset]);
 
   const scrollToOffset = (next: number, behavior: ScrollBehavior = "smooth") => {
     const bounded = Math.max(-DAYS_BEFORE_TODAY, Math.min(DAYS_AFTER_TODAY - columns + 1, next));
@@ -60,11 +73,12 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
     node.scrollTo({ left: (bounded + DAYS_BEFORE_TODAY) * (node.clientWidth / columns), behavior });
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => scrollToOffset(offset, "auto"));
-    return () => cancelAnimationFrame(frame);
-  }, [open, columns, todayStamp]);
+  // Position the mounted strip before paint, including rotation; never briefly paint
+  // the earliest cached day and then jump to Today on the following animation frame.
+  const attachScroller = useCallback((node: HTMLDivElement | null) => {
+    scroller.current = node;
+    if (node) node.scrollLeft = (offsetRef.current + DAYS_BEFORE_TODAY) * (node.clientWidth / columns);
+  }, [columns, todayStamp]);
 
   useEffect(() => {
     const node = eventScroller.current;
@@ -90,11 +104,11 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
     if (next) setOffset(0);
     setOpen(next);
   };
-  const openEvent = (occurrence: Occurrence) => {
+  const openEvent = useCallback((occurrence: Occurrence) => {
     openingDetails.current = true;
     setOpen(false);
     openOccurrence(occurrence);
-  };
+  }, [openOccurrence]);
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const node = event.currentTarget;
     const width = node.clientWidth / columns;
@@ -106,10 +120,12 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
   return <Dialog open={open} onOpenChange={changeOpen}>
     <DialogTrigger asChild><Button className="h-11 min-w-0 w-full rounded-full bg-accent px-3 font-bold text-accent-foreground shadow-none hover:bg-accent/80"><CalendarRange aria-hidden />Quick Look</Button></DialogTrigger>
     <DialogContent hideClose className="quick-look-dialog gap-0 p-0" onCloseAutoFocus={event => { if (openingDetails.current) { event.preventDefault(); openingDetails.current = false; } }}>
-      <header className="flex shrink-0 items-center justify-between gap-1 border-b border-border-soft px-2 py-2">
+      <header className="flex shrink-0 items-center justify-between gap-1 border-b border-border px-2 py-1">
         <div className="min-w-0 pl-1">
           <DialogTitle className="text-base">Quick Look</DialogTitle>
-          <DialogDescription className="truncate text-[11px]">{format(start, "MMM d")} – {format(addDays(start, columns - 1), "MMM d")}</DialogDescription>
+          <DialogDescription className="truncate text-[11px]">
+            {connectedUnavailable ? <span role="status" className="text-destructive">Connected family events are unavailable. Your private shifts remain visible.</span> : loadError ? <span role="alert" className="text-destructive">Couldn’t load events. Close and try again.</span> : loading ? <span role="status">Loading calendar…</span> : <>{format(start, "MMM d")} – {format(addDays(start, columns - 1), "MMM d")}</>}
+          </DialogDescription>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <Button variant="ghost" size="icon" className="size-11 rounded-full" aria-label="Previous day" disabled={offset <= -DAYS_BEFORE_TODAY} onClick={() => scrollToOffset(offset - 1)}><ChevronLeft aria-hidden /></Button>
@@ -118,30 +134,30 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
           {filter}
         </div>
       </header>
-      <div className="h-5 shrink-0 overflow-hidden px-3 text-xs">
-        {connectedUnavailable ? <p role="status" className="truncate text-destructive">Connected family events are unavailable. Your private shifts remain visible.</p> : loading || loadingRange ? <p role="status" className="text-muted-foreground">Loading calendar…</p> : loadError ? <p role="alert" className="text-destructive">Couldn’t load events. Close and try again.</p> : null}
-      </div>
       <div
-        ref={scroller}
-        className="quick-look-scroll min-h-0 overflow-x-auto overflow-y-hidden overscroll-contain snap-x snap-mandatory"
+        ref={attachScroller}
+        className="quick-look-scroll min-h-0 overflow-x-auto overflow-y-hidden overscroll-contain snap-x snap-mandatory border border-border"
         style={{ touchAction: "pan-x pan-y", WebkitOverflowScrolling: "touch" }}
         onScroll={onScroll}
       >
         <div className="flex h-full flex-col" style={{ width: `${days.length * 100 / columns}%` }}>
           <div className="flex shrink-0">
-            {days.map(({ date }) => <h3 key={date.toISOString()} aria-label={format(date, "EEEE, MMMM d")} className="flex shrink-0 snap-start flex-col items-center border-r border-b border-border-soft py-1 text-xs font-semibold" style={{ width: `${100 / days.length}%` }}>
+            {days.map(({ date }) => <h3 key={date.toISOString()} aria-label={format(date, "EEEE, MMMM d")} className="flex shrink-0 snap-start flex-col items-center border-r border-b border-border last:border-r-0 py-1 text-xs font-semibold" style={{ width: `${100 / days.length}%` }}>
               <span className="text-[10px] text-muted-foreground">{format(date, "EEE")}</span>
               <span className={cn("flex size-6 items-center justify-center rounded-full", isSameDay(date, today) && "bg-primary text-primary-foreground")}>{format(date, "d")}</span>
             </h3>)}
           </div>
           <div className="relative min-h-0 flex-1">
+            <div aria-hidden className="pointer-events-none absolute inset-0 flex">
+              {days.map(({ date }) => <div key={date.toISOString()} className="h-full shrink-0 border-r border-border last:border-r-0" style={{ width: `${100 / days.length}%` }} />)}
+            </div>
             <div ref={eventScroller} className="h-full overflow-x-hidden overflow-y-auto overscroll-y-contain">
               <div className="flex min-h-full items-start">
                 {days.map(({ date, occurrences }) => {
                   const key = date.toISOString();
                   const compact = (o: Occurrence) => compactCoverage(o.event, family?.babysitter_calendar_source_id);
                   const ordered = caregiverShiftIds ? occurrences : [...occurrences.filter(compact), ...occurrences.filter(o => !compact(o))];
-                  return <div key={key} role="group" aria-label={format(date, "EEEE, MMMM d")} className="min-w-0 shrink-0 border-r border-border-soft last:border-r-0" style={{ width: `${100 / days.length}%` }}>
+                  return <div key={key} role="group" aria-label={format(date, "EEEE, MMMM d")} className="min-w-0 shrink-0" style={{ width: `${100 / days.length}%` }}>
                     <div ref={node => { if (node) eventColumns.current.set(key, node); else eventColumns.current.delete(key); }} className="space-y-0.5 px-0.5 pt-1 pb-5 sm:px-1">
                       {ordered.map(o => <QuickLookCard key={o.key} occurrence={o} onOpen={openEvent} caregiver={!!caregiverShiftIds} />)}
                     </div>
@@ -164,7 +180,7 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
   </Dialog>;
 }
 
-function QuickLookCard({ occurrence, onOpen, caregiver }: { occurrence: Occurrence; onOpen: (o: Occurrence) => void; caregiver: boolean }) {
+const QuickLookCard = memo(function QuickLookCard({ occurrence, onOpen, caregiver }: { occurrence: Occurrence; onOpen: (o: Occurrence) => void; caregiver: boolean }) {
   const { categoryAppearanceFor, family, sources, memberById } = useCalendar();
   const appearance = categoryAppearanceFor(occurrence.event);
   const time = quickLookTime(occurrence.start, occurrence.end, occurrence.event.all_day);
@@ -185,7 +201,7 @@ function QuickLookCard({ occurrence, onOpen, caregiver }: { occurrence: Occurren
     <span className="line-clamp-2 block break-normal text-[11px] leading-tight font-semibold [overflow-wrap:normal] [hyphens:none]">{label}</span>
     <span className="block whitespace-nowrap text-[9.5px] leading-tight tracking-tighter text-muted-foreground">{time}</span>
   </button>;
-}
+});
 /** Concise display text for the fast-scan view; the full title stays in the accessible name and details. */
 function quickLookTitle(title: string): string {
   const short = title
