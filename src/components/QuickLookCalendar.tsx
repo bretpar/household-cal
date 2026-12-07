@@ -105,8 +105,7 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
     setOpen(next);
   };
   const openEvent = useCallback((occurrence: Occurrence) => {
-    openingDetails.current = true;
-    setOpen(false);
+    // Details open above Quick Look; it stays mounted so range, filters and scroll survive.
     openOccurrence(occurrence);
   }, [openOccurrence]);
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
@@ -119,7 +118,7 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
 
   return <Dialog open={open} onOpenChange={changeOpen}>
     <DialogTrigger asChild><Button className="h-11 min-w-0 w-full rounded-full bg-accent px-3 font-bold text-accent-foreground shadow-none hover:bg-accent/80"><CalendarRange aria-hidden />Quick Look</Button></DialogTrigger>
-    <DialogContent hideClose className="quick-look-dialog gap-0 p-0" onCloseAutoFocus={event => { if (openingDetails.current) { event.preventDefault(); openingDetails.current = false; } }}>
+    <DialogContent hideClose className="quick-look-dialog gap-0 p-0" onInteractOutside={event => { if (document.querySelectorAll('[role="dialog"][data-state="open"]').length > 1) event.preventDefault(); }} onCloseAutoFocus={event => { if (openingDetails.current) { event.preventDefault(); openingDetails.current = false; } }}>
       <header className="flex shrink-0 items-center justify-between gap-1 border-b border-border px-2 py-1">
         <div className="min-w-0 pl-1">
           <DialogTitle className="text-base">Quick Look</DialogTitle>

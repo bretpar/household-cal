@@ -634,7 +634,7 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
 .quick-look-dialog.mobile-viewport-dialog {
   width: min(72rem, calc(100vw - 2rem));
   max-width: none;
-  height: min(42rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.65));
+  height: min(29rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.65));
   max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 0;
   border-radius: 1.5rem;
@@ -664,6 +664,6 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
 }
 @media (orientation: landscape) {
   .quick-look-dialog.mobile-viewport-dialog {
-    height: min(42rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.8));
+    height: min(29rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.8));
   }
 }
