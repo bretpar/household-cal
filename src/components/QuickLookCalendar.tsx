@@ -8,7 +8,6 @@ import { QUICK_LOOK_DAYS, QUICK_LOOK_WEEK_BATCH, quickLookDays } from "@/lib/qui
 import { formatCompactTimeRange, type Occurrence } from "@/lib/family-data";
 import { eventAccentClass, eventTintClass } from "@/lib/event-colors";
 import { cn } from "@/lib/utils";
-import { MemberBadgeRow } from "./MemberBadge";
 import { Button } from "./ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 
@@ -85,7 +84,7 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
                     <span className="text-[10px] text-muted-foreground">{format(date, "EEEEE")}</span>
                     <span className={cn("flex size-6 items-center justify-center rounded-full", isSameDay(date, today) && "bg-primary text-primary-foreground")}>{format(date, "d")}</span>
                   </h3>
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     {(all ? occurrences : occurrences.slice(0, 3)).map(o => <QuickLookCard key={o.key} occurrence={o} onOpen={openEvent} />)}
                     {occurrences.length > 3 && <button type="button" aria-label={`${all ? "Collapse" : "Show all"} ${occurrences.length} events on ${format(date, "MMMM d")}`} aria-expanded={all} className="min-h-11 w-full break-words rounded-md text-[11px] font-bold text-primary" onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })}>{all ? "Less" : `+${occurrences.length - 3} more`}</button>}
                   </div>
@@ -104,12 +103,18 @@ function QuickLookCard({ occurrence, onOpen }: { occurrence: Occurrence; onOpen:
   const { categoryAppearanceFor } = useCalendar();
   const appearance = categoryAppearanceFor(occurrence.event);
   const time = formatCompactTimeRange(occurrence.start, occurrence.end, occurrence.event.all_day);
-  // Endpoints prefer separate lines, with emergency wrapping on very narrow phones.
-  const times = time.split("–");
-  return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className={cn("relative block min-h-11 w-full rounded-md px-1 py-1 text-left text-foreground focus-visible:outline-2 focus-visible:outline-ring", eventTintClass(appearance))}>
-    <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 rounded-l-md", eventAccentClass(appearance))} />
-    <span className="block break-words text-[11px] leading-tight font-bold sm:text-xs">{occurrence.event.title}</span>
-    <span className="mt-0.5 flex flex-wrap gap-x-0.5 text-[11px] leading-tight text-muted-foreground">{times.map((part, index) => <span key={index} className="min-w-0 [overflow-wrap:anywhere]">{index ? "–" : ""}{part}</span>)}</span>
-    {occurrence.member_ids.length > 0 && <MemberBadgeRow ids={occurrence.member_ids} size="xs" className="mt-1 flex-wrap" />}
+  const label = quickLookTitle(occurrence.event.title);
+  return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className={cn("relative block min-h-9 w-full rounded px-1 py-0.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-ring", eventTintClass(appearance))}>
+    <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 rounded-l", eventAccentClass(appearance))} />
+    <span className="block truncate text-[11px] leading-tight font-semibold">{label}</span>
+    <span className="block truncate whitespace-nowrap text-[10px] leading-tight tracking-tight text-muted-foreground">{time}</span>
   </button>;
+}
+/** Concise display text for the fast-scan view; the full title stays in the accessible name and details. */
+function quickLookTitle(title: string): string {
+  const short = title
+    .replace(/\s*[(\-–,]?\s*\d{1,2}(:\d{2})?\s*(am|pm)?\s*(to|-|–)\s*\d{1,2}(:\d{2})?\s*(am|pm)\)?\s*$/i, "")
+    .replace(/^babysitter\b/i, "Sitter")
+    .trim();
+  return short ? short[0]!.toUpperCase() + short.slice(1) : title;
 }
