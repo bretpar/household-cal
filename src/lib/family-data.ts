@@ -197,6 +197,8 @@ export interface CalendarEvent {
     | null;
   /** shift_days_only caregivers: this is one of their own assigned shifts */
   is_my_shift?: boolean;
+  /** Server hint: a caregiver-feed event linked to the caller's own family member (personal event). */
+  is_my_event?: boolean;
   /** shift_days_only caregivers: show only on days one of their shifts occurs */
   shift_gate?: boolean;
 }

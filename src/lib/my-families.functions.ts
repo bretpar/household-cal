@@ -144,7 +144,7 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
             (shift.family_user_id === row.id || (!!myMember && shift.assignee_member_id === myMember));
           return mine ? [{ ...e, is_my_shift: true, shift_assignment: null }] : [];
         }
-        if (e.display_mode === "events") return [e];
+        if (e.display_mode === "events") return [myMember && (e.member_ids ?? []).includes(myMember) ? { ...e, is_my_event: true } : e];
         if (e.shift_assignment || e.shift_gate || (babysitterSource && e.calendar_source_id === babysitterSource)) return [];
         return [{ ...e, shift_assignment: null }];
       });
