@@ -5,6 +5,7 @@ import { addDays, format } from "date-fns";
 import { AppShell } from "@/components/AppShell";
 import { AddEventDialog } from "@/components/AddEventDialog";
 import { AgendaView } from "@/components/AgendaView";
+import { TodayHeader } from "@/components/TodayHeader";
 
 import { PeopleFilterButton } from "@/components/MemberFilter";
 import { useCalendar } from "@/lib/calendar-store";
@@ -48,20 +49,8 @@ function TodayPage() {
   return (
     <AppShell>
       <div className="space-y-3">
-        <header className="space-y-3">
-          <div>
-            <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
-              {format(today, "EEEE")}
-            </p>
-            <h1 className="text-2xl font-bold sm:text-3xl">{format(today, "MMMM d")}</h1>
-          </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div className="min-w-0">
-              <PeopleFilterButton />
-            </div>
-            <AddEventDialog defaultDate={today} />
-          </div>
-        </header>
+        <TodayHeader date={today} filter={<PeopleFilterButton iconOnly />}
+          action={canEdit ? <AddEventDialog defaultDate={today} className="w-full min-w-0 px-3" /> : null} />
         {/* Fixed-height slot: the status never inserts/removes a row. */}
         <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">
           {!(cachedAt || refreshFailed || refreshing) ? null : refreshFailed

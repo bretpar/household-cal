@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { useCalendar } from "@/lib/calendar-store";
 
 /** Compact "Filter ▾" button that opens the people filter in a popover. */
-export function PeopleFilterButton({ className }: { className?: string }) {
+export function PeopleFilterButton({ className, iconOnly = false }: { className?: string; iconOnly?: boolean }) {
   const { selectedMembers, memberById } = useCalendar();
   const count = selectedMembers.length;
   const label =
@@ -21,12 +21,13 @@ export function PeopleFilterButton({ className }: { className?: string }) {
             count
               ? "border-primary bg-secondary text-foreground"
               : "border-border-soft bg-surface text-muted-foreground hover:bg-secondary",
+            iconOnly && "relative w-11 shrink-0 justify-center px-0",
             className,
           )}
         >
           <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="truncate">{label}</span>
-          <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
+          {!iconOnly && <><span className="truncate">{label}</span><ChevronDown className="h-4 w-4 shrink-0" aria-hidden /></>}
+          {iconOnly && count > 0 && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto max-w-[calc(100vw-2rem)] rounded-2xl p-3" onInteractOutside={(event) => {

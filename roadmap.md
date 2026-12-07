@@ -79,3 +79,4 @@
 - [x] Add authorized mobile Schedule Builder discovery and desktop information modal; leave unpublished
 - [x] Expand Help & Guides into a shared role/device tutorial library; leave unpublished
 - [x] Restore landscape Next, preserve rotation dates, support caregiver 5-Day and exclude short desktop/tablet windows
+- [x] Compact Today date/filter header and role-aware action row with Quick Look placeholder; draft only, unpublished
