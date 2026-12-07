@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isPhoneLandscapeViewport } from "@/hooks/use-mobile";
 
 import {
   DEFAULT_PREFERENCES,
@@ -25,6 +26,16 @@ describe("cached preferences are available on first paint", () => {
       weekStart: DEFAULT_PREFERENCES.weekStart,
       defaultView: "week",
     });
+  });
+});
+
+describe("phone landscape detection", () => {
+  it("supports modern phones without capturing short desktop or tablet windows", () => {
+    expect(isPhoneLandscapeViewport(844, 390, true)).toBe(true);
+    expect(isPhoneLandscapeViewport(956, 440, true)).toBe(true);
+    expect(isPhoneLandscapeViewport(1280, 580, false)).toBe(false);
+    expect(isPhoneLandscapeViewport(1024, 580, true)).toBe(false);
+    expect(isPhoneLandscapeViewport(844, 390, false)).toBe(false);
   });
 });
 

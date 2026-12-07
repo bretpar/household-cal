@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
-import { Navigate } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { CancelledError, useQuery } from "@tanstack/react-query";
 import { updateCaregiverWorkTimezone } from "@/lib/independent-caregiver.functions";
 import { useServerFn } from "@tanstack/react-start";
 import { addDays, addMonths, endOfMonth, endOfWeek, format, startOfDay, startOfMonth, startOfWeek } from "date-fns";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Menu, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AgendaView } from "@/components/AgendaView";
 import { IndependentCaregiverShell } from "@/components/AppShell";
@@ -21,7 +22,7 @@ import { CaregiverSyncStatusIndicator } from "@/components/CaregiverSyncStatusIn
 import { MobileMonthView } from "@/components/MobileMonthView";
 import { MonthScrollView, type MonthScrollHandle } from "@/components/MonthScrollView";
 import { DayStripView } from "@/components/DayStripView";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile, usePhoneCalendarLayout } from "@/hooks/use-mobile";
 import { WeekView } from "@/components/WeekView";
 import { TimesheetEmailPref } from "./TimesheetEmailPreference";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
@@ -83,10 +84,13 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const [selectedAnchor, setAnchor] = useState<Date | null>(null);
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const monthScroll = useRef<MonthScrollHandle>(null);
-  const isMobile = useIsMobile();
+  const isNarrow = useIsMobile();
+  const { phoneLandscape } = usePhoneCalendarLayout();
+  const isMobile = isNarrow || phoneLandscape;
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
+  const mode = phoneLandscape ? "week" : view;
   const [shiftForm, setShiftFormState] = useState<ShiftForm | null>(null);
   const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft; scheduleTouched?: boolean; expectedSchedule?: { frequency: string | null; anchor_date: string | null } } | null>(null);
   const editClient = (c: CaregiverClient) => setClientForm({ id: c.id, name: c.name, email: c.email ?? "", color: c.color, schedule: { frequency: (["weekly", "biweekly", "monthly"].includes(c.timesheet_frequency ?? "") ? c.timesheet_frequency : "") as ContactScheduleDraft["frequency"], anchor_date: c.timesheet_anchor ?? "" }, expectedSchedule: { frequency: c.timesheet_frequency ?? null, anchor_date: c.timesheet_anchor ?? null } });
@@ -130,7 +134,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     setShiftFormState(initial);
   };
   const anchor = selectedAnchor ?? new Date(0);
-  const rangeAnchor = tab === "today" && timezone ? workDate(clock, timezone) : tab === "calendar" && view === "month" && !isMobile ? visibleMonth ?? anchor : anchor;
+  const rangeAnchor = tab === "today" && timezone ? workDate(clock, timezone) : tab === "calendar" && mode === "month" && !isMobile ? visibleMonth ?? anchor : anchor;
   // Calendar ranges cover the whole visible grid plus a buffer; one formula keeps prefetched and
   // displayed keys identical so cached months render immediately.
   const rangeFor = (a: Date) => tab === "today"
@@ -291,11 +295,12 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   };
   const today = startOfDay(timezone ? workDate(clock, timezone) : new Date(0));
   const calendarStep = (direction: 1 | -1) => {
-    const next = view === "month" ? addMonths(visibleMonth ?? anchor, direction) : addDays(anchor, direction * (view === "week" && !isMobile ? 7 : view === "week" ? 3 : 1));
-    if (view === "month" && !isMobile) { setVisibleMonth(next); monthScroll.current?.scrollToMonth(next); }
+    const days = phoneLandscape ? 5 : mode === "week" && !isMobile ? 7 : 3;
+    const next = mode === "month" ? addMonths(visibleMonth ?? anchor, direction) : addDays(anchor, direction * (mode === "week" ? days : 1));
+    if (mode === "month" && !isMobile) { setVisibleMonth(next); monthScroll.current?.scrollToMonth(next); }
     else { setAnchor(next); setVisibleMonth(null); }
   };
-  const goToday = () => { setAnchor(today); setVisibleMonth(null); if (view === "month" && !isMobile) monthScroll.current?.scrollToMonth(today); };
+  const goToday = () => { setAnchor(today); setVisibleMonth(null); if (mode === "month" && !isMobile) monthScroll.current?.scrollToMonth(today); };
   const repeatedTimeControl = (field: "start" | "end") => {
     if (!shiftForm || !timezone) return null;
     const candidates = workInputInstants(shiftForm[field], timezone);
@@ -320,9 +325,9 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const canAddConnectedEvent = households.some(h => h.calendar_editable);
   const familyFilter = <Select value={selectedFamily ?? "all"} onValueChange={family => setSelectedFamily(family === "all" ? null : family)}><SelectTrigger aria-label="Calendar family" className="w-full shrink-0 sm:w-64"><SelectValue placeholder="All Families" /></SelectTrigger><SelectContent><SelectItem value="all">All Families</SelectItem>{households.map(h => <SelectItem key={h.family_id} value={`household:${h.family_id}`}>{h.name}</SelectItem>)}{clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>;
   const calendarViewControls = <div role="group" aria-label="Calendar view" className="flex gap-1">{(["month", "week", "day"] as const).map(v => <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" onClick={() => { if (visibleMonth) setAnchor(visibleMonth); setVisibleMonth(null); setView(v); }}>{v === "week" && isMobile ? "3 Day" : `${v[0]?.toUpperCase()}${v.slice(1)}`}</Button>)}</div>;
-  return <IndependentCaregiverShell fitViewport={tab === "calendar"} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
+  return <IndependentCaregiverShell fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <StartupHeartReveal loading={false} failed={workspace.isError || identity.isError || zone.isError} />
-    <div className={cn("space-y-3", tab === "calendar" && "flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
+    <div className={cn("space-y-3", tab === "calendar" && "calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
       <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? "hidden md:flex" : "flex")}><div>{tab === "today" && <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">{format(today, "EEEE")}</p>}<h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "today" ? format(today, "MMMM d") : tab === "calendar" ? "My work calendar" : tab === "timesheets" ? <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
         {tab !== "settings" && tab !== "timesheets" && <div className="flex flex-wrap gap-2">{canAddConnectedEvent && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>
@@ -335,15 +340,26 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         }}>
         {tab === "today" ? familyFilter : tab === "calendar" ? <div className="hidden shrink-0 md:block">{familyFilter}</div> : null}
         {tab === "calendar" && <>
-          <div className="flex shrink-0 items-center gap-1 md:hidden">
+          <div className="calendar-landscape-toolbar hidden h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_auto_2rem] items-center gap-1">
+            <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label="Open navigation menu"><Menu className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
+              <DropdownMenuItem asChild><Link to="/caregiver/today">Today</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/calendar">Calendar</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/timesheets">Timesheets</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/settings">Settings</Link></DropdownMenuItem>
+            </DropdownMenuContent></DropdownMenu>
+            <Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button>
+            <h1 className="min-w-0 truncate text-sm font-bold">{format(mode === "month" ? visibleMonth ?? anchor : anchor, mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h1>
+            <Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-4" /></Button>
+            <Button variant="ghost" size="sm" className="h-8 rounded-full px-2 text-xs" onClick={goToday}>Today</Button>
+            <span className="inline-flex">{canAddConnectedEvent && <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label="Add event" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" /></Button>}</span>
+            <Button size="icon" className="size-8 rounded-full" aria-label="Add shift" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" /></Button>
+          </div>
+          <div className="calendar-mobile-toolbar flex shrink-0 items-center gap-1 md:hidden">
             <Button size="icon" variant="ghost" className="size-9 shrink-0 rounded-full" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-5" /></Button>
-            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold">{format(view === "month" ? visibleMonth ?? anchor : anchor, view !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h1>
+            <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold">{format(mode === "month" ? visibleMonth ?? anchor : anchor, mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h1>
             <Button size="icon" variant="ghost" className="size-9 shrink-0 rounded-full" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-5" /></Button>
             <Button variant="ghost" size="sm" className="shrink-0 rounded-full px-2 text-xs" onClick={goToday}>Today</Button>
             {canAddConnectedEvent && <Button size="icon" variant="outline" className="size-9 shrink-0 rounded-full" aria-label="Add event" title="Add event" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" /></Button>}
             <Button size="icon" className="size-9 shrink-0 rounded-full" aria-label="Add shift" title="Add shift" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" /></Button>
           </div>
-          <div className="flex shrink-0 items-center gap-2 md:hidden">
+          <div className="calendar-mobile-view-controls flex shrink-0 items-center gap-2 md:hidden">
             <div className="min-w-0 flex-1">{familyFilter}</div>
             <div className="shrink-0">{calendarViewControls}</div>
           </div>
@@ -352,18 +368,18 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading || connectedLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
           <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !workspace.isError} loadError={workspace.isError} />
         </>}
-        {tab === "calendar" && <div className="hidden flex-wrap items-center justify-between gap-2 md:flex">
-          <div className="flex min-w-0 items-center gap-1 sm:gap-2"><Button size="icon" variant="ghost" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button><h2 className="min-w-0 truncate text-base font-bold sm:text-lg">{format(tab === "calendar" && view === "month" ? visibleMonth ?? anchor : anchor, tab === "calendar" && view !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h2><Button size="icon" variant="ghost" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-4" /></Button><Button variant="outline" size="sm" onClick={goToday}>Today</Button></div>
+        {tab === "calendar" && <div className="calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-2 md:flex">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2"><Button size="icon" variant="ghost" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button><h2 className="min-w-0 truncate text-base font-bold sm:text-lg">{format(tab === "calendar" && mode === "month" ? visibleMonth ?? anchor : anchor, tab === "calendar" && mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h2><Button size="icon" variant="ghost" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-4" /></Button><Button variant="outline" size="sm" onClick={goToday}>Today</Button></div>
           {calendarViewControls}
         </div>}
         {tab === "calendar" && <>
-          <div className="hidden flex-wrap gap-3 md:flex">{activeClients.map(c => <span key={c.id} className="flex items-center gap-1.5 text-xs"><span className={cn("size-2 rounded-full", styleForColor(c.color).dot)} />{c.name}</span>)}</div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
-            {view === "month" ? isMobile
+          <div className="calendar-desktop-chrome hidden flex-wrap gap-3 md:flex">{activeClients.map(c => <span key={c.id} className="flex items-center gap-1.5 text-xs"><span className={cn("size-2 rounded-full", styleForColor(c.color).dot)} />{c.name}</span>)}</div>
+          <div className="calendar-period-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
+            {mode === "month" ? isMobile
               ? <MobileMonthView selectedDay={anchor} events={shownEvents} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={rangeLoading && !workspace.isError} loadError={workspace.isError} />
               : <MonthScrollView ref={monthScroll} anchor={anchor} events={shownEvents} selectedMembers={[]} onVisibleMonthChange={setVisibleMonth} onSwipeMonth={calendarStep} onSelectDay={day => { setAnchor(day); setVisibleMonth(null); setView("day"); }} onCreateAt={day => newShift(day)} />
-              : isMobile ? <DayStripView key={view} anchor={anchor} onAnchorChange={setAnchor} visibleDays={view === "week" ? 3 : 1} events={shownEvents} selectedMembers={[]} onCreateRange={(start, end) => newShift(start, end)} isBlocked={() => Boolean(shiftForm)} />
-              : <WeekView anchor={view === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={shownEvents} selectedMembers={[]} days={view === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
+              : isMobile ? <DayStripView key={mode} anchor={anchor} onAnchorChange={setAnchor} visibleDays={phoneLandscape ? 5 : mode === "week" ? 3 : 1} events={shownEvents} selectedMembers={[]} onCreateRange={(start, end) => newShift(start, end)} isBlocked={() => Boolean(shiftForm)} />
+              : <WeekView anchor={mode === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={shownEvents} selectedMembers={[]} days={mode === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}

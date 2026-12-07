@@ -37,7 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePeriodCarousel } from "@/hooks/use-period-carousel";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile, usePhoneCalendarLayout } from "@/hooks/use-mobile";
 import { useCalendar } from "@/lib/calendar-store";
 import { consumeCalendarDayView, readCalendarAnchor, writeCalendarAnchor } from "@/lib/calendar-anchor-session";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
@@ -157,17 +157,8 @@ function CalendarPage() {
     ? (at: Date, until: Date) => setQuickAdd({ at, until, withTime: true })
     : undefined;
   const isNarrow = useIsMobile();
-  // Read orientation/screen size synchronously so the very first render can
-  // already honour the saved default view.
-  const [isLandscape, setIsLandscape] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(orientation: landscape)").matches,
-  );
-  const [isPhoneScreen, setIsPhoneScreen] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(max-width: 767px), (orientation: landscape) and (max-height: 600px)")
-        .matches,
-  );
+  // Read geometry synchronously so the first render honours the saved view.
+  const { isLandscape, isPhoneScreen, phoneLandscape } = usePhoneCalendarLayout();
   const [anchor, setAnchor] = useState(() => readCalendarAnchor() ?? new Date());
   // An explicit cross-screen request (e.g. tapping a Timesheet date) opens Day
   // view on the very first render, without waiting for the saved default view
@@ -210,35 +201,19 @@ function CalendarPage() {
     setAppliedDefault(true);
   }, [defaultView, appliedDefault, isPhoneScreen, isLandscape]);
 
-  useEffect(() => {
-    const orientation = window.matchMedia("(orientation: landscape)");
-    const phoneScreen = window.matchMedia(
-      "(max-width: 767px), (orientation: landscape) and (max-height: 600px)",
-    );
-    const updateOrientation = () => {
-      setIsLandscape(orientation.matches);
-      setIsPhoneScreen(phoneScreen.matches);
-    };
-    orientation.addEventListener("change", updateOrientation);
-    phoneScreen.addEventListener("change", updateOrientation);
-    updateOrientation();
-    return () => {
-      orientation.removeEventListener("change", updateOrientation);
-      phoneScreen.removeEventListener("change", updateOrientation);
-    };
-  }, []);
-
   // Phone landscape is a dedicated rolling 5-day timeline; `view` keeps the
   // portrait choice so rotating back restores it.
-  const phoneLandscape = isPhoneScreen && isLandscape;
   const isMobile = isNarrow || phoneLandscape;
   const mode: ViewMode = phoneLandscape ? "week" : view;
   // On entering the phone overview, today's month starts with today selected.
-  // Date taps after entry remain selected; other months keep the scoped anchor.
+  // Rotation alone must never reset the exact selected date.
+  const previousPhoneLandscape = useRef(phoneLandscape);
   useLayoutEffect(() => {
-    if (!isMobile || mode !== "month") return;
+    const rotated = previousPhoneLandscape.current !== phoneLandscape;
+    previousPhoneLandscape.current = phoneLandscape;
+    if (rotated || !isMobile || mode !== "month") return;
     setAnchor((previous) => isSameMonth(previous, new Date()) ? new Date() : previous);
-  }, [isMobile, mode]);
+  }, [isMobile, mode, phoneLandscape]);
   const isEmpty = !loading && !loadingRange && !loadError && !refreshFailed && events.length === 0;
 
   // Week view is a 7-day calendar where there is room, and a 3-day calendar on
@@ -616,6 +591,15 @@ function CalendarPage() {
           <span className="flex min-w-0 flex-1 text-sm font-bold">
             <DateJumpPicker label={label} anchor={visibleDate ?? anchor} onPick={jumpToDate} align="start" />
           </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0 rounded-full"
+            aria-label={`Next ${viewLabel(mode).toLowerCase()}`}
+            onClick={() => step(1, { focus: true })}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
           <Button
             variant="ghost"
             className="h-8 shrink-0 rounded-full px-2 text-xs font-bold"
