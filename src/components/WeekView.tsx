@@ -9,6 +9,7 @@ import { MemberBadgeRow } from "@/components/MemberBadge";
 import { eventAccentClass, eventTintClass } from "@/lib/event-colors";
 import { CalendarEventContent } from "@/components/CalendarEventContent";
 import {
+  CALENDAR_SCALES,
   CALENDAR_TOKENS,
   EVENT_TEXT_SCALE,
   heightForOccurrence,
@@ -17,6 +18,7 @@ import {
   layoutTimedEvents,
   planEventContent,
   topForTime,
+  type CalendarScale,
 } from "@/lib/calendar-layout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useReschedule } from "@/components/useReschedule";
@@ -36,7 +38,6 @@ import {
 
 const DAY_START = CALENDAR_TOKENS.dayStartHour;
 const DAY_END = CALENDAR_TOKENS.dayEndHour;
-const HOUR_PX = CALENDAR_TOKENS.hourPx;
 const SNAP_MINUTES = CALENDAR_TOKENS.snapMinutes;
 /** Horizontal padding of the event area inside a day column. */
 const AREA_INSET_PX = 6;
@@ -125,6 +126,13 @@ export function WeekView({
     o.event.title.trim() || sourceName(o.event.calendar_source_id);
   /** Rolling window: the selected date is always the left-most column. */
   const visibleColumns = scaleDays ?? days;
+  /**
+   * Phone portrait 3-Day shows three narrow columns, so it runs the denser
+   * vertical scale; every other view keeps the shared one.
+   */
+  const scale: CalendarScale =
+    visibleColumns === 3 ? CALENDAR_SCALES.dense : CALENDAR_SCALES.default;
+  const hourPx = scale.hourPx;
   const start = anchor;
   const columns: Date[] = Array.from({ length: days }, (_, i) => addDays(start, i));
   const occurrences = expandOccurrences(events, columns[0]!, addDays(columns[days - 1]!, 1));
@@ -145,7 +153,7 @@ export function WeekView({
   /** Pointer position inside a day column -> snapped start time on that day. */
   const startFromDrop = (day: Date, e: DragEvent<HTMLElement>): Date => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const minutesFromTop = ((e.clientY - rect.top) / HOUR_PX) * 60;
+    const minutesFromTop = ((e.clientY - rect.top) / hourPx) * 60;
     const total = Math.max(
       0,
       Math.min(DAY_END * 60 - SNAP_MINUTES, minutesFromTop),
@@ -161,7 +169,7 @@ export function WeekView({
   const occurrenceByKey = new Map(occurrences.map((o) => [o.key, o]));
   const { ghost, columnProps, dragging } = useTimeGridDrag({
     enabled: Boolean(onCreateRange),
-    hourPx: HOUR_PX,
+    hourPx,
     dayStartHour: DAY_START,
     dayEndHour: DAY_END,
     snapMinutes: SNAP_MINUTES,
@@ -217,7 +225,7 @@ export function WeekView({
     const timelineStart = isNativeApp() && (scaleDays ?? days) === 1 && dayWidth && content
       ? content.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
       : 0;
-    const targetTop = timelineStart + topFor(currentTime()) - HOUR_PX;
+    const targetTop = timelineStart + topFor(currentTime(), scale) - hourPx;
     const maxScroll = el.scrollHeight - el.clientHeight;
     el.scrollTo({ top: Math.max(0, Math.min(maxScroll, targetTop)), behavior: "auto" });
     return true;
@@ -251,7 +259,7 @@ export function WeekView({
   }, [recenterSignal, active, positionNearNow]);
 
   const todayColumnIndex = columns.findIndex((day) => isSameDay(day, now));
-  const nowTop = topFor(now);
+  const nowTop = topFor(now, scale);
 
   // Day-strip mode: fixed-width day columns inside one horizontal scroll host.
   const strip = dayWidth != null && dayWidth > 0;
@@ -427,7 +435,7 @@ export function WeekView({
               {hours.map((hour) => (
                 <div
                   key={hour}
-                  style={{ height: HOUR_PX }}
+                  style={{ height: hourPx }}
                   className="pr-1.5 text-right text-[10px] font-semibold text-muted-foreground"
                 >
                   <span className="relative -top-1.5">{hourLabel(hour)}</span>
@@ -449,7 +457,7 @@ export function WeekView({
               {ghost && ghostTimes && (
                 <div
                   className="pointer-events-none absolute right-0 z-30 flex -translate-y-1/2 items-center pr-1"
-                  style={{ top: (ghost.startMinutes / 60 - DAY_START) * HOUR_PX }}
+                  style={{ top: (ghost.startMinutes / 60 - DAY_START) * hourPx }}
                   aria-hidden
                 >
                   <span className="animate-scale-in rounded bg-primary px-1 py-0.5 text-[10px] font-bold text-primary-foreground shadow-md">
@@ -483,14 +491,14 @@ export function WeekView({
                 <div
                   key={day.toISOString()}
                   className="relative border-l border-border-soft"
-                  style={{ height: hours.length * HOUR_PX }}
+                  style={{ height: hours.length * hourPx }}
                   {...dropProps((e) => startFromDrop(day, e))}
                   {...columnProps(day)}
                 >
                   {hours.map((hour) => (
                     <div
                       key={hour}
-                      style={{ height: HOUR_PX }}
+                      style={{ height: hourPx }}
                       className="border-b border-border-soft/60"
                     />
                   ))}
@@ -512,7 +520,7 @@ export function WeekView({
                     tiers stack only against each other and can never paint over
                     foreground activity cards. */}
                   <div className="pointer-events-none absolute inset-0 isolate z-0">
-                  {layoutBackground(coverage, visible, areaWidth).map((bg) => {
+                  {layoutBackground(coverage, visible, areaWidth, scale).map((bg) => {
                     const o = bg.occurrence;
                     const moving = draggingKey === o.key || ghost?.occurrence?.key === o.key;
                     const isChildcareEvent = isChildcare(o.event);
@@ -605,6 +613,7 @@ export function WeekView({
                         foreground: visible,
                         coverage,
                         areaWidth,
+                        scale,
                       });
 
                       return (
@@ -664,10 +673,11 @@ export function WeekView({
                               width: placement.widthPx,
                               height: placement.height,
                               badgeCount: o.member_ids.length,
+                              scale,
                             });
                             const padHeight = Math.max(
                               0,
-                              CALENDAR_TOKENS.tapTargetPx - heightForOccurrence(o),
+                              CALENDAR_TOKENS.tapTargetPx - heightForOccurrence(o, scale),
                             );
                             return (
                               <div
@@ -750,8 +760,8 @@ export function WeekView({
                   {ghost && ghostTimes && isSameDay(ghost.day, day)
                     ? (() => {
                         const isCare = Boolean(ghost.occurrence && isCareLayer(ghost.occurrence));
-                        const ghostTop = (ghost.startMinutes / 60 - DAY_START) * HOUR_PX;
-                        const snapPx = (SNAP_MINUTES / 60) * HOUR_PX;
+                        const ghostTop = (ghost.startMinutes / 60 - DAY_START) * hourPx;
+                        const snapPx = (SNAP_MINUTES / 60) * hourPx;
                         return (
                           <>
                             {/* Snap ruler: faint line for every increment the block can land on. */}
@@ -784,7 +794,7 @@ export function WeekView({
                               )}
                               style={{
                                 top: ghostTop,
-                                height: (ghost.durationMinutes / 60) * HOUR_PX,
+                                height: (ghost.durationMinutes / 60) * hourPx,
                                 // Sharing the slot: step aside so the events
                                 // underneath stay readable while dragging.
                                 left: overlapKeys.size > 0 ? "38%" : 4,

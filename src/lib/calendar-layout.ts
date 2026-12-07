@@ -48,6 +48,9 @@ export const CALENDAR_TOKENS = {
     timeMinHeightPx: 40,
     timeMinWidthPx: 64,
     badgesMinWidthPx: 116,
+    /** Extra height member badges need on top of the time row. `0` keeps the
+     *  shared behaviour; a denser scale raises it so initials never clip. */
+    badgesMinHeightPx: 0,
     badgeWidthPx: 20,
     badgeReserveWidthPx: 58,
   },
@@ -64,25 +67,68 @@ export const CALENDAR_TOKENS = {
   },
 } as const;
 
+/* ------------------------------------------------------------------ scales */
+
+/**
+ * A timeline's vertical density plus the content thresholds that go with it.
+ * Every geometry value (event top/height, hour grid, now-line, drag snap) and
+ * every content decision (time row, member badges) reads from one scale, so a
+ * denser view can never promise a control it has no room to render.
+ */
+export interface CalendarScale {
+  hourPx: number;
+  minEventHeightPx: number;
+  content: {
+    timeMinHeightPx: number;
+    timeMinWidthPx: number;
+    badgesMinWidthPx: number;
+    badgesMinHeightPx: number;
+    badgeWidthPx: number;
+    badgeReserveWidthPx: number;
+  };
+}
+
+export const CALENDAR_SCALES: Record<"default" | "dense", CalendarScale> = {
+  /** Every view except the phone portrait 3-Day strip. */
+  default: {
+    hourPx: CALENDAR_TOKENS.hourPx,
+    minEventHeightPx: CALENDAR_TOKENS.minEventHeightPx,
+    content: CALENDAR_TOKENS.content,
+  },
+  /** Phone portrait 3-Day: three narrow columns, so more of the day fits. */
+  dense: {
+    hourPx: 36,
+    minEventHeightPx: CALENDAR_TOKENS.minEventHeightPx,
+    content: {
+      ...CALENDAR_TOKENS.content,
+      timeMinHeightPx: 32,
+      badgesMinWidthPx: 92,
+      badgesMinHeightPx: 44,
+    },
+  },
+};
+
 /* ---------------------------------------------------------------- geometry */
 
-export function topForTime(date: Date): number {
+export function topForTime(date: Date, scale: CalendarScale = CALENDAR_SCALES.default): number {
   return (
-    (date.getHours() + date.getMinutes() / 60 - CALENDAR_TOKENS.dayStartHour) *
-    CALENDAR_TOKENS.hourPx
+    (date.getHours() + date.getMinutes() / 60 - CALENDAR_TOKENS.dayStartHour) * scale.hourPx
   );
 }
 
-export function heightForOccurrence(o: Occurrence): number {
+export function heightForOccurrence(
+  o: Occurrence,
+  scale: CalendarScale = CALENDAR_SCALES.default,
+): number {
   const minutes = (o.end.getTime() - o.start.getTime()) / 60000;
-  return Math.max(
-    CALENDAR_TOKENS.minEventHeightPx,
-    (minutes / 60) * CALENDAR_TOKENS.hourPx,
-  );
+  return Math.max(scale.minEventHeightPx, (minutes / 60) * scale.hourPx);
 }
 
-export function heightForMinutes(minutes: number): number {
-  return (minutes / 60) * CALENDAR_TOKENS.hourPx;
+export function heightForMinutes(
+  minutes: number,
+  scale: CalendarScale = CALENDAR_SCALES.default,
+): number {
+  return (minutes / 60) * scale.hourPx;
 }
 
 /**
@@ -123,8 +169,9 @@ export function layoutBackground(
   coverage: Occurrence[],
   foreground: Occurrence[],
   areaWidth = 160,
+  scale: CalendarScale = CALENDAR_SCALES.default,
 ): BackgroundPlacement[] {
-  const headerLayout = layoutHeaderCollisions(coverage, areaWidth, 100, 0, false);
+  const headerLayout = layoutHeaderCollisions(coverage, areaWidth, 100, 0, false, scale);
 
   return coverage.map((o) => {
     const horizontal = headerLayout.visible.get(o.key) ?? {
@@ -134,19 +181,18 @@ export function layoutBackground(
       widthPx: areaWidth,
       stackOrder: 0,
     };
-    const height = heightForOccurrence(o);
+    const height = heightForOccurrence(o, scale);
     const labelHeight = Math.min(height, CALENDAR_TOKENS.background.labelHeightPx);
     const labelTextEnd = new Date(
       o.start.getTime() +
-        (Math.min(labelHeight, CALENDAR_TOKENS.background.labelTextHeightPx) /
-          CALENDAR_TOKENS.hourPx) *
+        (Math.min(labelHeight, CALENDAR_TOKENS.background.labelTextHeightPx) / scale.hourPx) *
           3_600_000,
     );
     const obscured = foreground.some((f) => f.start < labelTextEnd && f.end > o.start);
     const tier = Math.min(horizontal.stackOrder, BACKGROUND_MAX_TIER);
     return {
       occurrence: o,
-      top: topForTime(o.start),
+      top: topForTime(o.start, scale),
       height,
       labelHeight,
       labelWidth: obscured ? "clamp(72px, 78%, 132px)" : undefined,
@@ -186,7 +232,11 @@ interface HeaderLayout {
  * CalendarEventContent. Width selects the real text scale and controls title
  * wrapping; the result is capped by the card's true height.
  */
-export function estimateEventHeaderHeight(occurrence: Occurrence, width: number): number {
+export function estimateEventHeaderHeight(
+  occurrence: Occurrence,
+  width: number,
+  scale: CalendarScale = CALENDAR_SCALES.default,
+): number {
   const compact = width < 200;
   const horizontalPadding = 12;
   const usable = Math.max(20, width - horizontalPadding);
@@ -197,9 +247,9 @@ export function estimateEventHeaderHeight(occurrence: Occurrence, width: number)
   const showTime = width >= CALENDAR_TOKENS.content.timeMinWidthPx;
   const timeHeight = showTime ? (compact ? 14 : 16) : 0;
   const gap = showTime ? 1 : 0;
-  const verticalPadding = heightForOccurrence(occurrence) >= 54 ? 8 : 4;
+  const verticalPadding = heightForOccurrence(occurrence, scale) >= 54 ? 8 : 4;
   return Math.min(
-    heightForOccurrence(occurrence),
+    heightForOccurrence(occurrence, scale),
     verticalPadding + titleLines * titleLineHeight + gap + timeHeight,
   );
 }
@@ -211,6 +261,7 @@ function layoutHeaderCollisions(
   areaWidthPct: number,
   areaLeftPct = 100 - areaWidthPct,
   limitToCapacity = true,
+  scale: CalendarScale = CALENDAR_SCALES.default,
 ): HeaderLayout {
   const ordered = [...occurrences].sort(
     (a, b) =>
@@ -236,8 +287,10 @@ function layoutHeaderCollisions(
       groupEnd = 0;
     };
     for (const occurrence of ordered) {
-      const top = topForTime(occurrence.start);
-      const headerEnd = top + estimateEventHeaderHeight(occurrence, widths.get(occurrence.key) ?? usableWidth);
+      const top = topForTime(occurrence.start, scale);
+      const headerEnd =
+        top +
+        estimateEventHeaderHeight(occurrence, widths.get(occurrence.key) ?? usableWidth, scale);
       if (group.length > 0 && top >= groupEnd) flush();
       const free = laneEnds.findIndex((end) => end <= top);
       const lane = free === -1 ? laneEnds.length : free;
@@ -299,7 +352,7 @@ function layoutHeaderCollisions(
     if (hiddenOccurrences.length > 0) {
       hidden.push({
         cluster,
-        top: Math.min(...hiddenOccurrences.map((o) => topForTime(o.start))),
+        top: Math.min(...hiddenOccurrences.map((o) => topForTime(o.start, scale))),
         occurrences: hiddenOccurrences,
       });
     }
@@ -396,10 +449,12 @@ export function layoutTimedEvents({
   foreground,
   coverage,
   areaWidth,
+  scale = CALENDAR_SCALES.default,
 }: {
   foreground: Occurrence[];
   coverage: Occurrence[];
   areaWidth: number;
+  scale?: CalendarScale;
 }): TimedLayout {
   const placed = withLanes(foreground);
   const results: ForegroundPlacement[] = [];
@@ -421,12 +476,11 @@ export function layoutTimedEvents({
     );
     const overLabel = covering.some((background) => {
       const labelHeight = Math.min(
-        heightForOccurrence(background),
+        heightForOccurrence(background, scale),
         CALENDAR_TOKENS.background.labelHeightPx,
       );
       const labelMinutes =
-        (Math.min(labelHeight, CALENDAR_TOKENS.background.labelTextHeightPx) /
-          CALENDAR_TOKENS.hourPx) *
+        (Math.min(labelHeight, CALENDAR_TOKENS.background.labelTextHeightPx) / scale.hourPx) *
         60;
       const labelEnd = new Date(background.start.getTime() + labelMinutes * 60_000);
       return items.some(
@@ -444,6 +498,8 @@ export function layoutTimedEvents({
       areaWidth,
       areaWidthPct,
       areaLeftPct,
+      true,
+      scale,
     );
 
     items.forEach((item) => {
@@ -457,8 +513,8 @@ export function layoutTimedEvents({
           startsEvent: true,
           endsEvent: true,
           showContent: true,
-          top: topForTime(item.occurrence.start),
-          height: heightForOccurrence(item.occurrence),
+          top: topForTime(item.occurrence.start, scale),
+          height: heightForOccurrence(item.occurrence, scale),
           leftPct: horizontal.leftPct,
           widthPct: horizontal.widthPct,
           widthPx: horizontal.widthPx,
@@ -480,7 +536,10 @@ export function layoutTimedEvents({
         cluster,
         segment: 0,
         hidden,
-        top: topForTime(copyCalendarDate(hidden[0]?.start ?? new Date(firstStart), firstStart)),
+        top: topForTime(
+          copyCalendarDate(hidden[0]?.start ?? new Date(firstStart), firstStart),
+          scale,
+        ),
       });
     }
   }
@@ -512,24 +571,30 @@ export function planEventContent({
   width,
   height,
   badgeCount,
+  scale = CALENDAR_SCALES.default,
 }: {
   width: number;
   height: number;
   badgeCount: number;
+  scale?: CalendarScale;
 }): EventContentPlan {
-  const c = CALENDAR_TOKENS.content;
-  const scale: EventTextScale = width >= 200 ? "regular" : "compact";
+  const c = scale.content;
+  const textScale: EventTextScale = width >= 200 ? "regular" : "compact";
   const showTime = height >= c.timeMinHeightPx && width >= c.timeMinWidthPx;
   const fits = Math.floor(
     Math.max(0, width - c.badgeReserveWidthPx) / c.badgeWidthPx,
   );
   const showBadges =
-    showTime && width >= c.badgesMinWidthPx && fits >= 1 && badgeCount > 0;
+    showTime &&
+    width >= c.badgesMinWidthPx &&
+    height >= c.badgesMinHeightPx &&
+    fits >= 1 &&
+    badgeCount > 0;
   const maxBadges = showBadges && fits < badgeCount ? Math.max(1, fits) : undefined;
   const padding =
     height >= 54 ? "px-1.5 py-1" : height >= 36 ? "px-1.5 py-0.5" : "px-1.5 py-px";
 
-  return { scale, showTime, showBadges, maxBadges, padding };
+  return { scale: textScale, showTime, showBadges, maxBadges, padding };
 }
 
 export const EVENT_TEXT_SCALE: Record<
