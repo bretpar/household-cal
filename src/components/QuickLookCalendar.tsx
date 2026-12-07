@@ -46,7 +46,7 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
   const start = addDays(startOfDay(today), offset);
   const warmRange = useMemo(() => quickLookRange(today, previousDays), [todayStamp, previousDays]);
   const days = useMemo(
-    () => quickLookDays(caregiverShiftIds ? visibleEvents.filter(e => caregiverShiftIds.has(e.id) || e.is_my_shift === true || e.is_my_event === true) : visibleEvents, selectedMembers, anchor, DAYS_BEFORE_TODAY + DAYS_AFTER_TODAY + 1),
+    () => quickLookDays(caregiverShiftIds ? visibleEvents.filter(e => caregiverShiftIds.has(e.id) || e.is_my_shift === true) : visibleEvents, selectedMembers, anchor, DAYS_BEFORE_TODAY + DAYS_AFTER_TODAY + 1),
     [visibleEvents, selectedMembers, anchor, caregiverShiftIds],
   );
 
