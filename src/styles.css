@@ -641,6 +641,9 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
   overflow: hidden;
   transition: none;
 }
+.quick-look-more {
+  background: linear-gradient(to bottom, transparent, var(--background));
+}
 .quick-look-dialog.mobile-viewport-dialog > .quick-look-scroll {
   flex: 1 1 0;
   min-height: 0;

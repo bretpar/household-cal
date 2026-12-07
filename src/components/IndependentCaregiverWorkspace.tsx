@@ -345,7 +345,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         }}>
       {tab === "today" ? <TodayHeader date={today}
         filter={todayFilter}
-        quickLook={<QuickLookCalendar today={today} filter={todayFilter} onRangeChange={setQuickLookRange} connectedUnavailable={connected.isError || families.isError} />}
+        quickLook={<QuickLookCalendar today={today} filter={todayFilter} onRangeChange={setQuickLookRange} connectedUnavailable={connected.isError || families.isError} caregiverShiftIds={new Set(shifts.filter(s => !s.deleted_at).map(s => s.id))} />}
         action={<Button className="h-11 min-w-0 w-full rounded-full px-3 font-bold" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus aria-hidden />Add shift</Button>}
         extraAction={canAddConnectedEvent ? <Button variant="outline" className="h-11 rounded-full" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus aria-hidden />Add event</Button> : null} /> : null}
         {tab === "calendar" ? <div className="calendar-desktop-chrome hidden shrink-0 md:block">{familyFilter}</div> : null}

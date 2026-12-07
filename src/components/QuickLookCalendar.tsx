@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from "react";
 import { addDays, format, isSameDay, startOfDay } from "date-fns";
-import { CalendarRange, ChevronLeft, ChevronRight } from "lucide-react";
+import { Baby, Briefcase, CalendarRange, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useCalendar } from "@/lib/calendar-store";
 import { usePhoneCalendarLayout } from "@/hooks/use-mobile";
 import { QUICK_LOOK_DAYS, quickLookDays, quickLookTime } from "@/lib/quick-look";
-import { type Occurrence } from "@/lib/family-data";
+import { isChildcare, isCoverage, type CalendarEvent, type Occurrence } from "@/lib/family-data";
 import { eventAccentClass, eventTintClass } from "@/lib/event-colors";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
@@ -15,26 +15,35 @@ export type QuickLookRange = { from: Date; to: Date };
 const DAYS_BEFORE_TODAY = 14;
 const DAYS_AFTER_TODAY = 30;
 
+const compactCoverage = (event: CalendarEvent, babysitterSourceId?: string | null) =>
+  isCoverage(event) || event.event_type === "work" || isChildcare(event) ||
+  (!!babysitterSourceId && event.calendar_source_id === babysitterSourceId);
+
 /** Existing adapters own all data, filters and permission-appropriate event actions. */
-export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnavailable = false }: {
+export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnavailable = false, caregiverShiftIds }: {
+  /** Explicit private shift identities; connected shifts use the server-owned is_my_shift marker. */
+  caregiverShiftIds?: ReadonlySet<string>;
   today: Date;
   filter: ReactNode;
   onRangeChange?: (range: QuickLookRange | null) => void;
   connectedUnavailable?: boolean;
 }) {
-  const { visibleEvents, selectedMembers, setVisibleRange, openOccurrence, loading, loadingRange, loadError } = useCalendar();
+  const { visibleEvents, selectedMembers, setVisibleRange, openOccurrence, loading, loadingRange, loadError, family } = useCalendar();
   const { isLandscape, isPhoneScreen } = usePhoneCalendarLayout();
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(0);
   const openingDetails = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const eventScroller = useRef<HTMLDivElement>(null);
+  const eventColumns = useRef(new Map<string, HTMLDivElement>());
+  const [moreBelow, setMoreBelow] = useState<Set<string>>(new Set());
   const todayStamp = startOfDay(today).getTime();
   const columns = isPhoneScreen && !isLandscape ? QUICK_LOOK_DAYS.portrait : QUICK_LOOK_DAYS.wide;
   const anchor = useMemo(() => addDays(startOfDay(today), -DAYS_BEFORE_TODAY), [todayStamp]);
   const start = addDays(startOfDay(today), offset);
   const days = useMemo(
-    () => quickLookDays(visibleEvents, selectedMembers, anchor, DAYS_BEFORE_TODAY + DAYS_AFTER_TODAY + 1),
-    [visibleEvents, selectedMembers, anchor],
+    () => quickLookDays(caregiverShiftIds ? visibleEvents.filter(e => caregiverShiftIds.has(e.id) || e.is_my_shift === true) : visibleEvents, selectedMembers, anchor, DAYS_BEFORE_TODAY + DAYS_AFTER_TODAY + 1),
+    [visibleEvents, selectedMembers, anchor, caregiverShiftIds],
   );
 
   useEffect(() => {
@@ -56,6 +65,26 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
     const frame = requestAnimationFrame(() => scrollToOffset(offset, "auto"));
     return () => cancelAnimationFrame(frame);
   }, [open, columns, todayStamp]);
+
+  useEffect(() => {
+    const node = eventScroller.current;
+    if (!open || !node) return;
+    const update = () => {
+      const bottom = node.getBoundingClientRect().bottom;
+      const next = new Set<string>();
+      for (const [key, column] of eventColumns.current) {
+        const lastEvent = column.lastElementChild;
+        if (lastEvent && lastEvent.getBoundingClientRect().bottom > bottom + 2) next.add(key);
+      }
+      setMoreBelow(current => current.size === next.size && [...current].every(key => next.has(key)) ? current : next);
+    };
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    for (const column of eventColumns.current.values()) observer.observe(column);
+    return () => { node.removeEventListener("scroll", update); observer.disconnect(); };
+  }, [open, days, columns]);
 
   const changeOpen = (next: boolean) => {
     if (next) setOffset(0);
@@ -98,22 +127,34 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
         style={{ touchAction: "pan-x pan-y", WebkitOverflowScrolling: "touch" }}
         onScroll={onScroll}
       >
-        <div className="flex h-full w-full items-stretch">
-          {days.map(({ date, occurrences }) => <div
-            key={date.toISOString()}
-            aria-label={format(date, "EEEE, MMMM d")}
-            role="group"
-            className="flex min-h-0 min-w-0 shrink-0 snap-start flex-col border-r border-border-soft last:border-r-0"
-            style={{ width: `${100 / columns}%` }}
-          >
-            <h3 aria-label={format(date, "EEEE, MMMM d")} className="flex shrink-0 flex-col items-center border-b border-border-soft py-1 text-xs font-semibold">
+        <div className="flex h-full flex-col" style={{ width: `${days.length * 100 / columns}%` }}>
+          <div className="flex shrink-0">
+            {days.map(({ date }) => <h3 key={date.toISOString()} aria-label={format(date, "EEEE, MMMM d")} className="flex shrink-0 snap-start flex-col items-center border-r border-b border-border-soft py-1 text-xs font-semibold" style={{ width: `${100 / days.length}%` }}>
               <span className="text-[10px] text-muted-foreground">{format(date, "EEE")}</span>
               <span className={cn("flex size-6 items-center justify-center rounded-full", isSameDay(date, today) && "bg-primary text-primary-foreground")}>{format(date, "d")}</span>
-            </h3>
-            <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-y-contain px-0.5 py-1 sm:px-1">
-              {occurrences.map(o => <QuickLookCard key={o.key} occurrence={o} onOpen={openEvent} />)}
+            </h3>)}
+          </div>
+          <div className="relative min-h-0 flex-1">
+            <div ref={eventScroller} className="h-full overflow-x-hidden overflow-y-auto overscroll-y-contain">
+              <div className="flex min-h-full items-start">
+                {days.map(({ date, occurrences }) => {
+                  const key = date.toISOString();
+                  const compact = (o: Occurrence) => compactCoverage(o.event, family?.babysitter_calendar_source_id);
+                  const ordered = caregiverShiftIds ? occurrences : [...occurrences.filter(compact), ...occurrences.filter(o => !compact(o))];
+                  return <div key={key} role="group" aria-label={format(date, "EEEE, MMMM d")} className="min-w-0 shrink-0 border-r border-border-soft last:border-r-0" style={{ width: `${100 / days.length}%` }}>
+                    <div ref={node => { if (node) eventColumns.current.set(key, node); else eventColumns.current.delete(key); }} className="space-y-0.5 px-0.5 pt-1 pb-5 sm:px-1">
+                      {ordered.map(o => <QuickLookCard key={o.key} occurrence={o} onOpen={openEvent} caregiver={!!caregiverShiftIds} />)}
+                    </div>
+                  </div>;
+                })}
+              </div>
             </div>
-          </div>)}
+            <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 flex">
+              {days.map(({ date }) => <div key={date.toISOString()} className="flex h-5 shrink-0 items-end justify-center" style={{ width: `${100 / days.length}%` }}>
+                {moreBelow.has(date.toISOString()) && <div className="quick-look-more flex h-5 w-full items-end justify-center"><ChevronDown className="size-3 text-muted-foreground" /></div>}
+              </div>)}
+            </div>
+          </div>
         </div>
       </div>
       <footer className="shrink-0 border-t border-border-soft p-2">
@@ -123,11 +164,22 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
   </Dialog>;
 }
 
-function QuickLookCard({ occurrence, onOpen }: { occurrence: Occurrence; onOpen: (o: Occurrence) => void }) {
-  const { categoryAppearanceFor } = useCalendar();
+function QuickLookCard({ occurrence, onOpen, caregiver }: { occurrence: Occurrence; onOpen: (o: Occurrence) => void; caregiver: boolean }) {
+  const { categoryAppearanceFor, family, sources, memberById } = useCalendar();
   const appearance = categoryAppearanceFor(occurrence.event);
   const time = quickLookTime(occurrence.start, occurrence.end, occurrence.event.all_day);
-  const label = quickLookTitle(occurrence.event.title);
+  const label = caregiver ? appearance.label : quickLookTitle(occurrence.event.title);
+  if (!caregiver && compactCoverage(occurrence.event, family?.babysitter_calendar_source_id)) {
+    const childcare = isChildcare(occurrence.event) || (!!family?.babysitter_calendar_source_id && occurrence.event.calendar_source_id === family.babysitter_calendar_source_id);
+    const Icon = childcare ? Baby : Briefcase;
+    const source = sources.find(source => source.id === occurrence.event.calendar_source_id);
+    const parents = occurrence.member_ids.map(id => memberById[id]).filter(member => member?.role === "parent");
+    const colors = childcare ? [source?.color ?? occurrence.event.source_color] : parents.length ? parents.map(member => member?.color) : [source?.color ?? occurrence.event.source_color];
+    return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className="flex w-full min-w-0 items-center gap-0.5 py-0.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+      {colors.map((color, index) => <Icon key={index} aria-hidden className="size-3 shrink-0" style={{ color: color ? `var(--member-${color})` : "var(--coverage-foreground)" }} />)}
+      <span className="whitespace-nowrap text-[9.5px] leading-tight tracking-tighter">{time}</span>
+    </button>;
+  }
   return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className={cn("relative block min-h-9 w-full rounded px-1 py-0.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-ring", eventTintClass(appearance))}>
     <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 rounded-l", eventAccentClass(appearance))} />
     <span className="line-clamp-2 block break-normal text-[11px] leading-tight font-semibold [overflow-wrap:normal] [hyphens:none]">{label}</span>

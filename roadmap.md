@@ -85,3 +85,5 @@
 - [x] Replace Quick Look placeholder with shared authorized seven-day calendar and upcoming-week scrolling; preserve examples, draft only
 - [x] Float Quick Look over Today with content-height five/seven-day scroll-snap columns; draft only, unpublished
 - [x] Stabilize Quick Look height with stationary header/Close footer and horizontal day strip; preserve data and leave unpublished
+
+- [x] Refine Quick Look with shared event-area scrolling, conditional overflow hints, compact parent coverage and own-shift caregiver cards; draft only, unpublished
