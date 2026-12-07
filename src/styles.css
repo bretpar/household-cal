@@ -630,30 +630,31 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
   box-shadow: var(--shadow-summary);
 }
 
-/* Quick Look alone owns a full-screen phone surface; standard dialogs stay unchanged. */
+/* Quick Look floats above Today; only its own day grid scrolls. */
 .quick-look-dialog.mobile-viewport-dialog {
   width: min(72rem, calc(100vw - 2rem));
   max-width: none;
-  height: min(52rem, calc(100dvh - 3rem));
-  max-height: calc(100dvh - 3rem);
+  height: auto;
+  max-height: min(52rem, 80dvh);
   padding: 0;
   border-radius: 1.5rem;
   overflow: hidden;
 }
-.quick-look-dialog.mobile-viewport-dialog > div {
-  flex: 1 1 auto;
+.quick-look-dialog.mobile-viewport-dialog > .quick-look-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
 }
 @media (max-width: 767px), (orientation: landscape) and (max-width: 1000px) and (max-height: 500px) and (pointer: coarse) {
   .quick-look-dialog.mobile-viewport-dialog {
-    inset: 0;
-    width: 100%;
+    inset: 50% auto auto 50%;
+    width: calc(100vw - 1rem - env(safe-area-inset-left) - env(safe-area-inset-right));
     max-width: none;
-    height: 100dvh;
-    max-height: 100dvh;
-    transform: none;
-    border: 0;
-    border-radius: 0;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    height: auto;
+    max-height: calc(80dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    transform: translate(-50%, -50%);
+    border-radius: 1.25rem;
+    padding: 0;
   }
   body:has(.quick-look-dialog[data-state="open"]) .app-shell-bottom-nav,
   html:not(.native-shell) body:has(.quick-look-dialog[data-state="open"])::after {
