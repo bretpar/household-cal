@@ -146,7 +146,7 @@ export function QuickLookCalendar({ today, filter, onRangeChange, connectedUnava
               <span className={cn("flex size-6 items-center justify-center rounded-full", isSameDay(date, today) && "bg-primary text-primary-foreground")}>{format(date, "d")}</span>
             </h3>)}
           </div>
-          <div className="relative min-h-0 flex-1">
+          <div className="quick-look-events relative min-h-0">
             <div aria-hidden className="pointer-events-none absolute inset-0 flex">
               {days.map(({ date }) => <div key={date.toISOString()} className="h-full shrink-0 border-r border-border last:border-r-0" style={{ width: `${100 / days.length}%` }} />)}
             </div>

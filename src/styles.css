@@ -634,7 +634,7 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
 .quick-look-dialog.mobile-viewport-dialog {
   width: min(72rem, calc(100vw - 2rem));
   max-width: none;
-  height: min(29rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.65));
+  height: auto;
   max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   padding: 0;
   border-radius: 1.5rem;
@@ -645,8 +645,12 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
   background: linear-gradient(to bottom, transparent, var(--background));
 }
 .quick-look-dialog.mobile-viewport-dialog > .quick-look-scroll {
-  flex: 1 1 0;
+  flex: none;
   min-height: 0;
+}
+/* Event grid ≈ three compact cards; the modal sizes around it, shrinking only on short screens. */
+.quick-look-events {
+  height: clamp(88px, calc(100dvh - 15rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 136px);
 }
 @media (max-width: 767px), (orientation: landscape) and (max-width: 1000px) and (max-height: 500px) and (pointer: coarse) {
   .quick-look-dialog.mobile-viewport-dialog {
@@ -660,10 +664,5 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
   body:has(.quick-look-dialog[data-state="open"]) .app-shell-bottom-nav,
   html:not(.native-shell) body:has(.quick-look-dialog[data-state="open"])::after {
     display: none;
-  }
-}
-@media (orientation: landscape) {
-  .quick-look-dialog.mobile-viewport-dialog {
-    height: min(29rem, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.8));
   }
 }
