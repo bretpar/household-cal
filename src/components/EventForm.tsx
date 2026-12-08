@@ -13,12 +13,15 @@ import { CreateEventCategoryDialog } from "@/components/EventCategoryEditor";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 import {
+  SelectGroup,
+  SelectLabel,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { groupCaregivers } from "@/lib/caregiver-groups";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -210,7 +213,8 @@ export function formStateFromOccurrence(occurrence: Occurrence): EventFormState 
     location: event.location ?? "",
     notes: event.notes ?? "",
     calendarSourceId: event.calendar_source_id ?? null,
-    babysitter: event.shift_assignment ?? undefined,
+    // Editing never re-applies the household default caregiver.
+    babysitter: event.shift_assignment ?? null,
   };
 }
 
@@ -1195,20 +1199,26 @@ export function EventFormFields({
               <SelectValue placeholder="Choose a babysitter" />
             </SelectTrigger>
             <SelectContent>
-              {[...(effectiveShiftSettings?.caregivers ?? [])]
-                .sort((a, b) =>
+              {groupCaregivers(
+                [...(effectiveShiftSettings?.caregivers ?? [])].sort((a, b) =>
                   a.family_member_id === effectiveShiftSettings?.default_member_id
                     ? -1
                     : b.family_member_id === effectiveShiftSettings?.default_member_id
                       ? 1
                       : 0,
-                )
-                .map((c) => (
-                  <SelectItem key={c.family_member_id} value={c.family_member_id}>
-                    {c.name}
-                    {c.family_member_id === effectiveShiftSettings?.default_member_id ? " · Default" : ""}
-                  </SelectItem>
-                ))}
+                ),
+                (c) => c.caregiver_payment_type,
+              ).map((g) => (
+                <SelectGroup key={g.key}>
+                  <SelectLabel>{g.label}</SelectLabel>
+                  {g.items.map((c) => (
+                    <SelectItem key={c.family_member_id} value={c.family_member_id}>
+                      {c.name}
+                      {c.family_member_id === effectiveShiftSettings?.default_member_id ? " · Default" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              ))}
               {state.babysitter?.kind === "caregiver" &&
               !effectiveShiftSettings?.caregivers.some(
                 (c) => c.family_member_id === shiftValue,

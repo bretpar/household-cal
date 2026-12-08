@@ -22,6 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { groupCaregivers } from "@/lib/caregiver-groups";
 import { Switch } from "@/components/ui/switch";
 import { runGuardedMutation } from "@/lib/async-submit";
 import { FAMILY_BUNDLE_KEY, useCalendar } from "@/lib/calendar-store";
@@ -325,8 +326,11 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
       {caregivers.length === 0 ? (
         <p className="text-sm text-muted-foreground">No active caregivers.</p>
       ) : (
+        groupCaregivers(caregivers, (m) => m.caregiver_payment_type).map((group) => (
+        <div key={group.key} className="space-y-2">
+        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h4>
         <div className="grid gap-3 sm:grid-cols-2">
-          {caregivers.map((member) =>
+          {group.items.map((member) =>
             card(
               member,
               isOwner ? (
@@ -340,6 +344,8 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
             ),
           )}
         </div>
+        </div>
+        ))
       )}
       {isOwner && showArchived ? (
         <div className="grid gap-3 sm:grid-cols-2">

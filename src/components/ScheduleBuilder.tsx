@@ -5,7 +5,8 @@ import { formatInTimeZone } from "date-fns-tz";
 import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, Undo2, Redo2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { groupCaregivers } from "@/lib/caregiver-groups";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -230,7 +231,8 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     catch (e) { setMessage(e instanceof Error ? e.message : "Draft could not be loaded."); }
     finally { savingRef.current = false; setBusy(false); }
   }
-  const newShift = (date: string): ProposedShift => ({ id: crypto.randomUUID(), date, start: "09:00", end: "17:00", title: "Babysitter", assignment: { kind: "none" } });
+  const regularId = data.regularCaregiverId;
+  const newShift = (date: string): ProposedShift => ({ id: crypto.randomUUID(), date, start: "09:00", end: "17:00", title: "Babysitter", assignment: regularId && caregivers.some(c => c.id === regularId) ? { kind: "caregiver", family_member_id: regularId } : { kind: "none" } });
   const editExisting = (s: ExistingShift) => setEditing(s.allDay || s.date !== s.endDate
     ? { id: crypto.randomUUID(), date: s.date < `${month}-01` ? `${month}-01` : s.date, start: "00:00", end: "23:59", title: s.title, assignment: s.assignment,
         existing: { eventId: s.eventId, occurrenceKey: s.key, startAt: s.startAt, splitFromEventId: s.splitFromEventId, splitFromDate: s.splitFromDate } }
@@ -446,7 +448,7 @@ function BulkShiftDialog({ month, today, draft, existing, mapped, protectedOccur
 }
 
 export function CaregiverSelect({ value, onChange, caregivers }: { value: Assignment; onChange: (a: Assignment) => void; caregivers: FamilyMember[] }) {
-  return <div className={fieldClass}><label>Caregiver</label><Select value={value.kind === "caregiver" ? value.family_member_id : value.kind} onValueChange={v => onChange(v === "none" ? { kind: "none" } : v === "other" ? { kind: "other", name: "" } : { kind: "caregiver", family_member_id: v })}><SelectTrigger aria-label="Caregiver"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{caregivers.map(m => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}<SelectItem value="other">Other</SelectItem></SelectContent></Select>{value.kind === "other" && <Input aria-label="Other caregiver name" placeholder="Caregiver name" maxLength={100} value={value.name} onChange={e => onChange({ kind: "other", name: e.target.value })} />}</div>;
+  return <div className={fieldClass}><label>Caregiver</label><Select value={value.kind === "caregiver" ? value.family_member_id : value.kind} onValueChange={v => onChange(v === "none" ? { kind: "none" } : v === "other" ? { kind: "other", name: "" } : { kind: "caregiver", family_member_id: v })}><SelectTrigger aria-label="Caregiver"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{groupCaregivers(caregivers, m => m.caregiver_payment_type).map(g => <SelectGroup key={g.key}><SelectLabel>{g.label}</SelectLabel>{g.items.map(m => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectGroup>)}<SelectItem value="other">Other</SelectItem></SelectContent></Select>{value.kind === "other" && <Input aria-label="Other caregiver name" placeholder="Caregiver name" maxLength={100} value={value.name} onChange={e => onChange({ kind: "other", name: e.target.value })} />}</div>;
 }
 function ShiftDialog({ shift, month, timeZone, caregivers, isNew, onClose, onSave, onEditDuplicate, onRemove, readOnly: lockedShape = false, viewOnly = false, minDate }: {
   shift: ProposedShift;

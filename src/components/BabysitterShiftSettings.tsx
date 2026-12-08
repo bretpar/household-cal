@@ -5,12 +5,15 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
+  SelectGroup,
+  SelectLabel,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { groupCaregivers } from "@/lib/caregiver-groups";
 import { getShiftSettings, updateShiftSettings } from "@/lib/babysitter-shifts.functions";
 import { FAMILY_BUNDLE_KEY, useCalendar } from "@/lib/calendar-store";
 import { useState } from "react";
@@ -90,10 +93,15 @@ export function BabysitterShiftSettings() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE}>No default</SelectItem>
-            {settings.caregivers.map((c) => (
-              <SelectItem key={c.family_member_id} value={c.family_member_id}>
-                {c.name}
-              </SelectItem>
+            {groupCaregivers(settings.caregivers, (c) => c.caregiver_payment_type).map((g) => (
+              <SelectGroup key={g.key}>
+                <SelectLabel>{g.label}</SelectLabel>
+                {g.items.map((c) => (
+                  <SelectItem key={c.family_member_id} value={c.family_member_id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             ))}
           </SelectContent>
         </Select>

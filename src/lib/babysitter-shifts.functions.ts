@@ -17,6 +17,7 @@ export interface ShiftSettings {
     has_sign_in: boolean;
     timesheets_enabled: boolean;
     timesheet_start_date: string | null;
+    caregiver_payment_type?: string | null;
   }[];
 }
 
@@ -53,7 +54,7 @@ export const getShiftSettings = createServerFn({ method: "GET" })
         .single(),
       admin
         .from("family_members")
-        .select("id, name, sort_order, timesheets_enabled, timesheet_start_date")
+        .select("id, name, sort_order, timesheets_enabled, timesheet_start_date, caregiver_payment_type")
         .eq("family_id", fam.family_id)
         .eq("role", "caregiver")
         .eq("active", true)
@@ -79,6 +80,7 @@ export const getShiftSettings = createServerFn({ method: "GET" })
       has_sign_in: linked.has(m.id),
       timesheets_enabled: m.timesheets_enabled === true,
       timesheet_start_date: (m.timesheet_start_date as string | null) ?? null,
+      caregiver_payment_type: (m.caregiver_payment_type as string | null) ?? null,
     }));
     return {
       family_id: fam.family_id,

@@ -62,7 +62,7 @@ export interface EventSaveResult {
 
 interface CalendarStore {
   /** Explicit selected-family shift choices in the unified caregiver editor. */
-  caregiverShiftSettings?: { default_member_id: string | null; caregivers: { family_member_id: string; name: string }[] };
+  caregiverShiftSettings?: { default_member_id: string | null; caregivers: { family_member_id: string; name: string; caregiver_payment_type?: string | null }[] };
   /** Independent work calendars only; household behavior remains device-local. */
   workTimeZone?: string;
   loading: boolean;

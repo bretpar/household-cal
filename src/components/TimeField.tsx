@@ -112,14 +112,25 @@ function DesktopTimeField({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const listRef = useRef<HTMLDivElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const normalized = useMemo(() => parseTimeInput(value), [value]);
+  // Nearest 15-minute option to the current value (exact minutes stay stored as-is).
+  const nearest = useMemo(() => {
+    if (!normalized) return "09:00";
+    const [h, m] = normalized.split(":").map(Number);
+    const idx = Math.min(95, Math.round(((h ?? 0) * 60 + (m ?? 0)) / 15));
+    return OPTIONS[idx] ?? "23:45";
+  }, [normalized]);
 
   // Show the current value when opening and scroll it into view.
   useEffect(() => {
     if (!open) return;
     setDraft(formatTimeValue(value) === "Choose time" ? "" : formatTimeValue(value));
+    setError(null);
     const frame = requestAnimationFrame(() => {
-      listRef.current?.querySelector("[data-selected='true']")?.scrollIntoView({ block: "center" });
+      const list = listRef.current;
+      const target = list?.querySelector<HTMLElement>("[data-nearest='true']");
+      if (list && target) list.scrollTop = target.offsetTop - list.clientHeight / 2 + target.offsetHeight / 2;
     });
     return () => cancelAnimationFrame(frame);
   }, [open, value]);
@@ -127,10 +138,11 @@ function DesktopTimeField({
   const commit = (raw: string) => {
     const parsed = parseTimeInput(raw);
     if (!parsed) {
-      // Invalid/partial text is discarded — the stored value stays valid.
-      setDraft(formatTimeValue(value) === "Choose time" ? "" : formatTimeValue(value));
+      // Invalid text is never committed; the stored value stays valid.
+      if (raw.trim()) setError("Enter a valid time, like 9:30 AM or 21:30.");
       return;
     }
+    setError(null);
     onChange(parsed);
     setOpen(false);
   };
@@ -156,8 +168,16 @@ function DesktopTimeField({
         <Input
           autoFocus
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => commit(draft)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setError(null);
+          }}
+          onBlur={() => {
+            // Only commit valid typed text on blur; never interfere with list picks.
+            if (parseTimeInput(draft) && parseTimeInput(draft) !== normalized) commit(draft);
+          }}
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-time-error` : undefined}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -168,9 +188,14 @@ function DesktopTimeField({
           className="h-10 rounded-lg"
           aria-label="Type a time"
         />
+        {error ? (
+          <p id={`${id}-time-error`} role="alert" className="mt-1 text-xs text-destructive">
+            {error}
+          </p>
+        ) : null}
         <div
           ref={listRef}
-          className="mt-2 max-h-56 touch-pan-y overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
+          className="relative mt-2 max-h-56 touch-pan-y overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
           onWheel={(event) => event.stopPropagation()}
         >
           {OPTIONS.map((option) => {
@@ -180,6 +205,8 @@ function DesktopTimeField({
                 key={option}
                 type="button"
                 data-selected={selected}
+                data-nearest={option === nearest}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   onChange(option);
                   setOpen(false);
