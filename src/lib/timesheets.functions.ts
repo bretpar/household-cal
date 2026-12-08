@@ -122,7 +122,7 @@ const UPCOMING_WINDOW_DAYS = 56;
 export const getMyTimesheet = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) =>
-    z.object({ family_id: z.string().uuid().optional(), offset: z.number().int().min(-60).max(12), period_start: dateKey.optional() }).parse(d),
+    z.object({ family_id: z.string().uuid().optional(), offset: z.number().int().min(-60).max(12), period_start: dateKey.optional(), work_date: dateKey.optional() }).parse(d),
   )
   .handler(async ({ data, context }): Promise<TimesheetView & { offset: number; can_next: boolean }> => {
     const s = await import("@/lib/timesheets.server");
@@ -135,6 +135,14 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
     const limit = addDaysKey(today, UPCOMING_WINDOW_DAYS);
     const inWindow = (o: number) => (active || o <= 0) && payPeriodFor(settings, today, o).start <= limit;
     let offset = data.offset;
+    // Log Hours: open the period containing a shift date, preferring persisted historical boundaries.
+    if (data.work_date && !data.period_start) {
+      const { data: containing, error } = await admin.from("timesheets").select("period_start")
+        .eq("family_id", me.familyId).eq("family_member_id", me.memberId)
+        .lte("period_start", data.work_date).gte("period_end", data.work_date).maybeSingle();
+      if (error) throw new Error("Could not load the timesheet for this shift");
+      data = { ...data, period_start: containing?.period_start ?? payPeriodFor(settings, data.work_date).start };
+    }
     if (data.period_start) {
       const resolved = timesheetPeriodOffset(settings, today, data.period_start);
       // Historical boundaries survive schedule changes. Identity was verified

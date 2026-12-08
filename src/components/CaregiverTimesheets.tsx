@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { timesheetPeriodOffset } from "@/lib/caregiver-timesheet-links";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
@@ -19,15 +20,16 @@ import { workDate, workInput, workInputInstant } from "@/lib/caregiver-timezone"
 import type { CaregiverClient, WorkShift } from "@/lib/independent-caregiver";
 import { addDaysKey, payPeriodFor, DEFAULT_PAY_SETTINGS, type PaySettings } from "@/lib/timesheet-periods";
 
-export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, familyPicker = true, onSetupSchedule, onAddShift, familyOptions, selectedFamily, onFamilySelect }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; familyPicker?: boolean; onSetupSchedule?: () => void; onAddShift?: () => void; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
+export function CaregiverTimesheets({ userId, clients, timezone, settings: schedule, log, familyPicker = true, onSetupSchedule, onAddShift, familyOptions, selectedFamily, onFamilySelect }: { userId: string; clients: CaregiverClient[]; timezone: string; settings: PaySettings | null; log?: { shiftId: string; workDate: string }; familyPicker?: boolean; onSetupSchedule?: () => void; onAddShift?: () => void; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
   const load = useServerFn(getCaregiverTimesheet);
   const save = useServerFn(saveCaregiverActual);
   const removeEverywhere = useServerFn(removeCaregiverShiftEverywhere);
   const excludeShift = useServerFn(removeCaregiverShiftFromTimesheet);
   const [clientId, setClientId] = useState(() => clients.find(c => !c.archived)?.id ?? clients[0]?.id ?? "");
-  const [periodOffset, setPeriodOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const today = format(workDate(now, timezone), "yyyy-MM-dd");
+  // Log Hours deep link: start on the period containing the shift's work date.
+  const [periodOffset, setPeriodOffset] = useState(() => log && schedule ? timesheetPeriodOffset(schedule, today, payPeriodFor(schedule, log.workDate).start) ?? 0 : 0);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
   // Unconfigured contacts never load or total a period; the fallback only keeps hooks stable.
   const settings = schedule ?? DEFAULT_PAY_SETTINGS;
@@ -35,7 +37,7 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
   const weekStart = new Date(workInputInstant(`${period.start}T00:00`, timezone));
   const [editing, setEditing] = useState<{ row: TimesheetRow; start: string; end: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState(Boolean(log && schedule));
   useEffect(() => { if (!clients.some(c => c.id === clientId)) setClientId(clients.find(c => !c.archived)?.id ?? ""); }, [clients, clientId]);
   const weekEnd = new Date(workInputInstant(`${addDaysKey(period.end, 1)}T00:00`, timezone));
   const sheet = useQuery({ queryKey: ["caregiver-timesheet", userId, clientId, weekStart.toISOString(), weekEnd.toISOString()], enabled: Boolean(clientId && schedule),
@@ -43,6 +45,14 @@ export function CaregiverTimesheets({ userId, clients, timezone, settings: sched
   const fromIso = weekStart.toISOString();
   const toIso = weekEnd.toISOString();
   const rows = useMemo(() => sheet.data ? sortTimesheetRows(buildTimesheetRows(sheet.data.shifts as WorkShift[], sheet.data.actuals, new Date(fromIso), new Date(toIso), timezone)) : [], [sheet.data, fromIso, toIso, timezone]);
+  const logOpened = useRef(false);
+  useEffect(() => {
+    if (logOpened.current || !log || !schedule) return;
+    const row = rows.find(r => r.shift.id === log.shiftId && !r.removed);
+    if (!row) return;
+    logOpened.current = true;
+    setEditing({ row, start: workInput(row.actualStart, timezone), end: workInput(row.actualEnd, timezone), note: row.note ?? "" });
+  }, [rows, log, schedule, timezone]);
   const totals = timesheetTotals(rows);
   // Identity is stable across local UI updates, but never across users, families or periods.
   const doc: TimesheetDoc | null = useMemo(() => sheet.data ? { caregiverName: sheet.data.caregiverName, familyName: sheet.data.client.name, from: new Date(fromIso), to: new Date(toIso), timezone, rows } : null, [sheet.data, userId, clientId, fromIso, toIso, timezone, rows]);

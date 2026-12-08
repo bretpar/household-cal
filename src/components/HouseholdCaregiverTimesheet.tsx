@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronRight, Plus } from "lucide-react";
 import { RemoveShiftAction, ShiftCard, ShiftDetailsSummary } from "@/components/TimesheetShiftCards";
-import { type ReactNode, createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
 import { format, startOfWeek } from "date-fns";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { compactPeriod, SummaryStat, summaryAction, TimesheetSummaryCard } from "@/components/BabysitterTimesheetPresentation";
@@ -63,17 +63,22 @@ export const fmtTime = (iso: string | null, tz: string) =>
 
 const SelectedFamily = createContext<{ userId: string; familyId: string; name: string } | null>(null);
 
-export function HouseholdCaregiverTimesheet({ userId, familyId, name, period, familyOptions, selectedFamily, onFamilySelect }: { userId?: string; familyId?: string; name?: string; period?: string; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
+export function HouseholdCaregiverTimesheet({ userId, familyId, name, period, log, familyOptions, selectedFamily, onFamilySelect }: { userId?: string; familyId?: string; name?: string; period?: string; log?: LogTarget; familyOptions?: { id: string; name: string }[]; selectedFamily?: string; onFamilySelect?: (id: string) => void }) {
   const selected = userId && familyId ? { userId, familyId, name: name ?? "Family" } : null;
   const picker = familyOptions && onFamilySelect ? { families: familyOptions, familyId: selectedFamily ?? "", onFamilyChange: onFamilySelect } : null;
-  return <FamilyPicker.Provider value={picker}><SelectedFamily.Provider value={selected}><TimesheetPage key={familyId ?? "current"} period={period} /></SelectedFamily.Provider></FamilyPicker.Provider>;
+  return <FamilyPicker.Provider value={picker}><SelectedFamily.Provider value={selected}><LogTargetContext.Provider value={log ?? null}><TimesheetPage key={familyId ?? "current"} period={period} logDate={log?.workDate} /></LogTargetContext.Provider></SelectedFamily.Provider></FamilyPicker.Provider>;
 }
 const FamilyPicker = createContext<{ families: { id: string; name: string }[]; familyId: string; onFamilyChange: (id: string) => void } | null>(null);
 
-function TimesheetPage({ period }: { period: string | undefined }) {
+/** Log Hours deep link from caregiver Today: opens one exact shift in its pay period. */
+type LogTarget = { eventId: string; workDate: string };
+const LogTargetContext = createContext<LogTarget | null>(null);
+
+function TimesheetPage({ period, logDate }: { period: string | undefined; logDate?: string | undefined }) {
   const selected = useContext(SelectedFamily);
   const draftScope = selected ? `${selected.userId}:${selected.familyId}` : undefined;
-  const [linkPeriod, setLinkPeriod] = useState(() => period ?? readTimesheetPeriod(draftScope));
+  const [logWorkDate, setLogWorkDate] = useState(period ? undefined : logDate);
+  const [linkPeriod, setLinkPeriod] = useState(() => period ?? (logDate ? undefined : readTimesheetPeriod(draftScope)));
   const [offset, setOffset] = useState(0);
   const fetchSheet = useServerFn(getMyTimesheet);
   const { family } = useCalendar();
@@ -85,11 +90,11 @@ function TimesheetPage({ period }: { period: string | undefined }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
   const query = useQuery({
-    queryKey: ["my-timesheet", scopeKey, linkPeriod ? `p:${linkPeriod}` : offset],
+    queryKey: ["my-timesheet", scopeKey, linkPeriod ? `p:${linkPeriod}` : logWorkDate ? `d:${logWorkDate}` : offset],
     enabled: Boolean(scopeKey),
     queryFn: async () => {
       const verified = getVerifiedMembership();
-      const result = await fetchSheet({ data: { offset, ...(linkPeriod ? { period_start: linkPeriod } : {}), ...(selected ? { family_id: selected.familyId } : {}) } });
+      const result = await fetchSheet({ data: { offset, ...(linkPeriod ? { period_start: linkPeriod } : logWorkDate ? { work_date: logWorkDate } : {}), ...(selected ? { family_id: selected.familyId } : {}) } });
       if (!verified || getVerifiedMembership() !== verified) throw new Error("stale session");
       return result;
     },
@@ -111,20 +116,22 @@ function TimesheetPage({ period }: { period: string | undefined }) {
   }, [sheet?.period_start]);
   // Leaving an emailed deep link: continue navigating from the resolved period.
   const move = (delta: number) => {
-    const base = linkPeriod && sheet ? sheet.offset : offset;
+    const base = (linkPeriod || logWorkDate) && sheet ? sheet.offset : offset;
     setLinkPeriod(undefined);
+    setLogWorkDate(undefined);
     setOffset(Math.min(12, base + delta));
   };
   // Offset 0 is the period containing today, as computed by the server from the
   // household schedule and time zone; jump straight back to it.
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState(Boolean(logWorkDate));
   const listFn = useServerFn(listMyTimesheets);
   const past = useQuery({
     queryKey: ["my-timesheet", scopeKey, "list"], enabled: Boolean(scopeKey), refetchInterval: 60_000,
     queryFn: () => listFn({ data: selected ? { family_id: selected.familyId } : {} }),
   });
-  const openCard = (periodStart: string) => { setLinkPeriod(periodStart); setReviewing(true); };
+  const openCard = (periodStart: string) => { setLogWorkDate(undefined); setLinkPeriod(periodStart); setReviewing(true); };
   const goCurrent = () => {
+    setLogWorkDate(undefined);
     setLinkPeriod(undefined);
     setOffset(0);
   };
@@ -350,6 +357,14 @@ function EntryCard({
   const adjusted = status === "adjusted" || entry.caregiver_adjusted === true;
   const [viewing, setViewing] = useState(false);
   const close = () => { setEditing(false); setViewing(false); onPreview(null); };
+  // Log Hours opens this exact shift once, and only after the existing editability checks pass.
+  const logTarget = useContext(LogTargetContext);
+  const logOpened = useRef(false);
+  useEffect(() => {
+    if (logOpened.current || !editable || !logTarget || entry.event_id !== logTarget.eventId || entry.work_date !== logTarget.workDate) return;
+    logOpened.current = true;
+    setEditing(true);
+  }, [editable, logTarget, entry.event_id, entry.work_date]);
   return <>
     <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} onOpen={() => { if (editable) setEditing(true); else setViewing(true); }} />
     <Dialog open={(editing && editable) || viewing} onOpenChange={open => { if (!open) close(); }}>

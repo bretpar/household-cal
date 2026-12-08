@@ -46,8 +46,8 @@ import { endAfterStartChange } from "@/lib/event-duration";
 import { Checkbox } from "./ui/checkbox";
 import { CaregiverCalendarStore } from "@/lib/caregiver-calendar-store";
 import { getCaregiverWorkTimezone, getCaregiverWorkspace, saveCaregiverShift, deleteCaregiverShift, saveCaregiverClient, archiveCaregiverClient } from "@/lib/independent-caregiver.functions";
-import { workEvents, type CaregiverClient, type WorkShift } from "@/lib/independent-caregiver";
-import { MEMBER_COLORS, styleForColor } from "@/lib/family-data";
+import { clientPaySettings, workEvents, type CaregiverClient, type WorkShift } from "@/lib/independent-caregiver";
+import { MEMBER_COLORS, expandOccurrences, styleForColor } from "@/lib/family-data";
 import { supabase } from "@/integrations/supabase/client";
 import { StartupHeartReveal, StartupWaitScreen } from "@/components/StartupSplash";
 import { cn } from "@/lib/utils";
@@ -319,6 +319,32 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     setShiftForm(next);
   };
   const today = startOfDay(timezone ? workDate(clock, timezone) : new Date(0));
+  // Log Hours: today's finished shifts the caregiver can be paid for; Timesheets still enforce editability.
+  const logHours = (() => {
+    if (tab !== "today" || !timezone || rangeLoading) return [];
+    const dayStart = workInputInstant(`${format(today, "yyyy-MM-dd")}T00:00`, timezone);
+    const items: { key: string; end: number; name: string; label: string; search: CaregiverTimesheetSearch }[] = [];
+    const span = (a: string | Date, b: string | Date, tz: string) => `${format(workDate(a, tz), "h:mm a")} – ${format(workDate(b, tz), "h:mm a")}`;
+    for (const sh of shifts) {
+      const end = Date.parse(sh.end_at); const client = clients.find(c => c.id === sh.client_id);
+      if (sh.deleted_at || !client || client.archived || !clientPaySettings(client) || end > clock || end < Date.parse(dayStart)) continue;
+      if (selectedFamily && selectedFamily !== client.id) continue;
+      items.push({ key: sh.id, end, name: client.name, label: span(sh.start_at, sh.end_at, timezone),
+        search: { client_id: client.id, log_shift: sh.id, log_date: format(workDate(sh.start_at, timezone), "yyyy-MM-dd") } });
+    }
+    if (connectedReady) for (const h of households) {
+      if (!h.timesheets_active || (selectedFamily && selectedFamily !== `household:${h.family_id}`)) continue;
+      const from = new Date(Date.parse(dayStart) - 86400000);
+      for (const o of expandOccurrences(h.events.filter(e => e.is_my_shift && !e.all_day), from, new Date(clock))) {
+        const end = o.end.getTime();
+        if (end > clock || end < Date.parse(dayStart)) continue;
+        const eventId = o.event.caregiver_event_id ?? o.event.id;
+        items.push({ key: `${h.family_id}:${o.key}`, end, name: h.name, label: span(o.start, o.end, h.timezone),
+          search: { family_id: h.family_id, log_shift: eventId, log_date: format(workDate(o.start, h.timezone), "yyyy-MM-dd") } });
+      }
+    }
+    return items.sort((a, b) => b.end - a.end);
+  })();
   const calendarStep = (direction: 1 | -1) => {
     const days = phoneLandscape ? 5 : mode === "week" && !isMobile ? 7 : 3;
     const next = mode === "month" ? addMonths(visibleMonth ?? anchor, direction) : addDays(anchor, direction * (mode === "week" ? days : 1));
@@ -398,6 +424,13 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         {tab === "today" && <>
           <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading || connectedLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
           <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !workspace.isError} loadError={workspace.isError} />
+          {logHours.length > 0 && <section aria-label="Log hours" className="space-y-2">
+            <h2 className="text-sm font-semibold">Finished shifts</h2>
+            <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">{logHours.map(item => <li key={item.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2">
+              <div className="min-w-0"><p className="truncate text-sm font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{item.label}</p></div>
+              <Button asChild size="sm" variant="outline" className="shrink-0 rounded-full"><Link to="/caregiver/timesheets" search={item.search}>Log Hours</Link></Button>
+            </li>)}</ul>
+          </section>}
         </>}
         {tab === "calendar" && <div className="calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-2 md:flex">
           <div className="flex min-w-0 items-center gap-1 sm:gap-2"><Button size="icon" variant="ghost" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button><h2 className="min-w-0 truncate text-base font-bold sm:text-lg">{format(tab === "calendar" && mode === "month" ? visibleMonth ?? anchor : anchor, tab === "calendar" && mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h2><Button size="icon" variant="ghost" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-4" /></Button><Button variant="outline" size="sm" onClick={goToday}>Today</Button></div>
@@ -414,7 +447,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
-        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} onSetupSchedule={id => { const c = clients.find(x => x.id === id); if (c) editClient(c); }} onAddShift={workspace.data && !busy ? () => newShift() : undefined} />}
+        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}:${timesheetSearch.client_id ?? ""}:${timesheetSearch.log_shift ?? ""}:${timesheetSearch.log_date ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} onSetupSchedule={id => { const c = clients.find(x => x.id === id); if (c) editClient(c); }} onAddShift={workspace.data && !busy ? () => newShift() : undefined} />}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" privateContacts={{ clients, busy, onAdd: () => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky", schedule: { frequency: "", anchor_date: "" } }), onEdit: editClient, onArchive: c => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived") }} />
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {

@@ -1,13 +1,16 @@
 import { payPeriodFor, type PaySettings } from "./timesheet-periods";
 import { sanitizeReturnPath } from "./return-path";
 
-export type CaregiverTimesheetSearch = { family_id?: string; period?: string };
+export type CaregiverTimesheetSearch = { family_id?: string; period?: string; client_id?: string; log_shift?: string; log_date?: string };
 
 /** Preserve link state across the legacy guard redirect; authorization is server-side. */
 export function caregiverTimesheetSearch(search: Record<string, unknown>): CaregiverTimesheetSearch {
   return {
     ...(typeof search["family_id"] === "string" ? { family_id: search["family_id"] } : {}),
     ...(typeof search["period"] === "string" ? { period: search["period"] } : {}),
+    ...(typeof search["client_id"] === "string" ? { client_id: search["client_id"] } : {}),
+    ...(typeof search["log_shift"] === "string" ? { log_shift: search["log_shift"] } : {}),
+    ...(typeof search["log_date"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search["log_date"]) ? { log_date: search["log_date"] } : {}),
   };
 }
 
@@ -37,6 +40,7 @@ export function timesheetEmailUrl(familyId: string, periodStart: string): string
 
 /** Never infer a household from last-active selection for an ambiguous emailed period. */
 export function timesheetLinkFamily(search: CaregiverTimesheetSearch, households: { family_id: string }[], contacts: { id: string }[]): string {
+  if (search.client_id !== undefined) return contacts.some(c => c.id === search.client_id) ? search.client_id : "";
   if (search.family_id !== undefined) {
     return households.some(h => h.family_id === search.family_id) ? `household:${search.family_id}` : "";
   }
