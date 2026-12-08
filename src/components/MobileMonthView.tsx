@@ -111,8 +111,8 @@ export function MobileMonthView({
               const appearance = categoryAppearanceFor(o.event);
               return (
                 <Button key={o.key} variant="ghost" data-occurrence="" onClick={() => openOccurrence(o)}
-                  className={cn("relative grid h-auto min-h-[3.25rem] w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-none py-1.5 pr-0 pl-3 text-left whitespace-normal", o.event.babysitter_needed && "ring-1 ring-inset ring-warning")}>
-                  <span aria-hidden className={cn("absolute top-1.5 bottom-1.5 left-0 w-1 rounded-full", eventAccentClass(appearance))} />
+                  className={cn("relative grid h-auto min-h-[3.25rem] w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 py-1.5 pr-1 pl-3 text-left whitespace-normal", o.event.babysitter_needed && "rounded-[6px] outline-1 -outline-offset-1 outline-warning")}>
+                  <span aria-hidden className={cn("absolute top-1.5 bottom-1.5 left-1 w-1 rounded-full", eventAccentClass(appearance))} />
                   <span className="min-w-0">
                     <span className="block text-sm leading-5 font-semibold break-words [overflow-wrap:anywhere]">{o.event.title}</span>
                     <span className="mt-0 block text-xs leading-4 font-normal text-muted-foreground">{!o.event.all_day && !isSameDay(o.start, o.end)
