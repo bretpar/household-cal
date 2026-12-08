@@ -56,7 +56,7 @@ export async function mutateCaregiverEvent(db: SupabaseClient<Database>, userId:
   const input = data.input ? {
     ...data.input,
     // Caregivers never manage this household-only marker, including split occurrences.
-    babysitter_needed: event?.babysitter_needed ?? false,
+    babysitter_needed: undefined,
     recurrence_rule: event?.recurrence_rule && data.scope === "this" ? null : canonicalRecurrenceRule(data.input.recurrence_rule, data.input.member_weekdays),
   } : null;
   if (!data.delete && (!input || !allowed.some(s => s.id === input.calendar_source_id))) throw new Error("Choose a permitted writable calendar");

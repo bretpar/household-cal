@@ -43,3 +43,4 @@
 - Phone Add/Edit Event sheets are stable full-screen editors (no keyboard-driven positioning); stationary header with Cancel/title/Save, only [data-event-form-scroll] scrolls, blank taps blur the keyboard. Other phone dialogs keep use-modal-viewport geometry. Why: geometry switching caused iOS jumps.
 - Timesheet "Already paid" lives in timesheet_entries.paid_hours/paid_note, saved only through the existing entry-save server functions (paidPatch caps at worked hours). Why: payment never alters worked time or permissions.
 - Persist sync request IDs. Why: lost replies.
+- Babysitter Needed lives only in manager-only event_babysitter_needs (RLS owner/editor); events.babysitter_needed is deprecated and forced false by trigger. Why: caregivers must not read it via event rows.

@@ -70,6 +70,7 @@ export async function syncShiftAssignment(
   familyId: string,
   eventId: string,
   input: Pick<EventInput, "calendar_source_id" | "all_day" | "babysitter_assignment">,
+  opts: { keepMissingUnassigned?: boolean } = {},
 ): Promise<void> {
   if (input.babysitter_assignment === undefined) return;
   const { data: fam, error } = await db
@@ -117,6 +118,12 @@ export async function syncShiftAssignment(
     row = { assignment: "none", family_user_id: null, assignee_name: null, assignee_member_id: null };
   }
   if (row.assignment === "other" && !row.assignee_name) throw new Error("Enter the babysitter's name");
+  if (row.assignment === "none" && opts.keepMissingUnassigned) {
+    // Editing a legacy unassigned event (no shift row) must not create one.
+    const existing = await db.from("babysitter_shifts").select("id").eq("event_id", eventId).eq("family_id", familyId).maybeSingle();
+    if (existing.error) throw existing.error;
+    if (!existing.data) return;
+  }
   const del = await db.from("babysitter_shifts").delete().eq("event_id", eventId).eq("family_id", familyId);
   if (del.error) throw del.error;
   const ins = await db
@@ -228,7 +235,7 @@ export async function loadFamilyBundle(
     (() => {
       let q = db
         .from("events")
-        .select("*, event_members(family_member_id, weekdays), babysitter_shifts(assignment, family_user_id, assignee_name, assignee_member_id)")
+        .select("*, event_members(family_member_id, weekdays), babysitter_shifts(assignment, family_user_id, assignee_name, assignee_member_id), event_babysitter_needs(event_id)")
         .eq("family_id", familyId);
       if (range) {
         // Bounded load: one-off events overlapping the window (padded a day on
@@ -320,7 +327,9 @@ export async function loadFamilyBundle(
     location: e.location,
     notes: e.notes,
     event_type: e.event_type,
-    babysitter_needed: canManageBabysitterNeeded(family.role) && e.babysitter_needed === true,
+    babysitter_needed: // Manager-only rows (RLS); caregivers never receive them.
+      canManageBabysitterNeeded(family.role) &&
+      (Array.isArray(e.event_babysitter_needs) ? e.event_babysitter_needs.length > 0 : !!e.event_babysitter_needs),
     category_id: e.category_id ?? null,
     recurrence_rule: e.recurrence_rule,
     recurrence_until: e.recurrence_until,
@@ -649,7 +658,6 @@ export async function applyEventUpdate(
         location: input.location,
         notes: input.notes,
         event_type: input.event_type,
-        ...(input.babysitter_needed === undefined ? {} : { babysitter_needed: input.babysitter_needed }),
         category_id: input.category_id ?? null,
         // membership/weekday edits decide the weekday set, so stale days from the
         // previous assignment (typically the original start weekday) are dropped
@@ -659,13 +667,20 @@ export async function applyEventUpdate(
       })
       .eq("id", eventId);
     if (updateError) throw updateError;
+    if (input.babysitter_needed === true) {
+      const { error: flagError } = await db.from("event_babysitter_needs").upsert({ event_id: eventId, family_id: familyId }, { onConflict: "event_id", ignoreDuplicates: true });
+      if (flagError) throw flagError;
+    } else if (input.babysitter_needed === false) {
+      const { error: flagError } = await db.from("event_babysitter_needs").delete().eq("event_id", eventId);
+      if (flagError) throw flagError;
+    }
     const { error: clearError } = await db.from("event_members").delete().eq("event_id", eventId);
     if (clearError) throw clearError;
     await linkMembers(db, eventId, input.member_ids, input.member_weekdays ?? {});
     await syncShiftAssignment(db, familyId, eventId, {
       ...input,
       calendar_source_id: sourceId,
-    });
+    }, { keepMissingUnassigned: true });
     return null;
   }
 

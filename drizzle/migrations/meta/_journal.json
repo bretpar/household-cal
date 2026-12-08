@@ -624,6 +624,13 @@
       "when": 1796766729429,
       "tag": "0088_protect_fully_paid_timesheet_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1796767664649,
+      "tag": "0089_fix_release_blockers_babysitter_needed_paid_guard",
+      "breakpoints": true
     }
   ]
 }

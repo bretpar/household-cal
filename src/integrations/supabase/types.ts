@@ -1444,6 +1444,40 @@ export type Database = {
           },
         ]
       }
+      event_babysitter_needs: {
+        Row: {
+          created_at: string
+          event_id: string
+          family_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_id: string
+          family_id: string
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          family_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_babysitter_needs_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_babysitter_needs_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_categories: {
         Row: {
           color: string
