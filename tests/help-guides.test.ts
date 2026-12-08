@@ -8,9 +8,9 @@ describe("Help & Guides tutorial library", () => {
   it("gives owners every family and owner-management guide with the specified slide counts", () => {
     const guides = helpGuidesFor("owner");
     expect(guides.map(guide => guide.id)).toEqual([
-      "getting-started", "today-home", "calendar", "recurring-activities", "schedule-builder", "caregiver-setup", "timesheets",
+      "getting-started", "today-home", "calendar", "calendar-connections", "recurring-activities", "family-sharing", "schedule-builder", "caregiver-setup", "timesheets",
     ]);
-    expect(guides.map(guide => guide.slides.length)).toEqual([4, 4, 5, 3, 5, 4, 5]);
+    expect(guides.map(guide => guide.slides.length)).toEqual([4, 5, 5, 5, 3, 4, 5, 5, 5]);
   });
 
   it("allows Editors to use scheduling guidance but keeps template management Owner-only", () => {
@@ -40,6 +40,14 @@ describe("Help & Guides tutorial library", () => {
     expect(helpGuidesFor("both").map(guide => guide.id)).toContain("independent-timesheets");
     expect(text("connected")).toContain("Submit for family review");
     expect(text("independent")).toContain("email action or PDF-sharing options");
+  });
+
+  it("describes portrait views and the landscape five-day timeline on mobile", () => {
+    const mobile = text("owner", "mobile");
+    expect(mobile).toContain("Month, 3-Day or Day");
+    expect(mobile).toContain("five-day timeline");
+    expect(text("owner")).toContain("does not create a caregiver shift");
+    expect(text("viewer")).not.toContain("Babysitter Needed");
   });
 
   it("gives independent caregivers a five-slide private childcare calendar guide", () => {

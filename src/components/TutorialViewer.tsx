@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardCheck, Copy, Edit3, Heart, Home, Monitor, Repeat, RotateCcw, Settings, ShieldCheck, SlidersHorizontal, Sparkles, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardCheck, Copy, Edit3, Heart, Home, Monitor, Repeat, RotateCcw, Settings, ShieldCheck, UserRound, SlidersHorizontal, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,7 +21,10 @@ const icons = {
   templates: Heart,
   shield: ShieldCheck,
   send: ArrowRight,
+  family: UserRound,
 } satisfies Record<TutorialIcon, typeof Home>;
+
+export const tutorialIcons = icons;
 
 export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
   guide: HelpGuide;
@@ -52,13 +55,16 @@ export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
       <DialogDescription>{guide.summary}</DialogDescription>
     </DialogHeader>
     <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-      <section className="flex min-h-64 flex-col items-center justify-center rounded-2xl bg-surface-muted/60 px-5 py-7 text-center" aria-live="polite">
-        <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-card text-primary shadow-soft"><Icon className="size-6" aria-hidden /></span>
+      <section className="flex min-h-64 flex-col items-center justify-center rounded-2xl bg-surface-muted/60 px-4 py-5 text-center sm:px-5" aria-live="polite">
+        {current.screenshot
+          ? <img key={current.screenshot.src} src={current.screenshot.src} alt={current.screenshot.alt} loading="eager" decoding="async"
+              style={current.screenshot.crop ? { objectPosition: current.screenshot.crop } : undefined}
+              className="mb-4 max-h-[min(55dvh,26rem)] w-full rounded-xl border border-border-soft bg-card object-contain shadow-soft" />
+          : <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-card text-primary shadow-soft"><Icon className="size-6" aria-hidden /></span>}
         <h3 className="text-xl font-bold">{current.heading}</h3>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{current.description}</p>
-        {current.screenshot ? <img src={current.screenshot.src} alt={current.screenshot.alt} className="mt-5 max-h-64 w-full rounded-xl border border-border-soft object-contain" /> : null}
         {current.action ? <Button type="button" variant="outline" className="mt-5 whitespace-normal" disabled={current.action === "replay-tour" && !onReplayTour} onClick={() => void runAction(current.action!)}>
-          {current.action === "copy-website" ? <><Copy className="size-4" aria-hidden />Copy Website Address</> : <><RotateCcw className="size-4" aria-hidden />Replay guided navigation</>}
+          {current.action === "copy-website" ? <><Copy className="size-4" aria-hidden />Copy Website Address</> : <><RotateCcw className="size-4" aria-hidden />Replay App Introduction</>}
         </Button> : null}
       </section>
     </div>

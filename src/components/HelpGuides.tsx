@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { BookOpen, ChevronRight } from "lucide-react";
+import { BookOpen, ChevronRight, RotateCcw } from "lucide-react";
 import { useAppTourReplay } from "@/components/AppTour";
-import { TutorialViewer } from "@/components/TutorialViewer";
+import { TutorialViewer, tutorialIcons } from "@/components/TutorialViewer";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { helpGuidesFor, type HelpGuideId, type HelpGuideOptions, type TutorialAudience } from "@/lib/help-guides";
+import { helpGuidesFor, type HelpGuideGroup, type HelpGuideId, type HelpGuideOptions, type TutorialAudience } from "@/lib/help-guides";
 
 export function HelpGuides({ audience, initialGuide = "timesheets", variant = "button", timesheets, calendarEditable }: {
   audience: TutorialAudience;
@@ -58,12 +58,25 @@ export function HelpGuides({ audience, initialGuide = "timesheets", variant = "b
             <DialogTitle>Help & Guides</DialogTitle>
             <DialogDescription>Step-by-step tutorials for the tools available to you.</DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
-            {guides.map(guide => <button key={guide.id} type="button" onClick={() => setSelected(guide.id)} className="flex w-full items-center gap-3 rounded-xl border border-border-soft bg-card p-3 text-left hover:bg-secondary">
-              <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{guide.title}</span><span className="block text-xs leading-relaxed text-muted-foreground">{guide.summary}</span></span>
-              <span className="shrink-0 text-xs font-semibold text-muted-foreground">{guide.slides.length} slides</span>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </button>)}
+          <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
+            {replay ? <Button type="button" onClick={replay} className="min-h-11 w-full justify-start rounded-xl">
+              <RotateCcw className="size-4" aria-hidden />Replay App Introduction
+            </Button> : null}
+            {(["Getting Started", "Activities & Childcare"] as HelpGuideGroup[]).map(group => {
+              const items = guides.filter(guide => guide.group === group);
+              if (!items.length) return null;
+              return <section key={group} className="space-y-2">
+                <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{group}</h3>
+                {items.map(guide => {
+                  const Icon = tutorialIcons[guide.icon];
+                  return <button key={guide.id} type="button" onClick={() => setSelected(guide.id)} className="flex w-full items-center gap-3 rounded-xl border border-border-soft bg-card p-3 text-left hover:bg-secondary">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-primary"><Icon className="size-4" aria-hidden /></span>
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-bold">{guide.title}</span><span className="block text-xs leading-relaxed text-muted-foreground">{guide.summary}</span></span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </button>;
+                })}
+              </section>;
+            })}
           </div>
         </>}
       </DialogContent>
