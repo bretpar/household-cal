@@ -1,3 +1,4 @@
+import { Baby } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MemberBadgeRow } from "@/components/MemberBadge";
 import { formatCompactTimeRange, type Occurrence } from "@/lib/family-data";
@@ -57,7 +58,12 @@ export function CalendarEventContent({
 
   return (
     <div className={cn("flex h-full min-w-0 flex-col gap-px", plan.padding, className)}>
-      <span className={cn("min-w-0 line-clamp-2 text-left", scale.title)}>{label}</span>
+      <span className="flex min-w-0 items-start gap-1">
+        {occurrence.event.babysitter_needed && width >= 116 && height >= 40 ? (
+          <Baby className="mt-0.5 size-3 shrink-0 text-warning" aria-label="Babysitter Needed" />
+        ) : null}
+        <span className={cn("min-w-0 line-clamp-2 text-left", scale.title)}>{label}</span>
+      </span>
       {showTime || plan.showBadges ? (
         <div className="flex min-w-0 items-center gap-1">
           {showTime ? (

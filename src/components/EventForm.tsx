@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays, differenceInCalendarDays, format } from "date-fns";
-import { CalendarDays, ChevronDown, Repeat2 } from "lucide-react";
+import { Baby, CalendarDays, ChevronDown, Repeat2 } from "lucide-react";
 
 
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select";
 import { groupCaregivers } from "@/lib/caregiver-groups";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { endAfterStartChange } from "@/lib/event-duration";
@@ -52,6 +53,7 @@ import {
   parseRecurrenceRule,
   withRecurrenceCount,
   type CalendarSource,
+  canManageBabysitterNeeded,
   type EventType,
   type MemberId,
   type Occurrence,
@@ -94,6 +96,7 @@ export interface EventFormState {
   memberWeekdays: Record<MemberId, WeekdayCode[]>;
   location: string;
   notes: string;
+  babysitterNeeded: boolean;
   /** Which connected calendar the event lives on. null = the main calendar. */
   calendarSourceId: string | null;
   /**
@@ -157,6 +160,7 @@ export function emptyFormState(defaultDate?: Date, useDateTime = false): EventFo
     memberWeekdays: {},
     location: "",
     notes: "",
+    babysitterNeeded: false,
     calendarSourceId: null,
   };
 }
@@ -212,6 +216,7 @@ export function formStateFromOccurrence(occurrence: Occurrence): EventFormState 
     memberWeekdays,
     location: event.location ?? "",
     notes: event.notes ?? "",
+    babysitterNeeded: event.babysitter_needed === true,
     calendarSourceId: event.calendar_source_id ?? null,
     // Editing never re-applies the household default caregiver.
     babysitter: event.shift_assignment ?? null,
@@ -242,6 +247,7 @@ export function formStateFromClipboard(clip: EventClipboard, date: Date): EventF
     memberWeekdays: {},
     location: clip.location,
     notes: clip.notes,
+    babysitterNeeded: clip.babysitterNeeded,
     calendarSourceId: clip.calendar_source_id ?? null,
   };
 }
@@ -512,6 +518,7 @@ export function draftFromFormState(
     location: state.location.trim() || null,
     notes: state.notes.trim() || null,
     event_type: state.eventType,
+    babysitter_needed: state.babysitterNeeded === true,
     category_id: state.categoryId,
     recurrence_rule: rule,
     recurrence_until:
@@ -674,6 +681,7 @@ export function EventFormFields({
 }) {
   const { members, styleFor, sources, categories: savedCategories, family, role, caregiverShiftSettings } = useCalendar();
   const canCreateCategory = !!family && (role === "owner" || role === "editor");
+  const showBabysitterNeeded = !!family && canManageBabysitterNeeded(role);
   const [categoryEditorOpen, setCategoryEditorOpen] = useState(false);
   const [createdCategories, setCreatedCategories] = useState<EventCategory[]>([]);
   // Keep a freshly saved selection available while the household list refreshes.
@@ -1360,6 +1368,20 @@ export function EventFormFields({
       </div>
 
         </>
+      ) : null}
+
+      {showBabysitterNeeded ? (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={`${idPrefix}-babysitter-needed`}
+            checked={state.babysitterNeeded === true}
+            onCheckedChange={(checked) => set("babysitterNeeded", checked === true)}
+          />
+          <Label htmlFor={`${idPrefix}-babysitter-needed`} className="flex cursor-pointer items-center gap-1.5">
+            <Baby className="h-4 w-4 text-warning" aria-hidden />
+            Babysitter Needed
+          </Label>
+        </div>
       ) : null}
 
       <div className="space-y-1">

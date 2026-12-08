@@ -26,6 +26,9 @@ export type MemberId = string;
 export type FamilyId = string;
 
 export type FamilyRole = "owner" | "editor" | "viewer";
+/** Babysitter Needed is private household-management metadata, never a caregiver grant. */
+export const canManageBabysitterNeeded = (role: FamilyRole | null | undefined) =>
+  role === "owner" || role === "editor";
 export type MemberRole = "parent" | "child" | "caregiver" | "other";
 export type AccessLevel = "full" | "view_only";
 
@@ -165,6 +168,8 @@ export interface CalendarEvent {
   location: string | null;
   notes: string | null;
   event_type: EventType;
+  /** OFC-only metadata projected only for household Owners and Editors. */
+  babysitter_needed?: boolean;
   /** simplified RRULE, null = single event */
   recurrence_rule: string | null;
   /** yyyy-MM-dd last day the series may occur — mirrors RRULE UNTIL */

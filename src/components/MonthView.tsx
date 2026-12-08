@@ -276,7 +276,7 @@ export function MonthView({
               {compact ? (
                 <div className="flex h-3 min-w-0 items-center gap-0.5" aria-hidden>
                   {indicators.slice(0, 3).map((o) => (
-                    <span key={o.key} className={cn("h-1.5 w-1.5 shrink-0 rounded-full", eventAccentClass(categoryAppearanceFor(o.event)))} />
+                    <span key={o.key} className={cn("h-1.5 w-1.5 shrink-0 rounded-full", eventAccentClass(categoryAppearanceFor(o.event)), o.event.babysitter_needed && "ring-1 ring-warning")} />
                   ))}
                   {indicators.length > 3 ? (
                     <span className="min-w-0 truncate text-[9px] leading-none font-medium text-muted-foreground">+{indicators.length - 3}</span>

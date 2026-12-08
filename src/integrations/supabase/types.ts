@@ -1606,6 +1606,7 @@ export type Database = {
       events: {
         Row: {
           all_day: boolean
+          babysitter_needed: boolean
           calendar_source_id: string | null
           category_id: string | null
           created_at: string
@@ -1632,6 +1633,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           all_day?: boolean
+          babysitter_needed?: boolean
           calendar_source_id?: string | null
           category_id?: string | null
           created_at?: string
@@ -1657,6 +1659,7 @@ export type Database = {
         }
         Update: {
           all_day?: boolean
+          babysitter_needed?: boolean
           calendar_source_id?: string | null
           category_id?: string | null
           created_at?: string

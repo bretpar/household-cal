@@ -58,6 +58,7 @@ export function EventPill({
       }}
       className={cn(
         "flex w-full items-center gap-1 rounded-lg text-left",
+        event.babysitter_needed && "ring-1 ring-inset ring-warning",
         // Month typography is one fixed scale; only the padding tightens.
         compact ? scale.padding.tiny : scale.padding.medium,
         // A calendar set to Background already carries its own muted tint.
@@ -68,7 +69,9 @@ export function EventPill({
             : eventTintClass(appearance),
       )}
     >
-      {PillIcon && !compact ? (
+      {event.babysitter_needed && !compact ? (
+        <Baby className="h-3 w-3 shrink-0 text-warning" aria-label="Babysitter Needed" />
+      ) : PillIcon && !compact ? (
         <PillIcon className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
       ) : null}
       <span className={cn("min-w-0 flex-1 truncate", scale.title)}>{event.title}</span>
@@ -97,7 +100,8 @@ export function EventCard({
       type="button"
       onClick={() => openOccurrence(occurrence)}
       className={cn(
-        "relative block w-full overflow-hidden rounded-2xl border border-border-soft bg-card p-3 text-left shadow-soft transition-colors hover:bg-secondary/40",
+        "relative block w-full overflow-hidden rounded-2xl border bg-card p-3 text-left shadow-soft transition-colors hover:bg-secondary/40",
+        event.babysitter_needed ? "border-warning" : "border-border-soft",
         className,
       )}
     >
@@ -105,6 +109,7 @@ export function EventCard({
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 pl-2">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
+            {event.babysitter_needed ? <Baby className="h-4 w-4 shrink-0 text-warning" aria-label="Babysitter Needed" /> : null}
             <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className={cn("truncate", EVENT_TYPE_SCALE.day.title)}>{event.title}</span>
           </div>

@@ -18,6 +18,7 @@ import type {
   FamilyRole,
   MemberColor,
 } from "@/lib/family-data";
+import { canManageBabysitterNeeded } from "@/lib/family-data";
 import type { EventCategory } from "@/lib/event-categories";
 import { canonicalRecurrenceRule } from "@/lib/google/mapping";
 
@@ -33,6 +34,8 @@ export interface EventInput {
   location: string | null;
   notes: string | null;
   event_type: EventType;
+  /** OFC-only; omitted by older clients leaves an existing flag untouched. */
+  babysitter_needed?: boolean;
   /** optional household category; null/undefined = Uncategorized */
   category_id?: string | null;
   recurrence_rule: string | null;
@@ -317,6 +320,7 @@ export async function loadFamilyBundle(
     location: e.location,
     notes: e.notes,
     event_type: e.event_type,
+    babysitter_needed: canManageBabysitterNeeded(family.role) && e.babysitter_needed === true,
     category_id: e.category_id ?? null,
     recurrence_rule: e.recurrence_rule,
     recurrence_until: e.recurrence_until,
@@ -530,6 +534,7 @@ export async function insertEvent(
       location: input.location,
       notes: input.notes,
       event_type: input.event_type,
+      babysitter_needed: input.babysitter_needed ?? false,
       category_id: input.category_id ?? null,
       recurrence_rule: canonicalRecurrenceRule(input.recurrence_rule, input.member_weekdays),
       recurrence_until: input.recurrence_rule ? (input.recurrence_until ?? null) : null,
@@ -644,6 +649,7 @@ export async function applyEventUpdate(
         location: input.location,
         notes: input.notes,
         event_type: input.event_type,
+        ...(input.babysitter_needed === undefined ? {} : { babysitter_needed: input.babysitter_needed }),
         category_id: input.category_id ?? null,
         // membership/weekday edits decide the weekday set, so stale days from the
         // previous assignment (typically the original start weekday) are dropped

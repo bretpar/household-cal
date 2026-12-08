@@ -1,6 +1,7 @@
 import type { DragEvent, Ref } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { addDays, format, isSameDay } from "date-fns";
+import { Baby } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { isNativeApp } from "@/lib/native-auth";
@@ -394,6 +395,7 @@ export function WeekView({
                       CALENDAR_TOKENS.card.radius,
                       draggingKey === o.key && "opacity-40",
                       eventTintClass(categoryAppearanceFor(o.event)),
+                      o.event.babysitter_needed && "ring-1 ring-inset ring-warning",
                     )}
                   >
                     <span className={cn("min-w-0 flex-1 truncate", bandScale.title)}>
@@ -560,6 +562,7 @@ export function WeekView({
                               ),
                           "pointer-events-auto cursor-pointer",
                           moving && "ring-2 ring-coverage-strong/70 ring-inset",
+                          o.event.babysitter_needed && "outline-1 -outline-offset-1 outline-warning",
                         )}
                         style={{
                           top: bg.top,
@@ -644,11 +647,12 @@ export function WeekView({
                                     <li key={hiddenOccurrence.key}>
                                       <button
                                         type="button"
-                                        className="w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted"
+                                        className={cn("w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted", hiddenOccurrence.event.babysitter_needed && "ring-1 ring-inset ring-warning")}
                                         onClick={() => openOccurrence(hiddenOccurrence)}
                                       >
-                                        <span className="block truncate font-medium">
-                                          {hiddenOccurrence.event.title}
+                                        <span className="flex items-center gap-1 font-medium">
+                                          {hiddenOccurrence.event.babysitter_needed ? <Baby className="size-3 shrink-0 text-warning" aria-label="Babysitter Needed" /> : null}
+                                          <span className="truncate">{hiddenOccurrence.event.title}</span>
                                         </span>
                                         <span className="block text-[11px] text-muted-foreground">
                                           {formatTimeRange(
@@ -715,7 +719,8 @@ export function WeekView({
                               >
                                 <div
                                   className={cn(
-                                    "relative h-full overflow-hidden border border-border-soft",
+                                    "relative h-full overflow-hidden border",
+                                    o.event.babysitter_needed ? "border-warning" : "border-border-soft",
                                     CALENDAR_TOKENS.card.radius,
                                     eventTintClass(categoryAppearanceFor(o.event)),
                                   )}

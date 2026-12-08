@@ -190,12 +190,12 @@ const QuickLookCard = memo(function QuickLookCard({ occurrence, onOpen, caregive
     const source = sources.find(source => source.id === occurrence.event.calendar_source_id);
     const parents = occurrence.member_ids.map(id => memberById[id]).filter(member => member?.role === "parent");
     const colors = childcare ? [source?.color ?? occurrence.event.source_color] : parents.length ? parents.map(member => member?.color) : [source?.color ?? occurrence.event.source_color];
-    return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className="flex w-full min-w-0 items-center gap-0.5 py-0.5 text-left focus-visible:outline-2 focus-visible:outline-ring">
+    return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className={cn("flex w-full min-w-0 items-center gap-0.5 rounded py-0.5 text-left focus-visible:outline-2 focus-visible:outline-ring", occurrence.event.babysitter_needed && "ring-1 ring-inset ring-warning")}>
       {colors.map((color, index) => <Icon key={index} aria-hidden className="size-3 shrink-0" style={{ color: color ? `var(--member-${color})` : "var(--coverage-foreground)" }} />)}
       <span className="whitespace-nowrap text-[9.5px] leading-tight tracking-tighter">{time}</span>
     </button>;
   }
-  return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className={cn("relative block min-h-9 w-full rounded px-1 py-0.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-ring", eventTintClass(appearance))}>
+  return <button type="button" onClick={() => onOpen(occurrence)} aria-label={`${occurrence.event.title}, ${time}`} className={cn("relative block min-h-9 w-full rounded px-1 py-0.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-ring", occurrence.event.babysitter_needed && "ring-1 ring-inset ring-warning", eventTintClass(appearance))}>
     <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 rounded-l", eventAccentClass(appearance))} />
     <span className="line-clamp-2 block break-normal text-[11px] leading-tight font-semibold [overflow-wrap:normal] [hyphens:none]">{label}</span>
     <span className="block whitespace-nowrap text-[9.5px] leading-tight tracking-tighter text-muted-foreground">{time}</span>

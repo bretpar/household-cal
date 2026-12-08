@@ -20,6 +20,7 @@ export interface EventClipboard {
   categoryId: string | null;
   location: string;
   notes: string;
+  babysitterNeeded: boolean;
   calendar_source_id: string | null;
 }
 
@@ -39,6 +40,7 @@ export function clipboardFromOccurrence(occurrence: Occurrence): EventClipboard 
     categoryId: event.category_id ?? null,
     location: event.location ?? "",
     notes: event.notes ?? "",
+    babysitterNeeded: event.babysitter_needed === true,
     // read-only (Apple) calendars can't receive copies; fall back to the default
     calendar_source_id: event.read_only ? null : (event.calendar_source_id ?? null),
   };

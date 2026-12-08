@@ -111,7 +111,7 @@ export function MobileMonthView({
               const appearance = categoryAppearanceFor(o.event);
               return (
                 <Button key={o.key} variant="ghost" data-occurrence="" onClick={() => openOccurrence(o)}
-                  className="relative grid h-auto min-h-[3.25rem] w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-none py-1.5 pr-0 pl-3 text-left whitespace-normal">
+                  className={cn("relative grid h-auto min-h-[3.25rem] w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-none py-1.5 pr-0 pl-3 text-left whitespace-normal", o.event.babysitter_needed && "ring-1 ring-inset ring-warning")}>
                   <span aria-hidden className={cn("absolute top-1.5 bottom-1.5 left-0 w-1 rounded-full", eventAccentClass(appearance))} />
                   <span className="min-w-0">
                     <span className="block text-sm leading-5 font-semibold break-words [overflow-wrap:anywhere]">{o.event.title}</span>

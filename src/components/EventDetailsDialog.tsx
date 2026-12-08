@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
-import { CalendarDays, Copy, MapPin, NotebookPen, Pencil, Repeat, Trash2 } from "lucide-react";
+import { Baby, CalendarDays, Copy, MapPin, NotebookPen, Pencil, Repeat, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { reportEventSaved } from "@/lib/google-sync-feedback";
@@ -309,6 +309,12 @@ export function EventDetailsDialog() {
                 <CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 {format(start, "EEEE, MMM d")} · {formatTimeRange(start, end, event.all_day)}
               </p>
+              {event.babysitter_needed ? (
+                <p className="flex items-center gap-2 font-semibold text-warning">
+                  <Baby className="h-4 w-4 shrink-0" aria-hidden />
+                  Babysitter Needed
+                </p>
+              ) : null}
               {event.needs_family_assignment ? (
                 <p className="rounded-xl bg-surface-muted px-3 py-2 text-xs font-semibold text-muted-foreground">
                   Came from Google · needs family assignment

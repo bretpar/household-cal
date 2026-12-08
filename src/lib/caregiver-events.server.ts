@@ -53,7 +53,12 @@ export async function mutateCaregiverEvent(db: SupabaseClient<Database>, userId:
   const assignment = data.event_id ? await admin.from("babysitter_shifts").select("assignment,assignee_member_id").eq("event_id", data.event_id).maybeSingle() : null;
   if (assignment?.error) throw new Error("Could not verify shift ownership");
   if (assignment?.data && (assignment.data.assignment !== "caregiver" || assignment.data.assignee_member_id !== access.membership.family_member_id)) throw new Error("Another caregiver's shift cannot be changed");
-  const input = data.input ? { ...data.input, recurrence_rule: event?.recurrence_rule && data.scope === "this" ? null : canonicalRecurrenceRule(data.input.recurrence_rule, data.input.member_weekdays) } : null;
+  const input = data.input ? {
+    ...data.input,
+    // Caregivers never manage this household-only marker, including split occurrences.
+    babysitter_needed: event?.babysitter_needed ?? false,
+    recurrence_rule: event?.recurrence_rule && data.scope === "this" ? null : canonicalRecurrenceRule(data.input.recurrence_rule, data.input.member_weekdays),
+  } : null;
   if (!data.delete && (!input || !allowed.some(s => s.id === input.calendar_source_id))) throw new Error("Choose a permitted writable calendar");
   if (input?.babysitter_assignment && input.calendar_source_id === family.data.babysitter_calendar_source_id &&
     (input.babysitter_assignment.kind !== "caregiver" || input.babysitter_assignment.family_member_id !== access.membership.family_member_id)) throw new Error("Only your own shift may be assigned");
