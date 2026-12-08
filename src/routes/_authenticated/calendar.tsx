@@ -527,13 +527,13 @@ function CalendarPage() {
     <AppShell fitViewport compactMobileLandscape={phoneLandscape}>
       <div className="calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 md:block md:space-y-4">
         {/* Desktop / tablet header — unchanged */}
-        <header className="calendar-desktop-chrome hidden grid-cols-[minmax(0,1fr)_auto] items-center gap-3 md:grid">
+        <header className={cn("calendar-desktop-chrome hidden grid-cols-[minmax(0,1fr)_auto] items-center gap-3", !isMobile && "md:grid")}>
           <h1 className="truncate text-2xl font-bold sm:text-3xl">Calendar</h1>
           <span data-tour-target="calendar-add" className="inline-flex"><AddEventDialog defaultDate={anchor} /></span>
         </header>
 
         {/* Compact phone toolbar: navigation, Today and + on one row. */}
-        <div className="calendar-mobile-toolbar flex shrink-0 items-center gap-1 md:hidden">
+        <div className={cn("calendar-mobile-toolbar shrink-0 items-center gap-1", isMobile ? (phoneLandscape ? "hidden" : "flex") : "flex md:hidden")}>
           <Button
             variant="ghost"
             size="icon"
@@ -566,7 +566,7 @@ function CalendarPage() {
         </div>
 
         {/* One-row phone landscape workspace toolbar. */}
-        <div className="calendar-landscape-toolbar hidden h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_2rem] items-center gap-1">
+        <div className={cn("calendar-landscape-toolbar h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_2rem] items-center gap-1", phoneLandscape ? "grid" : "hidden")}>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -617,7 +617,7 @@ function CalendarPage() {
           <span data-tour-target="calendar-add" className="inline-flex"><AddEventDialog defaultDate={anchor} compact className="h-8 w-8" /></span>
         </div>
 
-        <div className="calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-3 md:flex">
+        <div className={cn("calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-3", !isMobile && "md:flex")}>
           <div className="flex min-w-0 items-center gap-1">
             <Button
               variant="ghost"
@@ -672,7 +672,7 @@ function CalendarPage() {
         </div>
 
         {/* Phone view switcher + filters */}
-        <div className="calendar-mobile-view-controls flex shrink-0 items-center gap-2 md:hidden">
+        <div className={cn("calendar-mobile-view-controls shrink-0 items-center gap-2", isMobile ? (phoneLandscape ? "hidden" : "flex") : "flex md:hidden")}>
           <div data-tour-target="calendar-views" className="flex min-w-0 flex-1 rounded-full bg-surface-muted p-1">
             {phoneViews.map((v) => (
               <button

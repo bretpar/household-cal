@@ -212,7 +212,7 @@ function AuthenticatedLayout() {
       : !pathname.startsWith("/onboarding") && !pathname.startsWith("/caregiver") && calState.loading;
   return (
     <>
-      {everReady && !navAccessError && renderedPath.startsWith("/caregiver") ? <Outlet /> : everReady && !navAccessError ? (
+      {everReady && !navAccessError && renderedPath.startsWith("/caregiver") ? <UserPreferencesProvider><Outlet /></UserPreferencesProvider> : everReady && !navAccessError ? (
         <UserPreferencesProvider>
           <CalendarProvider>
             <AppTourProvider>

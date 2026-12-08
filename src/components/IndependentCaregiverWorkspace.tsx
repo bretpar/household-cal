@@ -388,7 +388,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   return <IndependentCaregiverShell fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <StartupHeartReveal loading={false} failed={workspace.isError || identity.isError || zone.isError} />
     <div className={cn("space-y-3", tab === "calendar" && "calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
-      {tab !== "today" && <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? "calendar-desktop-chrome hidden md:flex" : "flex")}><div><h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "calendar" ? "My work calendar" : tab === "timesheets" ? <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
+      {tab !== "today" && <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? cn("calendar-desktop-chrome hidden", !isMobile && "md:flex") : "flex")}><div><h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "calendar" ? "My work calendar" : tab === "timesheets" ? <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
         {tab !== "settings" && tab !== "timesheets" && <div className="flex flex-wrap gap-2">{canAddConnectedEvent && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
       </header>}
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
@@ -403,9 +403,9 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         quickLook={<QuickLookCalendar today={today} filter={todayFilter} onRangeChange={setQuickLookRange} connectedUnavailable={connected.isError || families.isError} caregiverShiftIds={quickLookShiftIds} />}
         action={<Button className="h-11 min-w-0 w-full rounded-full px-3 font-bold" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus aria-hidden />Add shift</Button>}
         extraAction={canAddConnectedEvent ? <Button variant="outline" className="h-11 rounded-full" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus aria-hidden />Add event</Button> : null} /> : null}
-        {tab === "calendar" ? <div className="calendar-desktop-chrome hidden shrink-0 md:block">{familyFilter}</div> : null}
+        {tab === "calendar" ? <div className={cn("calendar-desktop-chrome hidden shrink-0", !isMobile && "md:block")}>{familyFilter}</div> : null}
         {tab === "calendar" && <>
-          <div className="calendar-landscape-toolbar hidden h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_auto_2rem] items-center gap-1">
+          <div className={cn("calendar-landscape-toolbar h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_auto_2rem] items-center gap-1", phoneLandscape ? "grid" : "hidden")}>
             <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label="Open navigation menu"><Menu className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
               <DropdownMenuItem asChild><Link to="/caregiver/today">Today</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/calendar">Calendar</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/timesheets">Timesheets</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/settings">Settings</Link></DropdownMenuItem>
             </DropdownMenuContent></DropdownMenu>
@@ -416,7 +416,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             <span className="inline-flex">{canAddConnectedEvent && <Button size="icon" variant="outline" className="size-8 rounded-full" aria-label="Add event" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" /></Button>}</span>
             <Button size="icon" className="size-8 rounded-full" aria-label="Add shift" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" /></Button>
           </div>
-          <div className="calendar-mobile-toolbar flex shrink-0 items-center gap-1 md:hidden">
+          <div className={cn("calendar-mobile-toolbar shrink-0 items-center gap-1", isMobile ? (phoneLandscape ? "hidden" : "flex") : "flex md:hidden")}>
             <Button size="icon" variant="ghost" className="size-9 shrink-0 rounded-full" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-5" /></Button>
             <h1 className="min-w-0 flex-1 truncate text-center text-sm font-bold">{format(mode === "month" ? visibleMonth ?? anchor : anchor, mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h1>
             <Button size="icon" variant="ghost" className="size-9 shrink-0 rounded-full" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-5" /></Button>
@@ -424,7 +424,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             {canAddConnectedEvent && <Button size="icon" variant="outline" className="size-9 shrink-0 rounded-full" aria-label="Add event" title="Add event" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" /></Button>}
             <Button size="icon" className="size-9 shrink-0 rounded-full" aria-label="Add shift" title="Add shift" disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" /></Button>
           </div>
-          <div className="calendar-mobile-view-controls flex shrink-0 items-center gap-2 md:hidden">
+          <div className={cn("calendar-mobile-view-controls shrink-0 items-center gap-2", isMobile ? (phoneLandscape ? "hidden" : "flex") : "flex md:hidden")}>
             <div className="min-w-0 flex-1">{familyFilter}</div>
             <div className="shrink-0">{calendarViewControls}</div>
           </div>
@@ -440,12 +440,12 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             </li>)}</ul>
           </section>}
         </>}
-        {tab === "calendar" && <div className="calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-2 md:flex">
+        {tab === "calendar" && <div className={cn("calendar-desktop-chrome hidden flex-wrap items-center justify-between gap-2", !isMobile && "md:flex")}>
           <div className="flex min-w-0 items-center gap-1 sm:gap-2"><Button size="icon" variant="ghost" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button><h2 className="min-w-0 truncate text-base font-bold sm:text-lg">{format(tab === "calendar" && mode === "month" ? visibleMonth ?? anchor : anchor, tab === "calendar" && mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h2><Button size="icon" variant="ghost" aria-label="Next period" onClick={() => calendarStep(1)}><ChevronRight className="size-4" /></Button><Button variant="outline" size="sm" onClick={goToday}>Today</Button></div>
           {calendarViewControls}
         </div>}
         {tab === "calendar" && <>
-          <div className="calendar-desktop-chrome hidden flex-wrap gap-3 md:flex">{activeClients.map(c => <span key={c.id} className="flex items-center gap-1.5 text-xs"><span className={cn("size-2 rounded-full", styleForColor(c.color).dot)} />{c.name}</span>)}</div>
+          <div className={cn("calendar-desktop-chrome hidden flex-wrap gap-3", !isMobile && "md:flex")}>{activeClients.map(c => <span key={c.id} className="flex items-center gap-1.5 text-xs"><span className={cn("size-2 rounded-full", styleForColor(c.color).dot)} />{c.name}</span>)}</div>
           <div className="calendar-period-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
             {mode === "month" ? isMobile
               ? <MobileMonthView selectedDay={anchor} events={shownEvents} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={rangeLoading && !workspace.isError} loadError={workspace.isError} />
