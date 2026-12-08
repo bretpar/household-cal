@@ -631,6 +631,13 @@
       "when": 1796767664649,
       "tag": "0089_fix_release_blockers_babysitter_needed_paid_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796771020922,
+      "tag": "0090_babysitter_needs_use_can_edit_family",
+      "breakpoints": true
     }
   ]
 }
