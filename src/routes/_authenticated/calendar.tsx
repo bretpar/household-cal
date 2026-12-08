@@ -37,7 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { usePeriodCarousel } from "@/hooks/use-period-carousel";
-import { useIsMobile, usePhoneCalendarLayout } from "@/hooks/use-mobile";
+import { usePhoneCalendarLayout } from "@/hooks/use-mobile";
 import { useCalendar } from "@/lib/calendar-store";
 import { consumeCalendarDayView, readCalendarAnchor, writeCalendarAnchor } from "@/lib/calendar-anchor-session";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
@@ -156,7 +156,6 @@ function CalendarPage() {
   const onCreateRange = canEdit
     ? (at: Date, until: Date) => setQuickAdd({ at, until, withTime: true })
     : undefined;
-  const isNarrow = useIsMobile();
   // Read geometry synchronously so the first render honours the saved view.
   const { isLandscape, isPhoneScreen, phoneLandscape } = usePhoneCalendarLayout();
   const [anchor, setAnchor] = useState(() => readCalendarAnchor() ?? new Date());
@@ -201,17 +200,20 @@ function CalendarPage() {
 
   // Phone landscape is a dedicated rolling 5-day timeline; `view` keeps the
   // portrait choice so rotating back restores it.
-  const isMobile = isNarrow || phoneLandscape;
+  // One debounced, orientation-stable phone classification; a separate width
+  // listener flipped to desktop mid-rotation and remounted the views.
+  const isMobile = isPhoneScreen;
   const mode: ViewMode = phoneLandscape ? "week" : view;
-  // On entering the phone overview, today's month starts with today selected.
-  // Rotation alone must never reset the exact selected date.
-  const previousPhoneLandscape = useRef(phoneLandscape);
+  // On entering the phone Month overview (first open or a view switch, never a
+  // rotation or resize), today's month starts with today selected.
+  const monthEntryRef = useRef<ViewMode | null>(null);
   useLayoutEffect(() => {
-    const rotated = previousPhoneLandscape.current !== phoneLandscape;
-    previousPhoneLandscape.current = phoneLandscape;
-    if (rotated || !isMobile || mode !== "month") return;
-    setAnchor((previous) => isSameMonth(previous, new Date()) ? new Date() : previous);
-  }, [isMobile, mode, phoneLandscape]);
+    const previous = monthEntryRef.current;
+    monthEntryRef.current = view;
+    if (view !== "month" || previous === "month" || phoneLandscape || !isMobile) return;
+    setAnchor((current) => isSameMonth(current, new Date()) ? new Date() : current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
   const isEmpty = !loading && !loadingRange && !loadError && !refreshFailed && events.length === 0;
 
   // Week view is a 7-day calendar where there is room, and a 3-day calendar on

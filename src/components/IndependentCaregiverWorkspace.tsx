@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
 import { Link, Navigate } from "@tanstack/react-router";
@@ -26,7 +26,8 @@ import { CaregiverSyncStatusIndicator } from "@/components/CaregiverSyncStatusIn
 import { MobileMonthView } from "@/components/MobileMonthView";
 import { MonthScrollView, type MonthScrollHandle } from "@/components/MonthScrollView";
 import { DayStripView } from "@/components/DayStripView";
-import { useIsMobile, usePhoneCalendarLayout } from "@/hooks/use-mobile";
+import { usePhoneCalendarLayout } from "@/hooks/use-mobile";
+import { useDefaultCalendarView } from "@/lib/calendar-view-preference";
 import { WeekView } from "@/components/WeekView";
 import { TimesheetEmailPref } from "./TimesheetEmailPreference";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
@@ -88,12 +89,19 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const [selectedAnchor, setAnchor] = useState<Date | null>(null);
   const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const monthScroll = useRef<MonthScrollHandle>(null);
-  const isNarrow = useIsMobile();
-  const { phoneLandscape } = usePhoneCalendarLayout();
-  const isMobile = isNarrow || phoneLandscape;
+  const { phoneLandscape, isPhoneScreen } = usePhoneCalendarLayout();
+  const isMobile = isPhoneScreen;
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
+  // Apply the saved default view (Month, 3-Day or Day) once it loads.
+  const { defaultView } = useDefaultCalendarView();
+  const appliedDefaultView = useRef(false);
+  useLayoutEffect(() => {
+    if (appliedDefaultView.current || !defaultView) return;
+    appliedDefaultView.current = true;
+    setView(defaultView);
+  }, [defaultView]);
   const mode = phoneLandscape ? "week" : view;
   const [shiftForm, setShiftFormState] = useState<ShiftForm | null>(null);
   const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft; scheduleTouched?: boolean; expectedSchedule?: { frequency: string | null; anchor_date: string | null } } | null>(null);

@@ -7,18 +7,21 @@ export function isPhoneLandscapeViewport(width: number, height: number, coarsePo
   return coarsePointer && width > height && width <= 1000 && height <= 500;
 }
 
+/** A touch device whose short side is phone-sized stays a phone in every
+ * orientation, including mid-rotation frames where width/height disagree. */
+export function isPhoneViewport(width: number, height: number, coarsePointer: boolean) {
+  return width < MOBILE_BREAKPOINT || (coarsePointer && Math.min(width, height) <= 500 && Math.max(width, height) <= 1000);
+}
+
 /** Shared phone-calendar geometry; short desktop/tablet windows stay desktop. */
 export function usePhoneCalendarLayout() {
   const read = () => {
     if (typeof window === "undefined") return { isLandscape: false, isPhoneScreen: false, phoneLandscape: false };
-    const phoneLandscape = isPhoneLandscapeViewport(
-      window.innerWidth,
-      window.innerHeight,
-      window.matchMedia("(pointer: coarse)").matches,
-    );
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    const phoneLandscape = isPhoneLandscapeViewport(window.innerWidth, window.innerHeight, coarse);
     return {
       isLandscape: window.innerWidth > window.innerHeight,
-      isPhoneScreen: window.innerWidth < MOBILE_BREAKPOINT || phoneLandscape,
+      isPhoneScreen: isPhoneViewport(window.innerWidth, window.innerHeight, coarse) || phoneLandscape,
       phoneLandscape,
     };
   };
