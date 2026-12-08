@@ -62,7 +62,7 @@ describe("resolveInitialCalendarView", () => {
     ).toBe("week");
   });
 
-  it("substitutes the portrait selection for a Week default on a portrait phone", () => {
+  it("keeps a saved 3-Day (Week) default on a portrait phone", () => {
     expect(
       resolveInitialCalendarView({
         defaultView: "week",
@@ -70,7 +70,7 @@ describe("resolveInitialCalendarView", () => {
         isLandscape: false,
         portraitView: "day",
       }),
-    ).toBe("day");
+    ).toBe("week");
   });
 
   it("falls back to the portrait selection until the preference is known", () => {

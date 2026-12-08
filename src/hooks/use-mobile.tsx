@@ -25,16 +25,43 @@ export function usePhoneCalendarLayout() {
   const [layout, setLayout] = React.useState(read);
   React.useEffect(() => {
     const queries = [
+      PHONE_LANDSCAPE_QUERY,
       "(orientation: landscape)",
       `(max-width: ${MOBILE_BREAKPOINT - 1}px)`,
       "(max-width: 1000px)",
       "(max-height: 500px)",
       "(pointer: coarse)",
     ].map(query => window.matchMedia(query));
-    const update = () => setLayout(read());
+    // Rotation fires several events while the viewport is still transitional
+    // (iOS can report stale innerWidth/innerHeight on the first one). Coalesce
+    // into one read after the viewport settles, and only commit real changes
+    // so the calendar never re-renders or flickers on duplicate events.
+    let frame = 0;
+    let settle = 0;
+    const commit = () => setLayout(prev => {
+      const next = read();
+      return prev.isLandscape === next.isLandscape
+        && prev.isPhoneScreen === next.isPhoneScreen
+        && prev.phoneLandscape === next.phoneLandscape ? prev : next;
+    });
+    const update = () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(commit); });
+      // Late safety read for browsers that finish resizing after the frames.
+      settle = window.setTimeout(commit, 250);
+    };
     queries.forEach(query => query.addEventListener("change", update));
-    update();
-    return () => queries.forEach(query => query.removeEventListener("change", update));
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    commit();
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+      queries.forEach(query => query.removeEventListener("change", update));
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
   }, []);
   return layout;
 }

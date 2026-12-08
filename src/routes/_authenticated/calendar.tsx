@@ -166,7 +166,7 @@ function CalendarPage() {
   // never re-applies over it.
   const dayViewOnMount = useRef(consumeCalendarDayView());
   const [view, setView] = useState<ViewMode>(dayViewOnMount.current ? "day" : "month");
-  const portraitViewRef = useRef<Extract<ViewMode, "month" | "day">>(
+  const portraitViewRef = useRef<ViewMode>(
     dayViewOnMount.current ? "day" : "month",
   );
   const { defaultView } = useDefaultCalendarView(family?.id ?? null);
@@ -185,9 +185,7 @@ function CalendarPage() {
       return;
     }
     if (!defaultView) return;
-    if (defaultView === "month" || defaultView === "day") {
-      portraitViewRef.current = defaultView;
-    }
+    portraitViewRef.current = defaultView;
     // A saved Week/3-Day default must not open on a portrait phone, where the
     // selector only offers Month and Day.
     setView(
@@ -418,7 +416,9 @@ function CalendarPage() {
           : startOfDay(anchor);
       setAnchor(focus);
     }
-    if (next === "month" || next === "day") portraitViewRef.current = next;
+    // Landscape shows the 5-Day timeline without touching the portrait choice.
+    if (phoneLandscape) return;
+    portraitViewRef.current = next;
     setView(next);
   };
 

@@ -47,7 +47,7 @@ describe("tapping Calendar from another tab", () => {
     ).toBe("day");
   });
 
-  it("keeps a saved Week default except on a portrait phone", () => {
+  it("keeps a saved Week (3-Day on phones) default in portrait too", () => {
     const savedWeek = JSON.stringify({ weekStart: 1, defaultView: "week" });
     expect(
       firstCalendarPaint({ cache: savedWeek, isPhoneScreen: false, isLandscape: false }),
@@ -59,7 +59,7 @@ describe("tapping Calendar from another tab", () => {
         isLandscape: false,
         portraitView: "day",
       }),
-    ).toBe("day");
+    ).toBe("week");
   });
 
   it("does not paint Month when the saved view is Day and the cache is written last", () => {

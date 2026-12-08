@@ -33,8 +33,8 @@ export function parseCachedPreferences(raw: string | null): UserPreferences | nu
 }
 
 /**
- * The view the Calendar screen must show on its first paint. A saved Week
- * default cannot open on a portrait phone, where only Month and Day exist.
+ * The view the Calendar screen must show on its first paint. On phones the
+ * saved view is the portrait choice (Month, 3-Day or Day).
  */
 export function resolveInitialCalendarView({
   defaultView,
@@ -45,12 +45,10 @@ export function resolveInitialCalendarView({
   defaultView: CalendarViewMode | null | undefined;
   isPhoneScreen: boolean;
   isLandscape: boolean;
-  portraitView?: Extract<CalendarViewMode, "month" | "day">;
+  portraitView?: CalendarViewMode;
 }): CalendarViewMode {
-  if (!defaultView) return portraitView;
-  const portraitPhone = isPhoneScreen && !isLandscape;
-  if (portraitPhone && defaultView === "week") {
-    return defaultView === "week" && portraitView ? portraitView : "month";
-  }
-  return defaultView;
+  // Phone portrait offers Month, 3-Day ("week") and Day; phone landscape
+  // derives its 5-Day timeline separately, so the saved view stays as-is.
+  void isPhoneScreen; void isLandscape;
+  return defaultView ?? portraitView;
 }
