@@ -218,8 +218,9 @@ export function formStateFromOccurrence(occurrence: Occurrence): EventFormState 
     notes: event.notes ?? "",
     babysitterNeeded: event.babysitter_needed === true,
     calendarSourceId: event.calendar_source_id ?? null,
-    // Editing never re-applies the household default caregiver.
-    babysitter: event.shift_assignment ?? null,
+    // Editing never re-applies the household default caregiver. Legacy unassigned
+    // childcare stays explicitly unassigned instead of looking like a new empty choice.
+    babysitter: event.shift_assignment ?? { kind: "none" },
   };
 }
 
@@ -548,6 +549,8 @@ export interface EventValidationContext {
   babysitterCalendarSourceId?: string | null;
   /** Destination used when the form itself hasn't picked one. */
   fallbackCalendarSourceId?: string | null;
+  /** Existing Babysitter-calendar events may retain their legacy unassigned state. */
+  allowUnassigned?: boolean;
 }
 
 /** The calendar a save is heading to: the form's own choice wins over the caller's default. */
@@ -579,7 +582,7 @@ export function validateFormState(
   const onBabysitterCalendar =
     !!context.babysitterCalendarSourceId &&
     destination === context.babysitterCalendarSourceId;
-  if (onBabysitterCalendar && !hasAssignedCaregiver(state)) {
+  if (onBabysitterCalendar && !hasAssignedCaregiver(state) && !(context.allowUnassigned && state.babysitter?.kind === "none")) {
     return state.babysitter?.kind === "other"
       ? "Enter the babysitter's name"
       : "Choose the assigned babysitter";

@@ -15,8 +15,7 @@ const TABS: Record<string, CaregiverTab> = {
 // the previous tab and never reads search from a route that is not matched yet.
 function CaregiverAppLayout() {
   const tab = useMatches({ select: ms => TABS[ms[ms.length - 1]?.routeId ?? ""] ?? "today" });
-  const familyId = useMatches({ select: ms => { const m = ms[ms.length - 1]; return m && TABS[m.routeId] === "timesheets" ? caregiverTimesheetSearch(m.search as Record<string, unknown>).family_id : undefined; } });
-  const period = useMatches({ select: ms => { const m = ms[ms.length - 1]; return m && TABS[m.routeId] === "timesheets" ? caregiverTimesheetSearch(m.search as Record<string, unknown>).period : undefined; } });
-  return <CaregiverTourProvider><IndependentCaregiverWorkspace tab={tab} timesheetSearch={{ ...(familyId ? { family_id: familyId } : {}), ...(period ? { period } : {}) }} /><Outlet /></CaregiverTourProvider>;
+  const timesheetSearch = useMatches({ select: ms => { const m = ms[ms.length - 1]; return m && TABS[m.routeId] === "timesheets" ? caregiverTimesheetSearch(m.search as Record<string, unknown>) : {}; } });
+  return <CaregiverTourProvider><IndependentCaregiverWorkspace tab={tab} timesheetSearch={timesheetSearch} /><Outlet /></CaregiverTourProvider>;
 }
 export const Route = createFileRoute("/_authenticated/_caregiverApp")({ component: CaregiverAppLayout });

@@ -617,6 +617,13 @@
       "when": 1796766535741,
       "tag": "0087_event_babysitter_needed",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796766729429,
+      "tag": "0088_protect_fully_paid_timesheet_entries",
+      "breakpoints": true
     }
   ]
 }

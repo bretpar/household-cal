@@ -111,6 +111,19 @@ describe("event member validation", () => {
     ).toBe("Choose the assigned babysitter");
   });
 
+  it("allows unrelated edits to a legacy unassigned Babysitter-calendar event", () => {
+    const legacy = state({ calendarSourceId: BABYSITTER_CALENDAR, babysitter: { kind: "none" } });
+    expect(validateFormState(legacy, { ...context, allowUnassigned: true })).toBeNull();
+    expect(draftFromFormState(legacy, FAMILY_CALENDAR, BABYSITTER_CALENDAR).babysitter_assignment).toEqual({ kind: "none" });
+  });
+
+  it("retains assignment validation for intentional changes from legacy unassigned", () => {
+    expect(validateFormState(
+      state({ calendarSourceId: BABYSITTER_CALENDAR, babysitter: { kind: "other", name: "" } }),
+      { ...context, allowUnassigned: true },
+    )).toBe("Enter the babysitter's name");
+  });
+
   it("keeps childcare optional", () => {
     expect(validateFormState(state({ eventType: "childcare" }), context)).toBeNull();
   });

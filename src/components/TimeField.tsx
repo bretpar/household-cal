@@ -21,8 +21,11 @@ export function formatTimeValue(value: string): string {
 export function parseTimeInput(raw: string): string | null {
   const text = raw.trim().toLowerCase();
   if (!text) return null;
-  const meridiem = /(am|pm)$/.exec(text.replace(/\s|\./g, ""))?.[1] ?? null;
-  const digits = text.replace(/[^0-9:]/g, "");
+  const compact = text.replace(/\s|\./g, "");
+  // Accept only the complete documented formats; never discard trailing or embedded junk.
+  if (!/^(?:\d{1,4}|\d{1,2}:\d{0,2})(?:am|pm)?$/.test(compact)) return null;
+  const meridiem = /(am|pm)$/.exec(compact)?.[1] ?? null;
+  const digits = compact.replace(/(?:am|pm)$/, "");
   if (!digits) return null;
   let hours: number;
   let minutes: number;

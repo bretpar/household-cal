@@ -44,6 +44,8 @@ export function timesheetLinkFamily(search: CaregiverTimesheetSearch, households
   if (search.family_id !== undefined) {
     return households.some(h => h.family_id === search.family_id) ? `household:${search.family_id}` : "";
   }
+  // A malformed targeted link must never open an unrelated family's shift.
+  if (search.log_shift !== undefined || search.log_date !== undefined) return "";
   if (search.period !== undefined) return households.length === 1 && households[0] ? `household:${households[0].family_id}` : "";
   return households[0] ? `household:${households[0].family_id}` : contacts[0]?.id ?? "";
 }

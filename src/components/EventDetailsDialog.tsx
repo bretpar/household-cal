@@ -174,6 +174,8 @@ export function EventDetailsDialog() {
     const error = validateFormState(state, {
       babysitterCalendarSourceId: family?.babysitter_calendar_source_id ?? null,
       fallbackCalendarSourceId: event.calendar_source_id,
+      allowUnassigned: event.calendar_source_id === family?.babysitter_calendar_source_id &&
+        (event.shift_assignment == null || event.shift_assignment.kind === "none"),
     });
     setFormError(error);
     if (error) {

@@ -51,6 +51,7 @@ import {
   countsTowardTotals,
   listMyTimesheets,
   resolveShiftConflict,
+  timesheetEntryFullyPaid,
 } from "@/lib/timesheets.functions";
 import { useAppResume } from "@/lib/use-app-resume";
 import { TimesheetConflicts } from "@/components/TimesheetConflicts";
@@ -354,6 +355,7 @@ function EntryCard({
     void navigate({ to: selected ? "/caregiver/calendar" : "/calendar" });
   };
   const status = householdShiftStatus(entry, sheet, now);
+  const canEditEntry = editable && !timesheetEntryFullyPaid(entry);
   const adjusted = status === "adjusted" || entry.caregiver_adjusted === true;
   const [viewing, setViewing] = useState(false);
   const close = () => { setEditing(false); setViewing(false); onPreview(null); };
@@ -361,23 +363,23 @@ function EntryCard({
   const logTarget = useContext(LogTargetContext);
   const logOpened = useRef(false);
   useEffect(() => {
-    if (logOpened.current || !editable || !logTarget || entry.event_id !== logTarget.eventId || entry.work_date !== logTarget.workDate) return;
+    if (logOpened.current || !canEditEntry || !logTarget || entry.event_id !== logTarget.eventId || entry.work_date !== logTarget.workDate) return;
     logOpened.current = true;
     setEditing(true);
-  }, [editable, logTarget, entry.event_id, entry.work_date]);
+  }, [canEditEntry, logTarget, entry.event_id, entry.work_date]);
   return <>
-    <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} onOpen={() => { if (editable) setEditing(true); else setViewing(true); }} />
-    <Dialog open={(editing && editable) || viewing} onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{editable ? "Edit hours" : "Shift details"}</DialogTitle><DialogDescription>Times are in {tz}.</DialogDescription></DialogHeader>
+    <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} onOpen={() => { if (canEditEntry) setEditing(true); else setViewing(true); }} />
+    <Dialog open={(editing && canEditEntry) || viewing} onOpenChange={open => { if (!open) close(); }}>
+      <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{canEditEntry ? "Edit hours" : "Shift details"}</DialogTitle><DialogDescription>Times are in {tz}.</DialogDescription></DialogHeader>
         <ShiftDetailsSummary workDate={entry.work_date} tz={tz} adjusted={adjusted} note={entry.note}
           scheduled={entry.is_manual ? null : { start: entry.scheduled_start, end: entry.scheduled_end, hours: hoursBetween(entry.scheduled_start, entry.scheduled_end) }}
           actual={entry.is_manual || status === "adjusted" || status === "confirmed" ? { start: entry.actual_start, end: entry.actual_end, hours: hoursBetween(entry.actual_start, entry.actual_end), label: entry.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null} />
-        {editing && editable && <EntryEditor sheet={sheet} entry={entry} hours={hours} onPreview={onPreview} onDone={() => { setEditing(false); void onSaved(); }} onCancel={close} />}
-        {editable && <RemoveShiftAction canRemoveFromCalendar={false} onRemove={async () => {
+        {editing && canEditEntry && <EntryEditor sheet={sheet} entry={entry} hours={hours} onPreview={onPreview} onDone={() => { setEditing(false); void onSaved(); }} onCancel={close} />}
+        {canEditEntry && <RemoveShiftAction canRemoveFromCalendar={false} onRemove={async () => {
           try { await remove({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry.id } }); clearTimesheetDraft(draftKey(sheet.id, entry.id), draftScope); close(); toast.success("Shift removed"); void onSaved(); }
           catch (e) { toast.error(e instanceof Error ? e.message : "Could not remove"); throw e; }
         }} />}
-        {!editable && <Button variant="outline" className="w-full" onClick={() => { close(); openInCalendar(); }}>View in Calendar</Button>}
+        {!canEditEntry && <Button variant="outline" className="w-full" onClick={() => { close(); openInCalendar(); }}>View in Calendar</Button>}
       </DialogContent>
     </Dialog>
   </>;

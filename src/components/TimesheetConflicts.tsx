@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import type { TimesheetEntry } from "@/lib/timesheets.functions";
+import { timesheetEntryFullyPaid, type TimesheetEntry } from "@/lib/timesheets.functions";
 
 /**
  * Conflicts block submission. Suspected legacy duplicates remain counted until
@@ -49,7 +49,7 @@ export function TimesheetConflicts({
                     ? "This shift may already be on a submitted or approved timesheet. Choose whether to count it."
                     : "This shift may already be on a submitted or approved timesheet. A parent will review it."}
               </p>
-              {onResolve && (moved || ownerReview) ? (
+              {onResolve && (moved || ownerReview) && (ownerReview || !timesheetEntryFullyPaid(e)) ? (
                 <div className="mt-2 flex gap-2">
                   <Button
                     size="sm"

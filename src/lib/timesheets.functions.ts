@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { PaySettings, TimesheetStatus } from "@/lib/timesheet-periods";
+import { hoursBetween, type PaySettings, type TimesheetStatus } from "@/lib/timesheet-periods";
 import { timesheetPeriodOffset } from "@/lib/caregiver-timesheet-links";
 
 type AnyDb = { from: (t: string) => any; rpc: (f: string, a: unknown) => any };
@@ -39,6 +39,12 @@ export interface TimesheetEntry {
 export function countsTowardTotals(e: Pick<TimesheetEntry, "schedule_conflict_at" | "schedule_conflict_reason">): boolean {
   if (e.schedule_conflict_reason === "excluded") return false;
   return e.schedule_conflict_reason === "suspected_duplicate" || !e.schedule_conflict_at;
+}
+
+/** Fully paid entries are read-only to caregivers; partial and zero payments stay editable. */
+export function timesheetEntryFullyPaid(entry: Pick<TimesheetEntry, "paid_hours" | "actual_start" | "actual_end">): boolean {
+  const paid = Number(entry.paid_hours ?? 0);
+  return paid > 0 && paid + 0.005 >= hoursBetween(entry.actual_start, entry.actual_end);
 }
 
 export interface TimesheetView {

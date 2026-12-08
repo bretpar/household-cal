@@ -89,3 +89,4 @@
 - [x] Refine Quick Look with shared event-area scrolling, conditional overflow hints, compact parent coverage and own-shift caregiver cards; draft only, unpublished
 - [x] Define full-height Quick Look grid and stable scoped warm windows; reuse safe loaded data during background range extension, preserve Calendar fences; draft only, no QA/publishing
 - [x] Add household-only OFC event Babysitter Needed metadata and shared calendar indicators; leave unpublished
+- [x] Fix legacy unassigned childcare edits, strict desktop time parsing, exact Log Hours links and fully paid caregiver entry locks; leave unpublished
