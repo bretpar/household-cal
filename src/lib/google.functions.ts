@@ -1,7 +1,7 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { BulkDeleteFilters, BulkDeleteTarget } from "@/lib/google/bulk-delete";
 
 function validateBulkDeleteFilters(input: BulkDeleteFilters): BulkDeleteFilters {
@@ -76,7 +76,7 @@ export interface SyncSettings {
 }
 
 export const getSyncSettings = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<SyncSettings> => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
@@ -139,7 +139,7 @@ export const getSyncSettings = createServerFn({ method: "GET" })
   });
 
 export const setGoogleEventTitleInitials = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { enabled: boolean }) => {
     if (typeof input?.enabled !== "boolean") throw new Error("Invalid title setting");
     return input;
@@ -154,7 +154,7 @@ export const setGoogleEventTitleInitials = createServerFn({ method: "POST" })
   });
 
 export const startGoogleCalendarConnect = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
@@ -193,7 +193,7 @@ export const startGoogleCalendarConnect = createServerFn({ method: "POST" })
   });
 
 export const completeGoogleCalendarConnection = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { code: string }) => {
     if (!input?.code) throw new Error("Missing OAuth code");
     return input;
@@ -216,7 +216,7 @@ export const completeGoogleCalendarConnection = createServerFn({ method: "POST" 
   });
 
 export const listGoogleCalendars = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
@@ -233,7 +233,7 @@ export const listGoogleCalendars = createServerFn({ method: "GET" })
   });
 
 export const connectCalendarSlot = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator(
     (input: {
       mode: "create" | "existing";
@@ -250,7 +250,7 @@ export const connectCalendarSlot = createServerFn({ method: "POST" })
   });
 
 export const linkOfcCalendarToGoogle = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator(
     (input: { source_id: string; mode: "create" | "existing"; name?: string; external_calendar_id?: string }) => {
       const source_id = String(input?.source_id ?? "").trim();
@@ -272,7 +272,7 @@ export const linkOfcCalendarToGoogle = createServerFn({ method: "POST" })
   });
 
 export const renameCalendarSlot = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string; name: string }) => input)
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily, renameSlot } = await import("@/lib/google-settings.server");
@@ -282,7 +282,7 @@ export const renameCalendarSlot = createServerFn({ method: "POST" })
   });
 
 export const setCalendarDisplayMode = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string; display_mode: "events" | "coverage_background" }) => {
     if (input.display_mode !== "events" && input.display_mode !== "coverage_background") {
       throw new Error("Unknown display style");
@@ -298,7 +298,7 @@ export const setCalendarDisplayMode = createServerFn({ method: "POST" })
 
 /** Presentation metadata only — never written back to Google. */
 export const setCalendarAppearance = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string; color: string; icon: string | null }) => input)
   .handler(async ({ data, context }) => {
     const { assertCalendarColor, assertCalendarIcon } = await import("@/lib/calendar-appearance");
@@ -311,7 +311,7 @@ export const setCalendarAppearance = createServerFn({ method: "POST" })
   });
 
 export const setMainCalendarSlot = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string }) => input)
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily, setMain } = await import("@/lib/google-settings.server");
@@ -321,7 +321,7 @@ export const setMainCalendarSlot = createServerFn({ method: "POST" })
   });
 
 export const disconnectCalendarSlot = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string }) => input)
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily, detachCalendar } = await import("@/lib/google-settings.server");
@@ -331,7 +331,7 @@ export const disconnectCalendarSlot = createServerFn({ method: "POST" })
   });
 
 export const disconnectGoogleAccount = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { resolveOwnedFamily, disconnectAccount } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
@@ -340,7 +340,7 @@ export const disconnectGoogleAccount = createServerFn({ method: "POST" })
   });
 
 export const syncNow = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { initial?: boolean; attempt_id?: string } | undefined) => {
     if (input?.initial !== undefined && typeof input.initial !== "boolean") throw new Error("Invalid sync mode");
     if (input?.attempt_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.attempt_id)) throw new Error("Invalid sync attempt");
@@ -364,7 +364,7 @@ export const syncNow = createServerFn({ method: "POST" })
   });
 
 export const getManualSyncAttempt = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { attempt_id: string }) => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input?.attempt_id ?? "")) throw new Error("Invalid sync attempt");
     return input;
@@ -387,7 +387,7 @@ export const getManualSyncAttempt = createServerFn({ method: "GET" })
 export const FRESHNESS_WINDOW_MS = 90_000;
 
 export const refreshHouseholdCalendar = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { resolveMembership } = await import("@/lib/calendar-ops");
     const family = await resolveMembership(context.supabase as never, context.userId);
@@ -417,7 +417,7 @@ export const refreshHouseholdCalendar = createServerFn({ method: "POST" })
  * before the recurrence fix. Idempotent and safe to run repeatedly.
  */
 export const repairGoogleRecurrence = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { event_ids?: string[] } | undefined) => input ?? {})
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
@@ -438,7 +438,7 @@ export const repairGoogleRecurrence = createServerFn({ method: "POST" })
  * Mutates nothing.
  */
 export const diagnoseGoogleInbound = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string; date: string }) => {
     const sourceId = String(input?.source_id ?? "").trim();
     const date = String(input?.date ?? "").trim();
@@ -460,7 +460,7 @@ export const diagnoseGoogleInbound = createServerFn({ method: "POST" })
  * inbound pipeline. Idempotent, keeps existing linkage, touches nothing else.
  */
 export const reapplyGoogleInboundEvent = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string; google_event_id: string }) => {
     const sourceId = String(input?.source_id ?? "").trim();
     const googleEventId = String(input?.google_event_id ?? "").trim();
@@ -482,7 +482,7 @@ export const reapplyGoogleInboundEvent = createServerFn({ method: "POST" })
  * resets the incremental sync token and never deletes local events.
  */
 export const backfillGoogleSource = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { source_id: string; cursor?: string | null }) => {
     const sourceId = String(input?.source_id ?? "").trim();
     if (!sourceId) throw new Error("Pick a Google calendar to backfill");
@@ -508,7 +508,7 @@ export const backfillGoogleSource = createServerFn({ method: "POST" })
  * action still re-authorizes the caller as a household owner.
  */
 export const unlockCalendarMaintenance = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { code: string }) => ({ code: String(input?.code ?? "") }))
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
@@ -544,7 +544,7 @@ export interface WatchChannelHealth {
  * Never returns channel tokens or resource ids.
  */
 export const getWatchChannelHealth = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<{ calendars: WatchChannelHealth[] }> => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
@@ -593,7 +593,7 @@ export const getWatchChannelHealth = createServerFn({ method: "GET" })
 
 /** Owner-only: registers any missing/expiring push channels right now. */
 export const refreshWatchChannels = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
@@ -611,7 +611,7 @@ export const refreshWatchChannels = createServerFn({ method: "POST" })
  * nothing; used behind the locked Calendar Maintenance panel.
  */
 export const inspectOccurrenceRows = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { google_event_id: string }) => {
     const googleEventId = String(input?.google_event_id ?? "").trim();
     if (!googleEventId) throw new Error("A Google event id is required");
@@ -633,7 +633,7 @@ export const inspectOccurrenceRows = createServerFn({ method: "POST" })
  * repair would PATCH. Writes nothing to Google or the database.
  */
 export const diagnoseGoogleDstRepair = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: { google_event_id: string }) => {
     const googleEventId = String(input?.google_event_id ?? "").trim();
     if (!googleEventId) throw new Error("A Google master event id is required");
@@ -650,7 +650,7 @@ export const diagnoseGoogleDstRepair = createServerFn({ method: "POST" })
 
 /** Owner-only, read-only preview for exact standalone-event cleanup. */
 export const previewBulkDeleteMatchingEvents = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: BulkDeleteFilters & { maintenance_token: string }) => ({
     ...validateBulkDeleteFilters(input),
     maintenance_token: String(input?.maintenance_token ?? ""),
@@ -669,7 +669,7 @@ export const previewBulkDeleteMatchingEvents = createServerFn({ method: "POST" }
 
 /** Owner-only destructive action; re-runs and fingerprints the preview first. */
 export const deleteBulkMatchingEvents = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((input: BulkDeleteFilters & { preview_token: string; targets: BulkDeleteTarget[]; maintenance_token: string }) => {
     const targets = Array.isArray(input?.targets)
       ? input.targets.map((target) => ({
@@ -716,7 +716,7 @@ export const deleteBulkMatchingEvents = createServerFn({ method: "POST" })
  * inside the app is preserved, and the Apple source calendar is never touched.
  */
 export const detachSubscriptionEventsFromGoogle = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<{ events: number; google_deleted: number }> => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);

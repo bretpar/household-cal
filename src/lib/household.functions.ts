@@ -1,3 +1,4 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -29,7 +30,7 @@ export const getHouseholdAccess = createServerFn({ method: "GET" })
   });
 
 export const inviteHouseholdUser = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: {
     email: string;
     role: string;
@@ -78,7 +79,7 @@ export const revokeHouseholdInvitation = createServerFn({ method: "POST" })
   });
 
 export const resendHouseholdInvitation = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { invitation_id: string }) => data)
   .handler(async ({ data, context }) => {
     const refreshed = await refreshInvitation(
@@ -93,7 +94,7 @@ export const resendHouseholdInvitation = createServerFn({ method: "POST" })
   });
 
 export const setHouseholdRole = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { membership_id: string; role: string }) => ({
     membership_id: data.membership_id,
     role: assertRole(data.role),
@@ -128,7 +129,7 @@ export const getInvitationPreview = createServerFn({ method: "POST" })
   });
 
 export const acceptHouseholdInvitation = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { token: string }) => ({ token: String(data.token ?? "") }))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -194,7 +195,7 @@ export const getBabysitterSetup = createServerFn({ method: "GET" })
 
 /** Owner-only: turn babysitter access on/off for a Viewer membership and set its scope. */
 export const setBabysitterAccess = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d: {
     membership_id: string;
     enabled: boolean;

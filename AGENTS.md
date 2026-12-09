@@ -45,3 +45,4 @@
 - Persist sync request IDs. Why: lost replies.
 - Account deletion restores bans only through the service-only exact-timestamp conditional RPC (legacy unban retired); personal Google cleanup runs only after delete_account_data commits and is bound to that attempt_id. Why: refusals change nothing and stale results cannot unlock another attempt.
 - Babysitter Needed: manager-only event_babysitter_needs; events column deprecated/forced false. Why: hidden from caregivers.
+- Guest (anonymous) accounts: gate GUEST_ONBOARDING_ENABLED + GUEST_CAPTCHA_SITE_KEY (server env, off by default); guest status comes only from Auth is_anonymous via src/lib/guest-access.server.ts; restricted server functions use requireVerifiedAccount. Why: server-enforced restrictions without trusting client or profile data.

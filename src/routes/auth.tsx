@@ -1,3 +1,4 @@
+import { GuestGetStarted } from "@/components/GuestAccess";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -427,6 +428,8 @@ function AuthPage() {
         >
           Continue with Google
         </Button>
+
+        {stage !== "google" ? <GuestGetStarted /> : null}
 
         {stage !== "email" ? (
         <button

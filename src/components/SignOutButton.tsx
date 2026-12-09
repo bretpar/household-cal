@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { isNativeApp } from "@/lib/native-auth";
 import { setSessionStatus } from "@/lib/session-hint";
+import { GUEST_SIGN_OUT_WARNING } from "@/components/GuestAccess";
 
 /**
  * Single sign-out control for the app (Settings). Signs out only this
@@ -23,6 +24,9 @@ export function SignOutButton() {
   const [busy, setBusy] = useState(false);
 
   const signOut = async () => {
+    // Guest accounts have no way back in; warn before signing out.
+    const { data } = await supabase.auth.getUser();
+    if (data.user?.is_anonymous && !window.confirm(GUEST_SIGN_OUT_WARNING)) return;
     setBusy(true);
     try {
       await queryClient.cancelQueries();

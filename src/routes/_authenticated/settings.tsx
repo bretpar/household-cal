@@ -8,6 +8,7 @@ import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
 
 import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
+import { AccountVerificationStatus } from "@/components/GuestAccess";
 import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
 import { HelpGuides } from "@/components/HelpGuides";
 import { calendarIconComponent } from "@/lib/calendar-icons";
@@ -108,6 +109,7 @@ function CaregiverSettings() {
         </section>
 
         <section className="space-y-3 border-t border-border-soft pt-5" aria-label="Account">
+          <AccountVerificationStatus />
           <ChangePasswordDialog />
           <SignOutButton />
         </section>

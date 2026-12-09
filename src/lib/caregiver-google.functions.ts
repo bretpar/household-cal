@@ -1,6 +1,6 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
 async function personalConnection(userId: string) {
@@ -11,7 +11,7 @@ async function personalConnection(userId: string) {
   if (connectionError) throw new Error(connectionError.message);
   return { db, connection };
 }
-export const getCaregiverGoogle = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
+export const getCaregiverGoogle = createServerFn({ method: "GET" }).middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { db, connection } = await personalConnection(context.userId);
     const { data: deliveries, error } = await db.from("caregiver_google_deliveries").select("status,calendar_id,lease_until,reconciliation_version,lease_reconciliation_version").eq("user_id", context.userId);
@@ -21,7 +21,7 @@ export const getCaregiverGoogle = createServerFn({ method: "GET" }).middleware([
       moving: deliveries?.some(d => d.calendar_id !== connection?.calendar_id && (d.status !== "synced" || d.lease_until !== null)) ?? false,
       issues: deliveries?.filter(d => d.status === "needs_attention").length ?? 0 };
   });
-export const startCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const startCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireVerifiedAccount])
   .inputValidator(z.object({ challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/), native: z.boolean() }))
   .handler(async ({ data, context }) => {
     const { db } = await personalConnection(context.userId);
@@ -48,7 +48,7 @@ export const startCaregiverGoogle = createServerFn({ method: "POST" }).middlewar
       clientAPIKey: key, returnUrl: returnUrl.toString(), credentialsConfiguration: { scopes: GOOGLE_SCOPES } });
     return { authorizationUrl: auth.authorizationUrl, attempt: attempt.id, state };
   });
-export const completeCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const completeCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireVerifiedAccount])
   .inputValidator(z.object({ attempt: z.string().uuid(), verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })).handler(async ({ data, context }) => {
     const { db } = await personalConnection(context.userId);
     const { oauthChallenge } = await import("@/lib/caregiver-google-oauth.server");
@@ -65,7 +65,7 @@ export const completeCaregiverGoogle = createServerFn({ method: "POST" }).middle
     if (error) throw new Error(error.message);
     return { ok: true };
   });
-export const listCaregiverGoogleCalendars = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
+export const listCaregiverGoogleCalendars = createServerFn({ method: "GET" }).middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { connection } = await personalConnection(context.userId);
     if (!connection || connection.status !== "connected") return [];
@@ -73,7 +73,7 @@ export const listCaregiverGoogleCalendars = createServerFn({ method: "GET" }).mi
     const { listCalendars } = await import("@/lib/google/api.server");
     return listCalendars(decryptConnectionKey(connection.connection_key_ciphertext));
   });
-export const selectCaregiverGoogleCalendar = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const selectCaregiverGoogleCalendar = createServerFn({ method: "POST" }).middleware([requireVerifiedAccount])
   .inputValidator(z.object({ calendarId: z.string().min(1).max(1024) })).handler(async ({ data, context }) => {
     const { db, connection } = await personalConnection(context.userId);
     if (!connection || connection.status !== "connected") throw new Error("Connect Google first");
@@ -86,7 +86,7 @@ export const selectCaregiverGoogleCalendar = createServerFn({ method: "POST" }).
     if (error) throw new Error(error.message);
     return { ok: true };
   });
-export const createCaregiverGoogleCalendar = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const createCaregiverGoogleCalendar = createServerFn({ method: "POST" }).middleware([requireVerifiedAccount])
   .inputValidator(z.object({ name: z.string().trim().min(1).max(160) })).handler(async ({ data, context }) => {
     const { db, connection } = await personalConnection(context.userId);
     if (!connection || connection.status !== "connected") throw new Error("Connect Google first");
@@ -101,14 +101,14 @@ export const createCaregiverGoogleCalendar = createServerFn({ method: "POST" }).
     // Return the new id so the user can safely retry selecting that same calendar.
     return { calendarId: calendar.id, name: calendar.summary, selected: !error, error: error?.message ?? null };
   });
-export const syncCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const syncCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     await personalConnection(context.userId);
     const { syncCaregiverWork } = await import("@/lib/caregiver-google.server");
     await syncCaregiverWork(context.userId);
     return { ok: true };
   });
-export const disconnectCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const disconnectCaregiverGoogle = createServerFn({ method: "POST" }).middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
     const { db, connection } = await personalConnection(context.userId);
     if (!connection || connection.status === "disconnected") return { ok: true };

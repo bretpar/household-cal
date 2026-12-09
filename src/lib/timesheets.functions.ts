@@ -1,7 +1,7 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { hoursBetween, type PaySettings, type TimesheetStatus } from "@/lib/timesheet-periods";
 import { timesheetPeriodOffset } from "@/lib/caregiver-timesheet-links";
 
@@ -75,7 +75,7 @@ const dateKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /* ------------------------------------------------------------- pay settings */
 
 export const getPaySettings = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<PaySettings & { time_zone: string }> => {
     const s = await import("@/lib/timesheets.server");
     const db = context.supabase as unknown as AnyDb;
@@ -86,7 +86,7 @@ export const getPaySettings = createServerFn({ method: "GET" })
   });
 
 export const savePaySettings = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) =>
     z.object({
       frequency: z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
@@ -126,7 +126,7 @@ export const savePaySettings = createServerFn({ method: "POST" })
 const UPCOMING_WINDOW_DAYS = 56;
 
 export const getMyTimesheet = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) =>
     z.object({ family_id: z.string().uuid().optional(), offset: z.number().int().min(-60).max(12), period_start: dateKey.optional(), work_date: dateKey.optional() }).parse(d),
   )
@@ -231,7 +231,7 @@ function paidPatch(d: { paid_hours?: number | null | undefined; paid_note?: stri
 }
 
 export const saveTimesheetEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) =>
     z.object({
       family_id: z.string().uuid().optional(),
@@ -269,7 +269,7 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
   });
 
 export const deleteManualEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(),
       timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
@@ -286,7 +286,7 @@ export const deleteManualEntry = createServerFn({ method: "POST" })
 
 /** Removes one shift from a timesheet only; generated rows stay excluded so refreshes never regenerate them. */
 export const removeTimesheetEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(),
       timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
@@ -303,7 +303,7 @@ export const removeTimesheetEntry = createServerFn({ method: "POST" })
 
 /** Owner removes one shift from a submitted timesheet during review. */
 export const ownerRemoveEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
@@ -320,7 +320,7 @@ export const ownerRemoveEntry = createServerFn({ method: "POST" })
 
 /** Caregiver explicitly resolves a moved-shift conflict on their own editable sheet. */
 export const resolveShiftConflict = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(),
       timesheet_id: z.string().uuid(), entry_id: z.string().uuid(), action: z.enum(["keep", "discard"]) }).parse(d))
   .handler(async ({ data, context }) => {
@@ -336,7 +336,7 @@ export const resolveShiftConflict = createServerFn({ method: "POST" })
   });
 
 export const submitTimesheet = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(), timesheet_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
@@ -356,7 +356,7 @@ export const submitTimesheet = createServerFn({ method: "POST" })
 
 /** Caregiver nav badge: ended-period drafts + needs-correction sheets. Server-authoritative. */
 export const countMyTimesheetActions = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d?: { family_id?: string }) => z.object({ family_id: z.string().uuid().optional() }).parse(d ?? {}))
   .handler(async ({ data, context }): Promise<{ count: number }> => {
     const s = await import("@/lib/timesheets.server");
@@ -384,7 +384,7 @@ export const countMyTimesheetActions = createServerFn({ method: "GET" })
 
 /** Caregiver's own submitted / sent-back / finalized time cards for one household (summaries only). */
 export const listMyTimesheets = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d?: { family_id?: string }) => z.object({ family_id: z.string().uuid().optional() }).parse(d ?? {}))
   .handler(async ({ data, context }): Promise<{ id: string; period_start: string; period_end: string; status: string; hours: number }[]> => {
     const s = await import("@/lib/timesheets.server");
@@ -408,7 +408,7 @@ export const listMyTimesheets = createServerFn({ method: "POST" })
 
 /** Owner badge: number of timesheets awaiting review (status = submitted). 0 for non-owners. */
 export const countPendingTimesheets = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<{ count: number }> => {
     const s = await import("@/lib/timesheets.server");
     const { hasFeature } = await import("@/lib/features");
@@ -433,7 +433,7 @@ export const countPendingTimesheets = createServerFn({ method: "GET" })
 
 
 export const listHouseholdTimesheets = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<TimesheetView[]> => {
     const s = await import("@/lib/timesheets.server");
     const db = context.supabase as unknown as AnyDb;
@@ -476,7 +476,7 @@ export const listHouseholdTimesheets = createServerFn({ method: "GET" })
 
 /** Owner closes an unfinished/obsolete timesheet: read-only history, never actionable. Approved stays approved. */
 export const closeTimesheet = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ timesheet_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
@@ -495,7 +495,7 @@ export const closeTimesheet = createServerFn({ method: "POST" })
   });
 
 export const reviewTimesheet = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) =>
     z.object({
       timesheet_id: z.string().uuid(),
@@ -521,7 +521,7 @@ export const reviewTimesheet = createServerFn({ method: "POST" })
 
 /** Owner adjusts actual time/note on a submitted timesheet. Never touches the calendar event. */
 export const ownerEditEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) =>
     z.object({
       timesheet_id: z.string().uuid(),
@@ -581,7 +581,7 @@ const notifySchema = z.object({
 export type TimesheetNotifySettings = z.infer<typeof notifySchema>;
 
 export const getNotifySettings = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<TimesheetNotifySettings> => {
     const s = await import("@/lib/timesheets.server");
     const n = await import("@/lib/timesheet-notify.server");
@@ -592,7 +592,7 @@ export const getNotifySettings = createServerFn({ method: "GET" })
   });
 
 export const saveNotifySettings = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => notifySchema.parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
@@ -611,7 +611,7 @@ export const saveNotifySettings = createServerFn({ method: "POST" })
 
 /** Caregiver-controlled: Timesheet emails on/off for her own record. */
 export const getMyTimesheetEmailPref = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d?: { family_id?: string }) => z.object({ family_id: z.string().uuid().optional() }).parse(d ?? {}))
   .handler(async ({ data: input, context }) => {
     const s = await import("@/lib/timesheets.server");
@@ -621,7 +621,7 @@ export const getMyTimesheetEmailPref = createServerFn({ method: "GET" })
   });
 
 export const setMyTimesheetEmailPref = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ family_id: z.string().uuid().optional(), enabled: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");
@@ -671,7 +671,7 @@ async function managedEditableSheet(
  * offsets of earlier pay periods whose time card is still unfinished.
  */
 export const listOwnerManagedCaregivers = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<{ member_id: string; name: string; attention_offsets: number[] }[]> => {
     const { s, familyId, admin } = await ownerCtx(context, "read");
     if (!(await s.householdTimesheetsOn(familyId))) return [];
@@ -729,7 +729,7 @@ export const listOwnerManagedCaregivers = createServerFn({ method: "GET" })
   });
 
 export const getOwnerManagedTimesheet = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ member_id: z.string().uuid(), offset: z.number().int().min(-60).max(0) }).parse(d))
   .handler(async ({ data, context }): Promise<TimesheetView & { offset: number }> => {
     const { s, familyId, admin } = await ownerCtx(context);
@@ -748,7 +748,7 @@ export const getOwnerManagedTimesheet = createServerFn({ method: "POST" })
   });
 
 export const ownerSaveManagedEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) =>
     z.object({
       timesheet_id: z.string().uuid(),
@@ -781,7 +781,7 @@ export const ownerSaveManagedEntry = createServerFn({ method: "POST" })
   });
 
 export const ownerDeleteManagedEntry = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { s, familyId, admin } = await ownerCtx(context);
@@ -795,7 +795,7 @@ export const ownerDeleteManagedEntry = createServerFn({ method: "POST" })
 
 /** Owner explicitly resolves a moved-shift conflict on an owner-managed time card. */
 export const ownerResolveManagedConflict = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid(), action: z.enum(["keep", "discard"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const { s, familyId, admin } = await ownerCtx(context);
@@ -809,7 +809,7 @@ export const ownerResolveManagedConflict = createServerFn({ method: "POST" })
 
 /** Owner decision on a shift flagged as already finalized elsewhere (any caregiver sheet in the household). */
 export const ownerResolveDuplicateConflict = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ timesheet_id: z.string().uuid(), entry_id: z.string().uuid(), action: z.enum(["keep", "discard"]) }).parse(d))
   .handler(async ({ data, context }) => {
     const { familyId, admin } = await ownerCtx(context);
@@ -822,7 +822,7 @@ export const ownerResolveDuplicateConflict = createServerFn({ method: "POST" })
 
 /** Owner finalizes (approves) an owner-managed time card. No caregiver submission, no emails. */
 export const ownerFinalizeManaged = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ timesheet_id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { s, familyId, admin } = await ownerCtx(context);
@@ -839,7 +839,7 @@ export const ownerFinalizeManaged = createServerFn({ method: "POST" })
 
 /** Household Timesheets switch + whether the caller has any time cards to look back on. */
 export const getTimesheetsStatus = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .handler(async ({ context }): Promise<{ enabled: boolean; has_history: boolean }> => {
     const s = await import("@/lib/timesheets.server");
     const db = context.supabase as unknown as AnyDb;
@@ -864,7 +864,7 @@ export const getTimesheetsStatus = createServerFn({ method: "GET" })
 
 /** Owner-only. Never touches existing time cards, hours, statuses or caregiver preferences. */
 export const setTimesheetsEnabled = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((d) => z.object({ enabled: z.boolean() }).parse(d))
   .handler(async ({ data, context }) => {
     const s = await import("@/lib/timesheets.server");

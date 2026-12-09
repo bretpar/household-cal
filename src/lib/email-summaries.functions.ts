@@ -1,3 +1,4 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -26,7 +27,7 @@ export const getEmailSummarySettings = createServerFn({ method: "GET" })
 
 
 export const saveEmailSchedule = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator(
     (data: {
       id?: string | null;
@@ -41,7 +42,7 @@ export const saveEmailSchedule = createServerFn({ method: "POST" })
   );
 
 export const setEmailScheduleEnabled = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { id: string; enabled: boolean }) => data)
   .handler(async ({ data, context }) => {
     await setScheduleEnabled(
@@ -62,7 +63,7 @@ export const deleteEmailSchedule = createServerFn({ method: "POST" })
   });
 
 export const saveEmailRecipient = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator(
     (data: {
       id?: string | null;
@@ -104,7 +105,7 @@ export const setHouseholdTimezone = createServerFn({ method: "POST" })
 
 /** Sends the real summary email for the current period to the signed-in owner. */
 export const sendEmailSummaryPreview = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { schedule_id: string; recipient_id?: string | null }) => data)
   .handler(async ({ data, context }) => {
     const db = context.supabase as unknown as Db;

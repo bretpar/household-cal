@@ -1,3 +1,4 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { z } from "zod";
 /**
  * Read-only Apple/iCloud calendar subscriptions.
@@ -102,7 +103,7 @@ export const listIcsSubscriptions = createServerFn({ method: "GET" })
   });
 
 export const addIcsSubscription = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { url: string; name: string; color: string; member_id?: string | null }) =>
     z.object({
       url: z.string().trim().min(1).max(2048).regex(/^(https|webcals?):\/\//i, "Use an https:// or webcal:// calendar link"),
@@ -196,7 +197,7 @@ export const addIcsSubscription = createServerFn({ method: "POST" })
   });
 
 export const refreshIcsSubscription = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { id: string }) => ({ id: String(data.id ?? "") }))
   .handler(async ({ data, context }) => {
     const db = context.supabase as unknown as Db;

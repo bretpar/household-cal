@@ -1,3 +1,4 @@
+import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -22,6 +23,8 @@ export const createHouseholdFn = createServerFn({ method: "POST" })
   .inputValidator((data: { name: string }) => ({ name: String(data?.name ?? "") }))
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { assertGuestMayCreateHousehold } = await import("@/lib/guest-access.server");
+    await assertGuestMayCreateHousehold(context.userId, context.claims as Record<string, unknown> | undefined, supabaseAdmin as never);
     const result = await createHousehold(supabaseAdmin as unknown as Db, context.userId, data.name);
     return { ...result, user_id: context.userId };
   });
@@ -72,7 +75,7 @@ export const finishOnboardingFn = createServerFn({ method: "POST" })
 
 /** One member action, one expected recipient, using the existing email sender/key. */
 export const sendOnboardingInvitationFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
+  .middleware([requireVerifiedAccount])
   .inputValidator((data: { member_id: string }) => ({ member_id: String(data.member_id ?? "") }))
   .handler(async ({ data, context }) => {
     const { resolveCurrentFamily, requireOwner } = await import("@/lib/household.server");
