@@ -1,0 +1,1 @@
+GRANT SELECT, INSERT ON public.account_credential_remediations TO service_role;

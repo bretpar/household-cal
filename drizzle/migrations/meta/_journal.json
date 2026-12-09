@@ -659,6 +659,13 @@
       "when": 1796854247579,
       "tag": "0093_retire_untrusted_legacy_passwords",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796855383235,
+      "tag": "0094_grant_service_credential_remediations",
+      "breakpoints": true
     }
   ]
 }
