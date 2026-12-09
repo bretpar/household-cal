@@ -219,6 +219,53 @@ export type Database = {
         }
         Relationships: []
       }
+      apple_auth_tokens: {
+        Row: {
+          apple_sub: string
+          encrypted_refresh_token: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          apple_sub: string
+          encrypted_refresh_token: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          apple_sub?: string
+          encrypted_refresh_token?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      apple_token_revocations: {
+        Row: {
+          attempts: number
+          created_at: string
+          encrypted_refresh_token: string
+          id: string
+          last_error: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          created_at?: string
+          encrypted_refresh_token: string
+          id?: string
+          last_error?: string | null
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          encrypted_refresh_token?: string
+          id?: string
+          last_error?: string | null
+        }
+        Relationships: []
+      }
       auth_lookup_attempts: {
         Row: {
           bucket: string

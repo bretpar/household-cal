@@ -666,6 +666,13 @@
       "when": 1796855383235,
       "tag": "0094_grant_service_credential_remediations",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796856555031,
+      "tag": "0095_apple_sign_in_tokens",
+      "breakpoints": true
     }
   ]
 }

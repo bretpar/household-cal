@@ -1,12 +1,9 @@
--- PROPOSED (not applied): storage for native Sign in with Apple token revocation.
--- Service-role only; no client policies.
 CREATE TABLE IF NOT EXISTS public.apple_auth_tokens (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   apple_sub text NOT NULL,
   encrypted_refresh_token text NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
--- Survives the account's removal so a failed revoke can be retried.
 CREATE TABLE IF NOT EXISTS public.apple_token_revocations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   encrypted_refresh_token text NOT NULL,
