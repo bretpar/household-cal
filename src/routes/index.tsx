@@ -24,7 +24,7 @@ import ogImageAsset from "@/assets/landing-og-image.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
 import { initAnalytics, trackEvent } from "@/lib/analytics";
-import { getSessionStatus, hasCachedSession, peekSessionStatus } from "@/lib/session-hint";
+import { getSessionStatus, hasCachedSession, isAuthReturn, peekSessionStatus } from "@/lib/session-hint";
 import { isNativeApp } from "@/lib/native-auth";
 import { withTimeout } from "@/lib/with-timeout";
 
@@ -219,7 +219,7 @@ function LandingPage() {
     initAnalytics();
     // No stored session: skip the loader and show the page straight away
     // (the server can't read storage, so it always renders the loader first).
-    if (!isNativeApp() && !hasCachedSession() && peekSessionStatus() !== true) {
+    if (!isNativeApp() && !hasCachedSession() && !isAuthReturn() && peekSessionStatus() !== true) {
       document.documentElement.classList.remove("session-startup");
       setChecking(false);
     }

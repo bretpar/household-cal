@@ -13,6 +13,7 @@ import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, validatePassword } from "@/lib/pass
 import { isNativeApp, startNativeGoogleSignIn } from "@/lib/native-auth";
 import { sanitizeReturnPath } from "@/lib/return-path";
 import { PasswordRevealToggle } from "@/components/PasswordRevealToggle";
+import { StartupSplash } from "@/components/StartupSplash";
 
 const authPageClassName =
   "flex h-[100dvh] flex-col items-center overflow-y-auto bg-background px-4 pt-[max(calc(env(safe-area-inset-top)+1rem),1.5rem)] pb-[max(calc(env(safe-area-inset-bottom)+clamp(7rem,18dvh,10rem)),8rem)] sm:h-auto sm:min-h-screen sm:justify-center sm:overflow-visible sm:py-10";
@@ -60,10 +61,13 @@ function AuthPage() {
   const navigate = useNavigate();
   const { redirect, mode: initialMode, email: initialEmail, from } = Route.useSearch();
   const navigated = useRef(false);
+  const [leaving, setLeaving] = useState(false);
   const goHome = () => {
     // getSession and INITIAL_SESSION/SIGNED_IN can all fire; navigate exactly once.
     if (navigated.current) return;
     navigated.current = true;
+    // Cover the form with the startup splash so it never flashes before the destination loads.
+    setLeaving(true);
     // Search merging can retain raw values rejected by validateSearch.
     // Revalidate at the navigation boundary, including the default dashboard.
     const destination = sanitizeReturnPath(redirect);
@@ -284,6 +288,7 @@ function AuthPage() {
     );
   }
 
+  if (leaving) return <StartupSplash className="auth-startup" />;
   return (
     <div className={authPageClassName}>
       {welcomeBack}

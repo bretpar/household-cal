@@ -10,6 +10,10 @@ export const STARTUP_HINT_SCRIPT = `(() => {
       document.documentElement.classList.add('native-shell', 'native-startup');
     }
     if (window.location.pathname !== '/') return;
+    if (/[?&]code=/.test(window.location.search) || /access_token=/.test(window.location.hash)) {
+      document.documentElement.classList.add('session-startup');
+      return;
+    }
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
       if (!key || !/^sb-.*-auth-token$/.test(key)) continue;
@@ -31,6 +35,12 @@ export const STARTUP_HINT_SCRIPT = `(() => {
  * can decide to redirect before their first paint, instead of flashing the
  * landing page while the async session check resolves.
  */
+/** Presentation only: a sign-in provider just returned to this page with credentials to exchange. */
+export function isAuthReturn(): boolean {
+  if (typeof window === "undefined") return false;
+  return /[?&]code=/.test(window.location.search) || /access_token=/.test(window.location.hash);
+}
+
 export function hasCachedSession(): boolean {
   if (typeof window === "undefined") return false;
   try {
