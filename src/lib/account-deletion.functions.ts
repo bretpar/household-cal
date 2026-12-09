@@ -28,6 +28,11 @@ export const deleteMyAccount = createServerFn({ method: "POST" })
         const { cleanupCaregiverGoogleForDeletion } = await import("@/lib/caregiver-account-cleanup.server");
         return cleanupCaregiverGoogleForDeletion(userId, attemptId);
       },
+      revokeApple: async (userId) => {
+        const { revokeAppleForDeletion } = await import("@/lib/apple-auth.server");
+        const { encryptConnectionKey, decryptConnectionKey } = await import("@/lib/google/crypto.server");
+        return revokeAppleForDeletion(supabaseAdmin as never, userId, { encrypt: encryptConnectionKey, decrypt: decryptConnectionKey });
+      },
       readGoogleKey: async (familyId) => {
         const { existingConnectionKey } = await import("@/lib/google-settings.server");
         return existingConnectionKey(familyId);

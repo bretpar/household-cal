@@ -120,6 +120,8 @@ export interface DeleteAccountOptions {
   readGoogleKey?: (familyId: string) => Promise<string | null>;
   /** Revokes a Google connection remotely, given its key. */
   revokeGoogle?: (connectionKey: string) => Promise<unknown>;
+  /** Revokes the user's Apple authorization; never blocks deletion (queues its own retry). */
+  revokeApple?: (userId: string) => Promise<void>;
 }
 
 export type DeleteAccountResult =
@@ -499,6 +501,11 @@ export async function deleteAccount(
   }
   keys.length = 0;
 
+  if (options.revokeApple) {
+    try { await withTimeout(options.revokeApple(userId), 8000); }
+    catch (error) { console.error("[account-deletion] apple revoke failed", error); }
+  }
+
   const del = await db.auth.admin.deleteUser(userId);
   if (del.error && !isUserNotFound(del.error)) {
     await setJob(db, userId, {
@@ -522,7 +529,7 @@ export async function deleteAccount(
  */
 export async function retryPendingAccountDeletions(
   db: DeletionDb,
-  options: Pick<DeleteAccountOptions, "cleanupPersonalGoogle"> = {},
+  options: Pick<DeleteAccountOptions, "cleanupPersonalGoogle" | "revokeApple"> = {},
 ): Promise<{ retried: number; completed: number; exhausted: number }> {
   const { data, error } = await db
     .from("account_deletion_jobs")
@@ -567,6 +574,10 @@ export async function retryPendingAccountDeletions(
         if (recheck.error || recheck.data?.status !== "data_removed") {
           failure = "job state changed";
         } else {
+          if (options.revokeApple) {
+            try { await withTimeout(options.revokeApple(job.user_id), 8000); }
+            catch (error) { console.error("[account-deletion] apple revoke failed", error); }
+          }
           const del = await db.auth.admin.deleteUser(job.user_id);
           if (del.error && !isUserNotFound(del.error)) failure = `auth: ${sanitize(del.error)}`;
         }

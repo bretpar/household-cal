@@ -14,6 +14,7 @@ import { isNativeApp, startNativeGoogleSignIn } from "@/lib/native-auth";
 import { sanitizeReturnPath } from "@/lib/return-path";
 import { PasswordRevealToggle } from "@/components/PasswordRevealToggle";
 import { StartupSplash } from "@/components/StartupSplash";
+import { getAppleSignInAvailability } from "@/lib/apple-auth.functions";
 
 const authPageClassName =
   "flex h-[100dvh] flex-col items-center overflow-y-auto bg-background px-4 pt-[max(calc(env(safe-area-inset-top)+1rem),1.5rem)] pb-[max(calc(env(safe-area-inset-bottom)+clamp(7rem,18dvh,10rem)),8rem)] sm:h-auto sm:min-h-screen sm:justify-center sm:overflow-visible sm:py-10";
@@ -204,6 +205,23 @@ function AuthPage() {
     }
   };
 
+
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    getAppleSignInAvailability().then((r) => setAppleAvailable(r.enabled), () => setAppleAvailable(false));
+  }, []);
+  const appleSignIn = async () => {
+    setBusy(true);
+    try {
+      const { startNativeAppleSignIn } = await import("@/lib/native-apple-auth");
+      if ((await startNativeAppleSignIn()) === "signed_in") goHome();
+    } catch {
+      toast.error("Apple sign-in failed");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const googleSignIn = async () => {
     if (isNativeApp()) {
@@ -433,6 +451,17 @@ function AuthPage() {
         >
           Continue with Google
         </Button>
+
+        {appleAvailable && stage !== "google" ? (
+          <Button
+            className="mt-3 h-11 w-full rounded-full bg-black font-bold text-white hover:bg-black/90"
+            disabled={busy}
+            onClick={appleSignIn}
+            type="button"
+          >
+            Continue with Apple
+          </Button>
+        ) : null}
 
         {stage !== "google" ? <GuestGetStarted /> : null}
 

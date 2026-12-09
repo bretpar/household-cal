@@ -31,7 +31,21 @@ export const Route = createFileRoute("/api/public/ics/refresh")({
             deletionRetry = await retryPendingAccountDeletions(supabaseAdmin as never, {
               cleanupPersonalGoogle: async (userId, attemptId) =>
                 (await import("@/lib/caregiver-account-cleanup.server")).cleanupCaregiverGoogleForDeletion(userId, attemptId),
+              revokeApple: async (userId) => {
+                const { revokeAppleForDeletion } = await import("@/lib/apple-auth.server");
+                const c = await import("@/lib/google/crypto.server");
+                return revokeAppleForDeletion(supabaseAdmin as never, userId, { encrypt: c.encryptConnectionKey, decrypt: c.decryptConnectionKey });
+              },
             });
+            try {
+              const { isAppleNativeSignInEnabled, retryAppleRevocations } = await import("@/lib/apple-auth.server");
+              if (isAppleNativeSignInEnabled()) {
+                const c = await import("@/lib/google/crypto.server");
+                await retryAppleRevocations(supabaseAdmin as never, { encrypt: c.encryptConnectionKey, decrypt: c.decryptConnectionKey });
+              }
+            } catch (error) {
+              console.error("[apple] revocation retry failed", error);
+            }
           } catch (error) {
             console.error("[account-deletion] retry failed", error);
           }
