@@ -29,6 +29,7 @@ export type Database = {
           last_error: string | null
           last_requeued_at: string | null
           lease_expires_at: string | null
+          personal_google_cleanup_attempt_id: string | null
           personal_google_cleanup_finished: boolean
           prior_banned_until: string | null
           requeue_count: number
@@ -55,6 +56,7 @@ export type Database = {
           last_error?: string | null
           last_requeued_at?: string | null
           lease_expires_at?: string | null
+          personal_google_cleanup_attempt_id?: string | null
           personal_google_cleanup_finished?: boolean
           prior_banned_until?: string | null
           requeue_count?: number
@@ -80,6 +82,7 @@ export type Database = {
           last_error?: string | null
           last_requeued_at?: string | null
           lease_expires_at?: string | null
+          personal_google_cleanup_attempt_id?: string | null
           personal_google_cleanup_finished?: boolean
           prior_banned_until?: string | null
           requeue_count?: number

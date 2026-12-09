@@ -28,7 +28,10 @@ export const Route = createFileRoute("/api/public/ics/refresh")({
           }
           try {
             const { retryPendingAccountDeletions } = await import("@/lib/account-deletion.server");
-            deletionRetry = await retryPendingAccountDeletions(supabaseAdmin as never);
+            deletionRetry = await retryPendingAccountDeletions(supabaseAdmin as never, {
+              cleanupPersonalGoogle: async (userId, attemptId) =>
+                (await import("@/lib/caregiver-account-cleanup.server")).cleanupCaregiverGoogleForDeletion(userId, attemptId),
+            });
           } catch (error) {
             console.error("[account-deletion] retry failed", error);
           }

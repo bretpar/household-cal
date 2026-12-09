@@ -43,5 +43,5 @@
 - Phone Add/Edit Event sheets are fixed full-screen editors; only [data-event-form-scroll] scrolls. Other phone dialogs use use-modal-viewport. Why: geometry switching caused iOS jumps.
 - Timesheet "Already paid" lives in timesheet_entries.paid_hours/paid_note, saved only through the existing entry-save server functions (paidPatch caps at worked hours). Why: payment never alters worked time or permissions.
 - Persist sync request IDs. Why: lost replies.
-- Account deletion restores bans through the service-only exact-timestamp conditional RPC; caregiver history removal requires committed deletion and a bounded Google cleanup record. Why: preserve replacement bans and permit deletion without reconnecting.
+- Account deletion restores bans only through the service-only exact-timestamp conditional RPC (legacy unban retired); personal Google cleanup runs only after delete_account_data commits and is bound to that attempt_id. Why: refusals change nothing and stale results cannot unlock another attempt.
 - Babysitter Needed: manager-only event_babysitter_needs; events column deprecated/forced false. Why: hidden from caregivers.

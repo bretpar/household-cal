@@ -115,7 +115,7 @@ export function isPlanReady(plans: HouseholdDeletionPlan[]): boolean {
 }
 
 export interface DeleteAccountOptions {
-  cleanupPersonalGoogle?: (userId: string) => Promise<number | void>;
+  cleanupPersonalGoogle?: (userId: string, attemptId: string) => Promise<number | void>;
   /** Reads a household's Google connection key (held in memory only). */
   readGoogleKey?: (familyId: string) => Promise<string | null>;
   /** Revokes a Google connection remotely, given its key. */
@@ -324,10 +324,8 @@ export async function restoreLegacyRolledBackSignIn(
   const u = await db.auth.admin.getUserById(userId);
   if (u.error) return { restored: false, reason: "auth_lookup_failed" };
   if (!isBanned(u.data?.user?.banned_until)) return { restored: false, reason: "not_banned" };
-  const un = await db.rpc("restore_account_deletion_ban", { _user_id: userId, _expected_expires_at: u.data.user!.banned_until, _legacy: true });
-  if (un.error || un.data !== "manual_operator_restore") return { restored: false, reason: "unban_failed" };
-  await markRestored(db, userId, "manual_operator_restore", { ban_provenance: "superseded" });
-  return { restored: true };
+  // Retired: without recorded ownership a legacy ban cannot be lifted safely.
+  return { restored: false, reason: "retired" };
 }
 
 /** Short, credential-free failure text safe to store. */
@@ -368,10 +366,11 @@ export async function deleteAccount(
   const email = before?.email ?? null;
   const priorBan = isBanned(before?.banned_until) ? before!.banned_until! : null;
   const appliedAt = new Date().toISOString();
+  const attemptId = crypto.randomUUID();
   await setJob(db, userId, {
     status: "pending",
     last_error: null,
-    attempt_id: crypto.randomUUID(),
+    attempt_id: attemptId,
     lease_expires_at: new Date(Date.now() + LEASE_MS).toISOString(),
     sign_in_restored: true,
     rolled_back_at: null,
@@ -383,6 +382,7 @@ export async function deleteAccount(
     deletion_ban_expires_at: null,
     prior_banned_until: priorBan,
     personal_google_cleanup_finished: false,
+    personal_google_cleanup_attempt_id: null,
   });
   if (!priorBan) {
     // Only block sign-in when no ban exists; an existing ban is never replaced.
@@ -445,13 +445,6 @@ export async function deleteAccount(
 
   const keys: string[] = [];
   let failures = 0;
-  if (options.cleanupPersonalGoogle) {
-    try { failures += (await options.cleanupPersonalGoogle(userId)) ?? 0; }
-    catch (error) {
-      await unblock("Personal Google cleanup incomplete");
-      throw error;
-    }
-  }
   if (options.readGoogleKey) {
     for (const p of plans) {
       if (p.action.kind !== "delete_household") continue;
@@ -483,6 +476,15 @@ export async function deleteAccount(
   if (!rpc.data?.ok) {
     await unblock(String(rpc.data?.reason ?? "refused"));
     return { ok: false, plans: await planAccountDeletion(db, userId, request) };
+  }
+
+  // Destructive personal cleanup only after the household transaction committed this attempt.
+  if (options.cleanupPersonalGoogle) {
+    try { failures += (await options.cleanupPersonalGoogle(userId, attemptId)) ?? 0; }
+    catch (error) {
+      await setJob(db, userId, { last_error: sanitize(error) });
+      return { ok: false, pending: true };
+    }
   }
 
   if (options.revokeGoogle) {
@@ -520,19 +522,34 @@ export async function deleteAccount(
  */
 export async function retryPendingAccountDeletions(
   db: DeletionDb,
+  options: Pick<DeleteAccountOptions, "cleanupPersonalGoogle"> = {},
 ): Promise<{ retried: number; completed: number; exhausted: number }> {
   const { data, error } = await db
     .from("account_deletion_jobs")
-    .select("user_id, attempts, status")
+    .select("user_id, attempts, status, attempt_id, personal_google_cleanup_finished, personal_google_cleanup_attempt_id")
     .eq("status", "data_removed")
     .limit(20);
   if (error) throw new Error(`load deletion jobs: ${sanitize(error)}`);
   let completed = 0;
   let exhausted = 0;
-  for (const job of (data ?? []) as { user_id: string; attempts: number; status: string }[]) {
+  type RetryJob = { user_id: string; attempts: number; status: string; attempt_id?: string | null; personal_google_cleanup_finished?: boolean; personal_google_cleanup_attempt_id?: string | null };
+  for (const job of (data ?? []) as RetryJob[]) {
     const attempts = job.attempts + 1;
     let failure: string | null = null;
     try {
+      // Pre-0091 or interrupted jobs: finish personal cleanup bound to this committed attempt first.
+      const cleaned = job.personal_google_cleanup_finished && job.attempt_id && job.personal_google_cleanup_attempt_id === job.attempt_id;
+      if (!cleaned && options.cleanupPersonalGoogle) {
+        let attemptId = job.attempt_id ?? null;
+        if (!attemptId) {
+          const fresh = crypto.randomUUID();
+          const bound = await db.from("account_deletion_jobs").update({ attempt_id: fresh })
+            .eq("user_id", job.user_id).eq("status", "data_removed").is("attempt_id", null).select("user_id").maybeSingle();
+          if (bound.error || !bound.data) throw new Error("job state changed");
+          attemptId = fresh;
+        }
+        await options.cleanupPersonalGoogle(job.user_id, attemptId);
+      }
       const rpc = await db.rpc("delete_account_data", {
         _user_id: job.user_id,
         _email: null,

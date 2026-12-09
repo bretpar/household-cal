@@ -12,7 +12,7 @@ async function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
     .finally(() => clearTimeout(timer));
 }
 
-export async function cleanupCaregiverGoogleForDeletion(userId: string, dependencies?: CleanupDependencies): Promise<number> {
+export async function cleanupCaregiverGoogleForDeletion(userId: string, attemptId: string, dependencies?: CleanupDependencies): Promise<number> {
   const { db, sync, revoke, timeoutMs = 8000 } = dependencies ?? {
     db: (await import("@/integrations/supabase/client.server")).supabaseAdmin,
     sync: async (id: string) => (await import("@/lib/caregiver-google.server")).syncCaregiverWork(id, 100),
@@ -23,9 +23,19 @@ export async function cleanupCaregiverGoogleForDeletion(userId: string, dependen
       return disconnectAppUser({ gatewayBaseUrl: GATEWAY_BASE_URL, connectorId: "google_calendar", connectionAPIKey: decryptConnectionKey(ciphertext) });
     },
   };
+  // Run only for the committed attempt (household transaction already accepted it).
+  const job = await db.from("account_deletion_jobs").select("status, attempt_id").eq("user_id", userId).maybeSingle();
+  if (job.error || job.data?.status !== "data_removed" || job.data?.attempt_id !== attemptId) {
+    throw new Error("Account deletion attempt is not committed");
+  }
   const { data: connection, error } = await db.from("caregiver_google_connections").select("*").eq("user_id", userId).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!connection) return 0;
+  if (!connection) {
+    const saved = await db.from("account_deletion_jobs").update({ personal_google_cleanup_finished: true, personal_google_cleanup_attempt_id: attemptId })
+      .eq("user_id", userId).eq("status", "data_removed").eq("attempt_id", attemptId).select("user_id").maybeSingle();
+    if (saved.error || !saved.data) throw new Error("Could not record personal Google cleanup. Please try again.");
+    return 0;
+  }
   let incomplete = Boolean(connection.calendar_id);
   const authorized = connection.status !== "disconnected" && Boolean(connection.connection_key_ciphertext);
   if (connection.calendar_id && authorized) {
@@ -46,8 +56,8 @@ export async function cleanupCaregiverGoogleForDeletion(userId: string, dependen
     catch { incomplete = true; }
   }
   // Persist permission to finish locally, but only for this active deletion job.
-  const saved = await db.from("account_deletion_jobs").update({ personal_google_cleanup_finished: true, google_revoke_failures: incomplete ? 1 : 0 })
-    .eq("user_id", userId).eq("status", "pending").select("user_id").maybeSingle();
+  const saved = await db.from("account_deletion_jobs").update({ personal_google_cleanup_finished: true, personal_google_cleanup_attempt_id: attemptId, google_revoke_failures: incomplete ? 1 : 0 })
+    .eq("user_id", userId).eq("status", "data_removed").eq("attempt_id", attemptId).select("user_id").maybeSingle();
   if (saved.error || !saved.data) throw new Error("Could not record personal Google cleanup. Please try again.");
   return incomplete ? 1 : 0;
 }

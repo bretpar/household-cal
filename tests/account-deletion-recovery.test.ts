@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   deleteAccount,
@@ -167,8 +167,8 @@ describe("account deletion recovery provenance", () => {
     await recoverStalePendingDeletions(f.db, "u");
     expect(f.calls.unban).toBe(0);
     expect((await listLegacyRecoveryCandidates(f.db)).map((c) => c.user_id)).toEqual(["u"]);
-    expect(await restoreLegacyRolledBackSignIn(f.db, "u")).toEqual({ restored: true });
-    expect(f.calls.unban).toBe(1);
+    expect(await restoreLegacyRolledBackSignIn(f.db, "u")).toEqual({ restored: false, reason: "retired" });
+    expect(f.calls.unban).toBe(0);
   });
 
   it("D/E: completed and data_removed jobs are never restored", async () => {
@@ -349,14 +349,31 @@ describe("account deletion audit trail", () => {
     expect(f.jobs[0]!.completed_at).toEqual(expect.any(String));
   });
 
-  it("manual operator restore records manual_operator_restore", async () => {
+  it("retired legacy restore never lifts a ban", async () => {
     const f = fake({
       jobs: [{ user_id: "u", status: "rolled_back", sign_in_restored: true, ban_provenance: null }],
       users: { u: { banned_until: future(BAN_MS) } },
     });
-    await restoreLegacyRolledBackSignIn(f.db, "u");
-    expect(f.jobs[0]).toMatchObject({ restoration_reason: "manual_operator_restore" });
-    expect(f.jobs[0]!.sign_in_restored_at).toEqual(expect.any(String));
+    expect(await restoreLegacyRolledBackSignIn(f.db, "u")).toEqual({ restored: false, reason: "retired" });
+    expect(f.calls.unban).toBe(0);
+  });
+
+  it("refused household deletion never starts personal Google cleanup", async () => {
+    const f = fake({ users: { u: { banned_until: null } }, rpc: () => ({ data: { ok: false, reason: "refused" }, error: null }) });
+    const cleanup = vi.fn(async () => 0);
+    await deleteAccount(f.db, "u", {}, { cleanupPersonalGoogle: cleanup });
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it("personal cleanup runs after commit with this attempt's id", async () => {
+    const f = fake({ users: { u: { banned_until: null } }, rpc: () => ({ data: { ok: true }, error: null }) });
+    const order: string[] = [];
+    const rpc = f.db.rpc.bind(f.db);
+    (f.db as any).rpc = (name: string, args: unknown) => { order.push(name); return rpc(name, args); };
+    const cleanup = vi.fn(async () => { order.push("cleanup"); return 0; });
+    await deleteAccount(f.db, "u", {}, { cleanupPersonalGoogle: cleanup });
+    expect(order.indexOf("delete_account_data")).toBeLessThan(order.indexOf("cleanup"));
+    expect(cleanup).toHaveBeenCalledWith("u", f.jobs[0]!.attempt_id);
   });
 
   it("requeue preserves prior exhaustion context", async () => {
