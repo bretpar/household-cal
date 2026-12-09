@@ -15,6 +15,7 @@ import { sanitizeReturnPath } from "@/lib/return-path";
 import { PasswordRevealToggle } from "@/components/PasswordRevealToggle";
 import { StartupSplash } from "@/components/StartupSplash";
 import { getAppleSignInAvailability } from "@/lib/apple-auth.functions";
+import appleSignInLogo from "@/assets/apple-sign-in-logo.svg.asset.json";
 
 const authPageClassName =
   "flex h-[100dvh] flex-col items-center overflow-y-auto bg-background px-4 pt-[max(calc(env(safe-area-inset-top)+1rem),1.5rem)] pb-[max(calc(env(safe-area-inset-bottom)+clamp(7rem,18dvh,10rem)),8rem)] sm:h-auto sm:min-h-screen sm:justify-center sm:overflow-visible sm:py-10";
@@ -454,11 +455,13 @@ function AuthPage() {
 
         {appleAvailable && stage !== "google" ? (
           <Button
-            className="mt-3 h-11 w-full rounded-full bg-black font-bold text-white hover:bg-black/90"
+            className="mt-3 h-11 w-full rounded-full bg-white font-bold text-black hover:bg-white"
             disabled={busy}
             onClick={appleSignIn}
             type="button"
+            variant="outline"
           >
+            <img alt="" className="h-11 w-auto" src={appleSignInLogo.url} />
             Continue with Apple
           </Button>
         ) : null}
