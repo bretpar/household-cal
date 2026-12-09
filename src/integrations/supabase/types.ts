@@ -14,6 +14,25 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_credential_remediations: {
+        Row: {
+          reason: string
+          remediated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          reason?: string
+          remediated_at?: string
+          user_id: string
+        }
+        Update: {
+          reason?: string
+          remediated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       account_deletion_jobs: {
         Row: {
           attempt_id: string | null
@@ -2871,6 +2890,10 @@ export type Database = {
         Returns: Json
       }
       account_deletion_blocked: { Args: { _user_id: string }; Returns: boolean }
+      account_needs_remediation: {
+        Args: { _user_id: string }
+        Returns: boolean
+      }
       apply_schedule_publish_op: {
         Args: {
           _caller: string
@@ -3322,6 +3345,11 @@ export type Database = {
       select_caregiver_google_calendar: {
         Args: { _calendar: string; _name: string; _user: string }
         Returns: undefined
+      }
+      session_trusted: { Args: Record<PropertyKey, never>; Returns: boolean }
+      session_trusted_for: {
+        Args: { _session_id: string; _user_id: string }
+        Returns: string
       }
       set_active_household: { Args: { _family_id: string }; Returns: undefined }
       set_caregiver_access: {

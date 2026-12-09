@@ -652,6 +652,13 @@
       "when": 1796853082214,
       "tag": "0092_bind_caregiver_cleanup_to_deletion_attempt",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796854247579,
+      "tag": "0093_retire_untrusted_legacy_passwords",
+      "breakpoints": true
     }
   ]
 }

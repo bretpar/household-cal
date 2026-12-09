@@ -55,7 +55,36 @@ const deletingAccountGuard = createMiddleware({ type: "function" }).server(async
   return next();
 });
 
+/**
+ * Server-side session trust (matches the trusted_session_required database policies):
+ * a revoked session's leftover token is refused, and an account whose password predates
+ * a verified Google/Apple link gets that password retired and every session revoked once.
+ */
+const trustedSessionGuard = createMiddleware({ type: "function" }).server(async ({ next }) => {
+  const { getRequestHeader } = await import("@tanstack/react-start/server");
+  const header = getRequestHeader("authorization") ?? "";
+  const match = /^Bearer\s+([\w-]+)\.([\w-]+)\.[\w-]+$/.exec(header);
+  if (!match) return next();
+  let claims: { sub?: string; session_id?: string; is_anonymous?: boolean } = {};
+  try {
+    claims = JSON.parse(atob(match[2]!.replace(/-/g, "+").replace(/_/g, "/")));
+  } catch {
+    return next(); // requireSupabaseAuth rejects malformed tokens
+  }
+  if (!claims.sub) return next();
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data, error } = await supabaseAdmin.rpc("session_trusted_for" as never, { _user_id: claims.sub, _session_id: claims.session_id ?? "" } as never);
+  if (error) throw new Response("Service unavailable", { status: 503 });
+  if (data === "trusted") return next();
+  if (data === "remediate") {
+    const token = header.replace(/^Bearer\s+/, "");
+    const { remediateUntrustedPassword } = await import("@/lib/credential-remediation.server");
+    await remediateUntrustedPassword(supabaseAdmin as never, claims.sub, token);
+  }
+  throw new Response("Please sign in again", { status: 401 });
+});
+
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth, deletingAccountGuard],
+  functionMiddleware: [attachSupabaseAuth, deletingAccountGuard, trustedSessionGuard],
   requestMiddleware: [errorMiddleware, csrfMiddleware],
 }));
