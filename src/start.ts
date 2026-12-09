@@ -79,7 +79,7 @@ const trustedSessionGuard = createMiddleware({ type: "function" }).server(async 
   if (data === "remediate") {
     const token = header.replace(/^Bearer\s+/, "");
     const { remediateUntrustedPassword } = await import("@/lib/credential-remediation.server");
-    await remediateUntrustedPassword(supabaseAdmin as never, claims.sub, token);
+    await remediateUntrustedPassword(supabaseAdmin as never, claims.sub, token, claims.session_id ?? "");
   }
   throw new Response("Please sign in again", { status: 401 });
 });

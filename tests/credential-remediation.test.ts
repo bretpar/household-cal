@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { remediateUntrustedPassword } from "../src/lib/credential-remediation.server";
 
-function fake(opts: { tokenUser?: string | null; needs?: boolean; signOutError?: boolean } = {}) {
+function fake(opts: { tokenUser?: string | null; needs?: boolean; signOutError?: boolean; sessionState?: string } = {}) {
   const calls: string[] = [];
   const db = {
     auth: {
@@ -11,7 +11,7 @@ function fake(opts: { tokenUser?: string | null; needs?: boolean; signOutError?:
         signOut: vi.fn(async () => { calls.push("signout"); return { error: opts.signOutError ? new Error("x") : null }; }),
       },
     },
-    rpc: async () => ({ data: opts.needs ?? true, error: null }),
+    rpc: async (fn: string) => ({ data: fn === "session_trusted_for" ? (opts.sessionState ?? "remediate") : (opts.needs ?? true), error: null }),
     from: () => ({ insert: async () => { calls.push("record"); return { error: null }; } }),
   };
   return { db, calls };
@@ -39,5 +39,10 @@ describe("legacy password retirement", () => {
     const f = fake({ signOutError: true });
     await expect(remediateUntrustedPassword(f.db, "u", "t")).rejects.toBeInstanceOf(Response);
     expect(f.calls).not.toContain("record");
+  });
+  it("records once when Auth already ended the session during the password change", async () => {
+    const f = fake({ signOutError: true, sessionState: "revoked" });
+    await remediateUntrustedPassword(f.db, "u", "t", "s");
+    expect(f.calls).toEqual(["rotate", "signout", "record"]);
   });
 });
