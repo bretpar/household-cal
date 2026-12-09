@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "run_id": "01a25cd1-b60c-79a7-bdb0-576dae2bf619",
+  "refreshed_at": "2026-12-09T22:01:37.436196509Z",
+  "period": "Dec 2 – Dec 9, 2026",
+  "window": {
+    "from": "2026-12-02",
+    "to": "2026-12-09",
+    "visits": 123
+  },
+  "reports": [],
+  "steps": [
+    {
+      "id": "daily-schedule-phone-reminder",
+      "title": "Send caregivers a daily phone reminder to check the schedule",
+      "status": "open",
+      "why": "24 of 123 visits opened a caregiver page.",
+      "problem": "Caregivers get no nudge on their phone to check today's schedule",
+      "cause": "The app can't send notifications to phones.",
+      "kind": "feature",
+      "target": {
+        "metric": "People who view their household's schedule each day",
+        "window_days": 14
+      },
+      "cta": "Add a daily phone reminder",
+      "change": "Send each caregiver a morning notification that opens Today, so they see who is where.",
+      "message": "Connect Firebase Cloud Messaging and send caregivers a daily push reminder to view today's household schedule.\nThis week 24 of 123 visits opened a caregiver page, and the app has no way to remind anyone on their phone.\nTapping the reminder should open the caregiver's Today page, and caregivers should be able to turn it off or pick the time.\nThis is step daily-schedule-phone-reminder in .lovable/north-star/next-steps.json.",
+      "journey_step": "Opened the household schedule",
+      "context": "Visits Dec 2–9, 2026: 123 in all, 0 flagged as bots and no automated bursts found. 80 of 123 visits opened a schedule page (Today, Calendar or the caregiver Today/Calendar pages); 24 opened a caregiver page; 16 opened the caregiver Today page. The iOS app only sets an icon badge today and has no phone notifications; daily, weekly and monthly email summaries already exist and can serve as the model for send time and recipients. Connector: Firebase Cloud Messaging (picked for this project, not linked yet)."
+    },
+    {
+      "id": "invite-caregivers-you-know",
+      "title": "Invite 5 to 10 sitters and nannies you know to try the app",
+      "status": "open",
+      "why": "1 of 123 visits opened the caregiver sign-up.",
+      "problem": "Few sitters and nannies reach the caregiver sign-up",
+      "cause": "The likely cause is that no one has asked sitters to try it yet, so few set up their own schedule.",
+      "cta": "Invite sitters you know",
+      "change": "Message 5 to 10 sitters personally and ask for feedback after a week, so they try their schedule.",
+      "message": "Help me write a short personal message I can send to 5 to 10 sitters and nannies I know, asking them to try the caregiver side of the app and tell me what they think after a week.\nThis week only 1 of 123 visits opened the caregiver sign-up.\nAsk me who I plan to send it to and how I usually reach them before writing it.\nThis is step invite-caregivers-you-know in .lovable/north-star/next-steps.json.",
+      "journey_step": "Arrived",
+      "context": "Action 2 of the saved marketing plan (caregiver launch, 2026-11-21), still marked to do. Visits Dec 2–9, 2026: 123, 0 flagged as bots, no automated bursts; 1 visit opened the caregiver onboarding page, 24 opened any caregiver page. Visits mostly arrive with no referrer (109 of 123). Follow the marketing skill for the outreach message."
+    },
+    {
+      "id": "count-daily-schedule-views",
+      "title": "Count each daily schedule view by a signed-in family member or caregiver",
+      "status": "open",
+      "problem": "You can't see how many people check the schedule each day",
+      "cause": "The app doesn't record when a signed-in person opens the schedule.",
+      "kind": "instrumentation",
+      "target": {
+        "metric": "People who view their household's schedule each day",
+        "window_days": 14
+      },
+      "cta": "Count daily schedule views",
+      "change": "Record one view per person per day on Today and Calendar, so you can follow daily viewers.",
+      "message": "Count each time a signed-in family member or caregiver views the household schedule, once per person per day, on Today, Calendar and the caregiver schedule pages, with their role.\nRight now page visits show 80 of 123 visits opened a schedule this week, but nothing tells me how many people that is.\nThis is step count-daily-schedule-views in .lovable/north-star/next-steps.json.",
+      "context": "Visits Dec 2–9, 2026: 123, 0 flagged as bots, no automated bursts. 80 visits opened a schedule page; per day 3, 8, 21, 4, 10, 13, 9, 12 visits from Dec 2 to Dec 9. No named events are sent today and page visits can't be tied to a person. Use the user-app-events-instrumentation skill."
+    }
+  ]
+}
