@@ -54,6 +54,7 @@ export function GoogleCalendarMaintenance({ children }: { children?: ReactNode }
 
   const [open, setOpen] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
+  const [maintenanceToken, setMaintenanceToken] = useState("");
   const [code, setCode] = useState("");
 
   useEffect(() => {
@@ -73,6 +74,7 @@ export function GoogleCalendarMaintenance({ children }: { children?: ReactNode }
         return;
       }
       setCode("");
+      setMaintenanceToken(result.token);
       setUnlocked(true);
     },
     onError: (error: unknown) =>
@@ -162,7 +164,7 @@ export function GoogleCalendarMaintenance({ children }: { children?: ReactNode }
       </p>
       <WatchChannelHealthPanel />
       <RecurrenceRepair />
-      <BulkDeleteMatchingEvents calendars={calendars} />
+      <BulkDeleteMatchingEvents calendars={calendars} maintenanceToken={maintenanceToken} />
       <GoogleInboundDiagnostic calendars={calendars} />
       <OccurrenceRowInspector />
       <DstRepairInspector />
@@ -171,7 +173,13 @@ export function GoogleCalendarMaintenance({ children }: { children?: ReactNode }
   );
 }
 
-function BulkDeleteMatchingEvents({ calendars }: { calendars: CalendarOption[] }) {
+function BulkDeleteMatchingEvents({
+  calendars,
+  maintenanceToken,
+}: {
+  calendars: CalendarOption[];
+  maintenanceToken: string;
+}) {
   const queryClient = useQueryClient();
   const previewFn = useServerFn(previewBulkDeleteMatchingEvents);
   const deleteFn = useServerFn(deleteBulkMatchingEvents);
@@ -194,6 +202,7 @@ function BulkDeleteMatchingEvents({ calendars }: { calendars: CalendarOption[] }
     end_date: allFuture ? null : filters.end_date,
     start_time: filters.start_time || null,
     end_time: filters.end_time || null,
+    maintenance_token: maintenanceToken,
   };
   const change = (name: keyof typeof filters, value: string) => {
     setFilters((current) => ({ ...current, [name]: value }));

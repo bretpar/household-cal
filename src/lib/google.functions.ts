@@ -521,7 +521,9 @@ export const unlockCalendarMaintenance = createServerFn({ method: "POST" })
     const { createHash, timingSafeEqual } = await import("node:crypto");
     const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
     const ok = timingSafeEqual(digest(data.code.trim()), digest(expected.trim()));
-    return { ok };
+    if (!ok) return { ok: false as const, token: null };
+    const { issueMaintenanceToken } = await import("@/lib/maintenance-token.server");
+    return { ok: true as const, token: issueMaintenanceToken(context.userId, family) };
   });
 
 export interface WatchChannelHealth {
@@ -649,20 +651,26 @@ export const diagnoseGoogleDstRepair = createServerFn({ method: "POST" })
 /** Owner-only, read-only preview for exact standalone-event cleanup. */
 export const previewBulkDeleteMatchingEvents = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: BulkDeleteFilters) => validateBulkDeleteFilters(input))
+  .inputValidator((input: BulkDeleteFilters & { maintenance_token: string }) => ({
+    ...validateBulkDeleteFilters(input),
+    maintenance_token: String(input?.maintenance_token ?? ""),
+  }))
   .handler(async ({ data, context }) => {
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
     if (!family) throw new Error("Only household owners can preview bulk deletion");
+    const { assertMaintenanceToken } = await import("@/lib/maintenance-token.server");
+    assertMaintenanceToken(data.maintenance_token, context.userId, family);
+    const { maintenance_token: _token, ...filters } = data;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { previewBulkDelete } = await import("@/lib/google/bulk-delete.server");
-    return previewBulkDelete(supabaseAdmin, family, data);
+    return previewBulkDelete(supabaseAdmin, family, filters);
   });
 
 /** Owner-only destructive action; re-runs and fingerprints the preview first. */
 export const deleteBulkMatchingEvents = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: BulkDeleteFilters & { preview_token: string; targets: BulkDeleteTarget[] }) => {
+  .inputValidator((input: BulkDeleteFilters & { preview_token: string; targets: BulkDeleteTarget[]; maintenance_token: string }) => {
     const targets = Array.isArray(input?.targets)
       ? input.targets.map((target) => ({
           key: String(target?.key ?? "").trim(),
@@ -677,6 +685,7 @@ export const deleteBulkMatchingEvents = createServerFn({ method: "POST" })
     return {
       filters: validateBulkDeleteFilters(input),
       preview_token: String(input?.preview_token ?? "").trim(),
+      maintenance_token: String(input?.maintenance_token ?? ""),
       targets,
     };
   })
@@ -686,6 +695,8 @@ export const deleteBulkMatchingEvents = createServerFn({ method: "POST" })
     const { resolveOwnedFamily } = await import("@/lib/google-settings.server");
     const family = await resolveOwnedFamily(context.supabase, context.userId);
     if (!family) throw new Error("Only household owners can delete matching events");
+    const { assertMaintenanceToken } = await import("@/lib/maintenance-token.server");
+    assertMaintenanceToken(data.maintenance_token, context.userId, family);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { deleteBulkMatches } = await import("@/lib/google/bulk-delete.server");
     return deleteBulkMatches(
