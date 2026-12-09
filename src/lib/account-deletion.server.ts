@@ -115,7 +115,7 @@ export function isPlanReady(plans: HouseholdDeletionPlan[]): boolean {
 }
 
 export interface DeleteAccountOptions {
-  cleanupPersonalGoogle?: (userId: string) => Promise<void>;
+  cleanupPersonalGoogle?: (userId: string) => Promise<number | void>;
   /** Reads a household's Google connection key (held in memory only). */
   readGoogleKey?: (familyId: string) => Promise<string | null>;
   /** Revokes a Google connection remotely, given its key. */
@@ -135,7 +135,9 @@ async function setJob(db: DeletionDb, userId: string, patch: Record<string, unkn
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<T>((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), ms); })])
+    .finally(() => clearTimeout(timer));
 }
 
 const MAX_ATTEMPTS = 50;
@@ -148,9 +150,14 @@ export function deletionOwnsBan(
   bannedUntil: string | null | undefined,
 ): boolean {
   if (job.ban_provenance !== "deletion" || !job.deletion_ban_expires_at || !bannedUntil) return false;
-  const expected = new Date(job.deletion_ban_expires_at).getTime();
-  const actual = new Date(bannedUntil).getTime();
-  return Number.isFinite(expected) && Number.isFinite(actual) && actual === expected;
+  const preciseInstant = (value: string): bigint | null => {
+    const match = /^(.*T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})$/.exec(value);
+    if (!match) return null;
+    const seconds = Date.parse(`${match[1]}${match[3]}`);
+    return Number.isFinite(seconds) ? BigInt(seconds) * 1_000_000n + BigInt((match[2] ?? "").padEnd(9, "0")) : null;
+  };
+  const expected = preciseInstant(job.deletion_ban_expires_at);
+  return expected !== null && preciseInstant(bannedUntil) === expected;
 }
 
 function isBanned(until: string | null | undefined): boolean {
@@ -174,6 +181,10 @@ export type RestorationReason =
   | "user_not_banned"
   | "user_not_found"
   | "manual_operator_restore";
+
+function isRestorationReason(value: unknown): value is RestorationReason {
+  return ["deletion_ban_lifted", "superseded_ban_preserved", "user_not_banned", "user_not_found", "manual_operator_restore"].includes(String(value));
+}
 
 async function markRestored(
   db: DeletionDb,
@@ -258,10 +269,11 @@ export async function recoverStalePendingDeletions(
         await markRestored(db, user_id, "superseded_ban_preserved", { ban_provenance: "superseded" });
         continue;
       }
-      const un = await db.auth.admin.updateUserById(user_id, { ban_duration: "none" });
-      if (un.error && !isUserNotFound(un.error)) continue;
-      await markRestored(db, user_id, un.error ? "user_not_found" : "deletion_ban_lifted");
-      restored += 1;
+      const un = await db.rpc("restore_account_deletion_ban", { _user_id: user_id, _expected_expires_at: job.deletion_ban_expires_at });
+      if (un.error) throw new Error(`restore deletion ban: ${sanitize(un.error)}`);
+      if (!isRestorationReason(un.data)) throw new Error("deletion ban ownership unresolved");
+      await markRestored(db, user_id, un.data, un.data === "superseded_ban_preserved" ? { ban_provenance: "superseded" } : {});
+      if (un.data === "deletion_ban_lifted") restored += 1;
     } catch (failure) {
       failures.push(sanitize(failure));
     }
@@ -312,8 +324,8 @@ export async function restoreLegacyRolledBackSignIn(
   const u = await db.auth.admin.getUserById(userId);
   if (u.error) return { restored: false, reason: "auth_lookup_failed" };
   if (!isBanned(u.data?.user?.banned_until)) return { restored: false, reason: "not_banned" };
-  const un = await db.auth.admin.updateUserById(userId, { ban_duration: "none" });
-  if (un.error && !isUserNotFound(un.error)) return { restored: false, reason: "unban_failed" };
+  const un = await db.rpc("restore_account_deletion_ban", { _user_id: userId, _expected_expires_at: u.data.user!.banned_until, _legacy: true });
+  if (un.error || un.data !== "manual_operator_restore") return { restored: false, reason: "unban_failed" };
   await markRestored(db, userId, "manual_operator_restore", { ban_provenance: "superseded" });
   return { restored: true };
 }
@@ -370,6 +382,7 @@ export async function deleteAccount(
     deletion_ban_applied_at: priorBan ? null : appliedAt,
     deletion_ban_expires_at: null,
     prior_banned_until: priorBan,
+    personal_google_cleanup_finished: false,
   });
   if (!priorBan) {
     // Only block sign-in when no ban exists; an existing ban is never replaced.
@@ -424,13 +437,16 @@ export async function deleteAccount(
     }
     // Record restoration only when Auth confirmed it; otherwise the recovery
     // worker retries the unban (no data cleanup is repeated for rolled_back).
-    const un = await db.auth.admin.updateUserById(userId, { ban_duration: "none" }).catch((e) => ({ error: e }));
-    return rolledBack(un.error ? null : "deletion_ban_lifted");
+    await rolledBack(null);
+    const un = await db.rpc("restore_account_deletion_ban", { _user_id: userId, _expected_expires_at: deletionBanExpiresAt }).catch((e) => ({ data: null, error: e }));
+    if (un.error || !isRestorationReason(un.data)) return;
+    return markRestored(db, userId, un.data, un.data === "superseded_ban_preserved" ? { ban_provenance: "superseded" } : {});
   };
 
   const keys: string[] = [];
+  let failures = 0;
   if (options.cleanupPersonalGoogle) {
-    try { await options.cleanupPersonalGoogle(userId); }
+    try { failures += (await options.cleanupPersonalGoogle(userId)) ?? 0; }
     catch (error) {
       await unblock("Personal Google cleanup incomplete");
       throw error;
@@ -469,7 +485,6 @@ export async function deleteAccount(
     return { ok: false, plans: await planAccountDeletion(db, userId, request) };
   }
 
-  let failures = 0;
   if (options.revokeGoogle) {
     for (const key of keys) {
       try {

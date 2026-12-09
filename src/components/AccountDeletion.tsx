@@ -43,7 +43,7 @@ export function AccountDeletion() {
       if (!result.ok && "pending" in result) {
         await supabase.auth.signOut({ scope: "local" });
         queryClient.clear();
-        toast.success("Your account data has been removed. Final deletion will finish shortly.");
+        toast.success("Your account data has been removed. Final deletion will finish shortly. Google calendar copies we could not remove may need manual deletion in Google Calendar.");
         navigate({ to: "/auth" });
         return;
       }
@@ -54,7 +54,9 @@ export function AccountDeletion() {
       }
       await supabase.auth.signOut({ scope: "local" });
       queryClient.clear();
-      toast.success("Your account has been deleted.");
+      toast.success(result.google_revoke_failures > 0
+        ? "Your account has been deleted. Some Google calendar copies may remain; remove them directly in Google Calendar."
+        : "Your account has been deleted.");
       navigate({ to: "/auth" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete your account");
@@ -84,6 +86,10 @@ export function AccountDeletion() {
         <p className="mt-1 text-xs text-muted-foreground">
           This permanently deletes your sign-in and personal settings. Shared household calendars stay
           with the other members. This can't be undone.
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          You don't need to reconnect Google to delete your account. We'll try to remove your personal
+          Google shifts when access is available. Copies we can't remove must be deleted directly in Google Calendar.
         </p>
       </div>
 

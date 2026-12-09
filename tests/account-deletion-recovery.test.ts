@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   deleteAccount,
+  deletionOwnsBan,
   listLegacyRecoveryCandidates,
   recoverStalePendingDeletions,
   restoreLegacyRolledBackSignIn,
@@ -19,6 +20,7 @@ function fake(opts: {
   users?: Record<string, { banned_until: string | null }>;
   rpc?: (fn: string) => any;
   jobWriteError?: (operation: "upsert" | "update", patch: Row) => string | null;
+  beforeRestore?: () => void;
 } = {}) {
   const jobs: Row[] = opts.jobs ?? [];
   const users = opts.users ?? {};
@@ -59,7 +61,21 @@ function fake(opts: {
   };
   const db: DeletionDb = {
     from: table,
-    rpc: async (fn) => (calls.rpc.push(fn), opts.rpc ? opts.rpc(fn) : { data: null, error: null }),
+    rpc: async (fn, args) => {
+      calls.rpc.push(fn);
+      if (fn !== "restore_account_deletion_ban") return opts.rpc ? opts.rpc(fn) : { data: null, error: null };
+      opts.beforeRestore?.();
+      const id = String(args["_user_id"]);
+      const job = jobs.find((j) => j.user_id === id);
+      if (!job || job.status !== "rolled_back" || (!args["_legacy"] && (job.sign_in_restored || job.ban_provenance !== "deletion" || job.deletion_ban_expires_at !== args["_expected_expires_at"]))) return { data: "not_eligible", error: null };
+      const user = users[id];
+      if (!user) return { data: "user_not_found", error: null };
+      if (!user.banned_until || Date.parse(user.banned_until) <= Date.now()) return { data: "user_not_banned", error: null };
+      if (!deletionOwnsBan({ ban_provenance: "deletion", deletion_ban_expires_at: String(args["_expected_expires_at"]) }, user.banned_until)) return { data: "superseded_ban_preserved", error: null };
+      calls.unban++;
+      user.banned_until = null;
+      return { data: args["_legacy"] ? "manual_operator_restore" : "deletion_ban_lifted", error: null };
+    },
     auth: {
       admin: {
         getUserById: async (id) => ({ data: { user: users[id] ? { email: null, ...users[id] } : null }, error: users[id] ? null : { status: 404 } }),
@@ -78,6 +94,43 @@ function fake(opts: {
 const future = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 describe("account deletion recovery provenance", () => {
+  it("distinguishes replacement bans within the same millisecond", () => {
+    const job = { ban_provenance: "deletion", deletion_ban_expires_at: "2126-01-01T00:00:00.123456Z" };
+    expect(deletionOwnsBan(job, "2126-01-01T00:00:00.123457Z")).toBe(false);
+    expect(deletionOwnsBan(job, "2125-12-31T16:00:00.123456-08:00")).toBe(true);
+  });
+
+  it("preserves a replacement ban imposed after the recovery read", async () => {
+    const original = "2126-01-01T00:00:00.123456Z";
+    const replacement = "2126-01-01T00:00:00.123457Z";
+    const users = { u: { banned_until: original as string | null } };
+    const f = fake({
+      users,
+      jobs: [{ user_id: "u", status: "rolled_back", sign_in_restored: false, ban_provenance: "deletion", deletion_ban_expires_at: original }],
+      beforeRestore: () => { users.u.banned_until = replacement; },
+    });
+    await recoverStalePendingDeletions(f.db);
+    expect(users.u.banned_until).toBe(replacement);
+    expect(f.calls.unban).toBe(0);
+    expect(f.jobs[0]).toMatchObject({ restoration_reason: "superseded_ban_preserved" });
+  });
+
+  it("preserves a replacement ban imposed during immediate rollback", async () => {
+    const users = { u: { banned_until: null as string | null } };
+    const replacement = "2126-01-01T00:00:00.123457Z";
+    const f = fake({ users, beforeRestore: () => { users.u.banned_until = replacement; }, rpc: () => ({ data: { ok: false }, error: null }) });
+    await deleteAccount(f.db, "u", {});
+    expect(users.u.banned_until).toBe(replacement);
+    expect(f.calls.unban).toBe(0);
+    expect(f.jobs[0]).toMatchObject({ restoration_reason: "superseded_ban_preserved" });
+  });
+
+  it("completes local account deletion while reporting remaining remote copies", async () => {
+    const f = fake({ users: { u: { banned_until: null } }, rpc: () => ({ data: { ok: true }, error: null }) });
+    expect(await deleteAccount(f.db, "u", {}, { cleanupPersonalGoogle: async () => 1 }))
+      .toEqual({ ok: true, google_revoke_failures: 1 });
+    expect(f.jobs[0]).toMatchObject({ status: "completed", google_revoke_failures: 1 });
+  });
   it("A: rollback of a deletion-applied ban is restored automatically", async () => {
     const f = fake({ users: { u: { banned_until: null } }, rpc: () => ({ data: { ok: false, reason: "refused" }, error: null }) });
     await deleteAccount(f.db, "u", {});
@@ -196,7 +249,9 @@ describe("account deletion recovery provenance", () => {
     for (const failure of ["returned_error", "thrown_error", "missing_user"]) {
       const f = fake({ users: { u: { banned_until: null } } });
       const getUser = f.db.auth.admin.getUserById;
-      f.db.rpc = async (fn) => {
+      const originalRpc = f.db.rpc;
+      f.db.rpc = async (fn, args) => {
+        if (fn === "restore_account_deletion_ban") return originalRpc(fn, args);
         f.calls.rpc.push(fn);
         f.db.auth.admin.getUserById = async () => {
           if (failure === "thrown_error") throw new Error("Auth unavailable");
@@ -343,7 +398,9 @@ describe("account deletion job persistence", () => {
         user_id, status: "pending", sign_in_restored: false, ban_provenance: "deletion", deletion_ban_expires_at: expiry,
       }));
       const f = fake({ jobs, users: { stuck: { banned_until: expiry }, ready: { banned_until: expiry } } });
+      const originalRpc = f.db.rpc;
       f.db.rpc = async (_fn, args) => {
+        if (_fn === "restore_account_deletion_ban") return originalRpc(_fn, args);
         if (args["_user_id"] === "stuck") {
           if (failure === "thrown") throw new Error("transition unavailable");
           return { data: null, error: { message: "transition unavailable" } };
@@ -402,7 +459,9 @@ describe("account deletion job persistence", () => {
     });
 
     await expect(deleteAccount(f.db, "u", {})).rejects.toThrow("record deletion job: rollback write unavailable");
-    expect(f.calls.unban).toBe(1);
+    // Atomic restore refuses an attempt whose rollback was not persisted.
+    expect(f.calls.unban).toBe(0);
+    expect(f.users["u"]!.banned_until).not.toBeNull();
     expect(f.jobs[0]).toMatchObject({ status: "pending" });
   });
 

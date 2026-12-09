@@ -26,7 +26,7 @@ export const deleteMyAccount = createServerFn({ method: "POST" })
     return deleteAccount(supabaseAdmin as unknown as DeletionDb, context.userId, data, {
       cleanupPersonalGoogle: async (userId) => {
         const { cleanupCaregiverGoogleForDeletion } = await import("@/lib/caregiver-account-cleanup.server");
-        await cleanupCaregiverGoogleForDeletion(userId);
+        return cleanupCaregiverGoogleForDeletion(userId);
       },
       readGoogleKey: async (familyId) => {
         const { existingConnectionKey } = await import("@/lib/google-settings.server");

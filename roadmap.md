@@ -96,3 +96,8 @@
 - [x] Integrate 118 unique screenshots, 219 illustrated slots and supporting references.
 - [x] Apply supplied wording corrections without changing guide IDs or slide counts.
 - [x] Verify focused mapping rules (13 passed) and compilation; keep integration unpublished.
+
+## Account deletion corrections
+- [x] Preserve precise ban ownership and atomically restore deletion bans.
+- [x] Complete disconnected-caregiver deletion with bounded remote cleanup and clear copy warnings.
+- [x] Run focused regressions and compilation; commit without publication or browser QA.
