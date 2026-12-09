@@ -1,0 +1,2047 @@
+{
+  "getting-started.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ],
+    "supplementals": [
+      "assets/getting-started-1-mobile-owner-guide.webp"
+    ]
+  },
+  "getting-started.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.webp",
+        "alt": "December 2026 Month view on a phone, with Month, 3 Day and Day choices."
+      }
+    ]
+  },
+  "getting-started.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/getting-started-3-mobile.owner.webp",
+        "alt": "Owner Activities on mobile, with Timesheets and the Recurring Activities, Babysitter Schedule, Caregivers and Help & Guides tiles."
+      }
+    ]
+  },
+  "getting-started.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-4-mobile.owner.webp",
+        "alt": "Owner Family tab with settings for Calendar, Notifications, Household, Timesheets, Help & Guides and Account."
+      }
+    ]
+  },
+  "today-home.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-2-mobile.owner.webp",
+        "alt": "The Today feed scrolled to the Mitchell Family’s upcoming Wednesday and Thursday plans."
+      }
+    ]
+  },
+  "today-home.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-mobile.owner.webp",
+        "alt": "Quick Look showing the Mitchell Family’s plans for December 8 with date navigation."
+      }
+    ]
+  },
+  "today-home.5.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-5-mobile.owner.webp",
+        "alt": "Details for Henry’s soccer practice with category, time, location and an edit action."
+      }
+    ]
+  },
+  "calendar.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.webp",
+        "alt": "December 2026 Month view on a phone, with Month, 3 Day and Day choices."
+      }
+    ],
+    "supplementals": [
+      "assets/calendar-1-mobile-day.webp",
+      "assets/calendar-1-mobile-three-day.webp",
+      "assets/calendar-1-mobile-landscape.webp"
+    ]
+  },
+  "calendar.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.webp",
+        "alt": "December 2026 Month view on a phone, with Month, 3 Day and Day choices."
+      }
+    ]
+  },
+  "calendar.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-mobile.webp",
+        "alt": "Phone Add Event editor with title, calendar, time, and Save controls."
+      }
+    ]
+  },
+  "calendar.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.webp",
+        "alt": "Phone Edit event form for Henry’s soccer practice, with date and time fields and Save changes."
+      }
+    ],
+    "supplementals": [
+      "assets/recurring-activities-3-mobile.webp"
+    ]
+  },
+  "calendar.5.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-5-mobile.webp",
+        "alt": "Winter concert committee details with the Babysitter Needed warning and no caregiver shift assignment."
+      }
+    ],
+    "supplementals": [
+      "assets/calendar-5-mobile-checkbox.webp"
+    ]
+  },
+  "calendar-connections.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-4-mobile.owner.webp",
+        "alt": "My Calendars lists local Mitchell calendars and visibility options."
+      }
+    ]
+  },
+  "calendar-connections.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-mobile.owner.webp",
+        "alt": "Disconnected Owner Google account settings with Connect Google account."
+      }
+    ]
+  },
+  "calendar-connections.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-3-mobile.owner.webp",
+        "alt": "Owner Add calendar menu showing OFC, existing or new Google calendar, calendar file import and Apple subscription."
+      }
+    ]
+  },
+  "calendar-connections.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-4-mobile.owner.webp",
+        "alt": "My Calendars lists local Mitchell calendars and visibility options."
+      }
+    ]
+  },
+  "recurring-activities.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-1-mobile.webp",
+        "alt": "Mobile Add Event with Repeats enabled, weekly days and Repeat settings."
+      }
+    ]
+  },
+  "recurring-activities.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-mobile.webp",
+        "alt": "Recurring Activities lists repeating Mitchell Family events by title, schedule, and family members."
+      }
+    ]
+  },
+  "recurring-activities.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-3-mobile.webp",
+        "alt": "The recurrence scope prompt offers this event, this and future events, or the entire series."
+      }
+    ]
+  },
+  "family-sharing.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-1-mobile.owner.webp",
+        "alt": "Owner Household pane shows the Mitchell family members, initial badges and profile controls."
+      }
+    ]
+  },
+  "family-sharing.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-3-mobile.owner.webp",
+        "alt": "Owner Household access shows the Owner and Editor roles and the Invite user button."
+      }
+    ]
+  },
+  "family-sharing.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-1-mobile.owner.webp",
+        "alt": "Owner Household pane shows the Mitchell family members, initial badges and profile controls."
+      }
+    ]
+  },
+  "schedule-builder.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-3-mobile.owner.webp",
+        "alt": "Owner Activities on mobile, with Timesheets and the Recurring Activities, Babysitter Schedule, Caregivers and Help & Guides tiles."
+      }
+    ]
+  },
+  "schedule-builder.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-3-mobile.webp",
+        "alt": "Mobile Childcare Schedule Builder notice with Copy Website Address for continuing on a computer."
+      }
+    ]
+  },
+  "schedule-builder.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-3-mobile.webp",
+        "alt": "Mobile Childcare Schedule Builder notice with Copy Website Address for continuing on a computer."
+      }
+    ]
+  },
+  "caregiver-setup.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-1-mobile.webp",
+        "alt": "Caregiver management grouped into Paid and Unpaid, with Sophie, Rachel, Grandma Susan and Add caregiver."
+      }
+    ]
+  },
+  "caregiver-setup.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-2-mobile.webp",
+        "alt": "Manage Sophie Bennett, showing caregiver classification, Timesheets, and calendar access controls."
+      }
+    ],
+    "supplementals": [
+      "assets/caregiver-setup-2-mobile-classification.webp"
+    ]
+  },
+  "caregiver-setup.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-2-mobile.webp",
+        "alt": "Manage Sophie Bennett, showing caregiver classification, Timesheets, and calendar access controls."
+      }
+    ]
+  },
+  "caregiver-setup.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-4-mobile.webp",
+        "alt": "Childcare scheduling settings show the Babysitter calendar and Sophie Bennett as Default babysitter."
+      }
+    ]
+  },
+  "caregiver-setup.5.mobile.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-5-mobile.webp",
+        "alt": "The phone Add an event form has Babysitter selected and shows the Assigned babysitter selector."
+      }
+    ]
+  },
+  "timesheets.1.mobile.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/caregiver-setup-2-mobile.webp",
+        "alt": "Manage Sophie Bennett, showing caregiver classification, Timesheets, and calendar access controls."
+      }
+    ]
+  },
+  "timesheets.2.mobile.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/timesheets-2-mobile.owner.webp",
+        "alt": "Owner Timesheet schedule and disabled email notification settings for the Mitchell Family."
+      }
+    ]
+  },
+  "timesheets.3.mobile.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/caregiver-setup-5-mobile.webp",
+        "alt": "The phone Add an event form has Babysitter selected and shows the Assigned babysitter selector."
+      }
+    ]
+  },
+  "timesheets.4.mobile.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/timesheets-4-mobile.owner.webp",
+        "alt": "Mobile Owner timesheet review for Sophie, showing Approve and Request correction."
+      }
+    ]
+  },
+  "timesheets.5.mobile.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/timesheets-5-mobile.owner.webp",
+        "alt": "Sophie Bennett’s approved period shows recorded actual hours and a payment summary on mobile."
+      }
+    ]
+  },
+  "getting-started.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "getting-started.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.webp",
+        "alt": "Mitchell Family December Month calendar with color-coded events and Month, Week and Day controls."
+      }
+    ]
+  },
+  "getting-started.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/getting-started-3-desktop.owner.webp",
+        "alt": "Owner Activities shows Timesheets and tiles for Recurring Activities, Babysitter Schedule, Caregivers and Help & Guides."
+      }
+    ]
+  },
+  "getting-started.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-4-desktop.owner.webp",
+        "alt": "Owner Family settings with Calendar, Household, Timesheets, and Help & Guides sections."
+      }
+    ]
+  },
+  "today-home.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-2-desktop.owner.webp",
+        "alt": "Owner Today scrolled to December 9 and 10, showing the family’s upcoming care, school, work and events."
+      }
+    ]
+  },
+  "today-home.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-desktop.owner.webp",
+        "alt": "Quick Look showing the Mitchell Family’s plans for December 8 with date navigation."
+      }
+    ]
+  },
+  "today-home.5.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-5-desktop.owner.webp",
+        "alt": "Henry’s soccer event details with date, location, participant, and Edit control."
+      }
+    ]
+  },
+  "calendar.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.webp",
+        "alt": "Mitchell Family December Month calendar with color-coded events and Month, Week and Day controls."
+      }
+    ],
+    "supplementals": [
+      "assets/calendar-1-desktop-day.webp"
+    ]
+  },
+  "calendar.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.webp",
+        "alt": "Mitchell Family December Month calendar with color-coded events and Month, Week and Day controls."
+      }
+    ]
+  },
+  "calendar.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-desktop.webp",
+        "alt": "Add Event form with calendar, title, time, category, participants and recurrence fields."
+      }
+    ]
+  },
+  "calendar.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-desktop.webp",
+        "alt": "Edit event for Henry’s recurring soccer practice with event fields and Save changes."
+      }
+    ],
+    "supplementals": [
+      "assets/recurring-activities-3-desktop.webp"
+    ]
+  },
+  "calendar.5.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-5-desktop.webp",
+        "alt": "Winter concert committee event details with the Babysitter Needed warning."
+      }
+    ]
+  },
+  "calendar-connections.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-4-desktop.owner.webp",
+        "alt": "My Calendars lists local Mitchell calendars and visibility options."
+      }
+    ]
+  },
+  "calendar-connections.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.owner.webp",
+        "alt": "Disconnected Owner Google account settings with Connect Google account."
+      }
+    ]
+  },
+  "calendar-connections.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-3-desktop.owner.webp",
+        "alt": "The Owner Add calendar menu offers OFC calendar creation, existing or new Google calendars, file import, and Apple subscription."
+      }
+    ]
+  },
+  "calendar-connections.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-4-desktop.owner.webp",
+        "alt": "My Calendars lists local Mitchell calendars and visibility options."
+      }
+    ]
+  },
+  "recurring-activities.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-1-desktop.webp",
+        "alt": "Add Event with Repeats enabled, weekly repeat days and Repeat settings."
+      }
+    ]
+  },
+  "recurring-activities.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-desktop.webp",
+        "alt": "Desktop Recurring Activities lists the family’s repeating school, sports and childcare events with management controls."
+      }
+    ]
+  },
+  "recurring-activities.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-3-desktop.webp",
+        "alt": "Scope choices to apply changes to this event only, this and future events, or the entire series."
+      }
+    ]
+  },
+  "family-sharing.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-1-desktop.owner.webp",
+        "alt": "Desktop Household settings lists the Mitchell Family’s members with initials and profile edit controls."
+      }
+    ]
+  },
+  "family-sharing.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-3-desktop.owner.webp",
+        "alt": "Owner desktop Household access lists James as Owner and Emily as Editor, with role controls and Invite user."
+      }
+    ]
+  },
+  "family-sharing.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-1-desktop.owner.webp",
+        "alt": "Desktop Household settings lists the Mitchell Family’s members with initials and profile edit controls."
+      }
+    ]
+  },
+  "schedule-builder.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-1-desktop.webp",
+        "alt": "December private childcare draft with existing shifts, proposals, date navigation, and draft tools."
+      }
+    ]
+  },
+  "schedule-builder.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-2-desktop-owner-monthly.webp",
+        "alt": "Owner Winter Break Coverage template with Save as new template, Update template, Delete template and date preview controls."
+      }
+    ],
+    "supplementals": [
+      "assets/schedule-builder-2-desktop.owner.webp"
+    ]
+  },
+  "schedule-builder.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-2-desktop.owner.webp",
+        "alt": "School Week Coverage saved template, with its default caregiver, weekday hours, and Owner template controls."
+      }
+    ]
+  },
+  "schedule-builder.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-4-desktop.webp",
+        "alt": "Edit Shift in the December private draft for Early dismissal care."
+      }
+    ]
+  },
+  "schedule-builder.5.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-5-desktop.owner.webp",
+        "alt": "December Review Schedule shows one modification, five additions, and a disabled Publish Schedule button."
+      }
+    ]
+  },
+  "caregiver-setup.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-1-desktop.webp",
+        "alt": "Caregivers lists Paid and Unpaid caregivers. Under Childcare scheduling, Sophie Bennett is selected as Default babysitter."
+      }
+    ]
+  },
+  "caregiver-setup.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-2-desktop.webp",
+        "alt": "Manage Sophie Bennett displays Paid Caregiver, Default babysitter, Viewer calendar access and Timesheets controls."
+      }
+    ]
+  },
+  "caregiver-setup.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-2-desktop.webp",
+        "alt": "Manage Sophie Bennett displays Paid Caregiver, Default babysitter, Viewer calendar access and Timesheets controls."
+      }
+    ]
+  },
+  "caregiver-setup.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-1-desktop.webp",
+        "alt": "Caregivers lists Paid and Unpaid caregivers. Under Childcare scheduling, Sophie Bennett is selected as Default babysitter."
+      }
+    ]
+  },
+  "caregiver-setup.5.desktop.owner": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/caregiver-setup-5-desktop.webp",
+        "alt": "The Add an event form has the Babysitter calendar selected and shows the Assigned babysitter selector."
+      }
+    ]
+  },
+  "timesheets.1.desktop.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/caregiver-setup-2-desktop.webp",
+        "alt": "Manage Sophie Bennett displays Paid Caregiver, Default babysitter, Viewer calendar access and Timesheets controls."
+      }
+    ]
+  },
+  "timesheets.2.desktop.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/timesheets-2-desktop.owner.webp",
+        "alt": "Owner Timesheet schedule and disabled email notification settings for the Mitchell Family."
+      }
+    ]
+  },
+  "timesheets.3.desktop.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/caregiver-setup-5-desktop.webp",
+        "alt": "The Add an event form has the Babysitter calendar selected and shows the Assigned babysitter selector."
+      }
+    ],
+    "supplementals": [
+      "assets/timesheets-3-desktop.owner.webp"
+    ]
+  },
+  "timesheets.4.desktop.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/timesheets-4-desktop.owner.webp",
+        "alt": "Sophie’s submitted November 30–December 6 time card with actual hours, Edit timesheet, Approve and Request correction."
+      }
+    ],
+    "supplementals": [
+      "assets/timesheets-4-desktop-owner-adjustments.webp"
+    ]
+  },
+  "timesheets.5.desktop.owner": {
+    "variants": [
+      {
+        "when": "options.timesheets === true",
+        "file": "assets/timesheets-5-desktop.owner.webp",
+        "alt": "Sophie Bennett’s approved period shows recorded actual hours and a payment summary."
+      }
+    ]
+  },
+  "getting-started.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "getting-started.2.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.webp",
+        "alt": "December 2026 Month view on a phone, with Month, 3 Day and Day choices."
+      }
+    ]
+  },
+  "getting-started.3.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-3-mobile.editor.webp",
+        "alt": "Editor Activities on mobile shows Recurring Activities, Babysitter Schedule and Help & Guides."
+      }
+    ]
+  },
+  "getting-started.4.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-4-mobile.editor.webp",
+        "alt": "Emily’s Family settings with available Editor sections and Help & Guides."
+      }
+    ]
+  },
+  "today-home.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.2.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-2-mobile.owner.webp",
+        "alt": "The Today feed scrolled to the Mitchell Family’s upcoming Wednesday and Thursday plans."
+      }
+    ]
+  },
+  "today-home.3.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.4.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-mobile.owner.webp",
+        "alt": "Quick Look showing the Mitchell Family’s plans for December 8 with date navigation."
+      }
+    ]
+  },
+  "today-home.5.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-5-mobile.owner.webp",
+        "alt": "Details for Henry’s soccer practice with category, time, location and an edit action."
+      }
+    ]
+  },
+  "calendar.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.webp",
+        "alt": "December 2026 Month view on a phone, with Month, 3 Day and Day choices."
+      }
+    ],
+    "supplementals": [
+      "assets/calendar-1-mobile-day.webp",
+      "assets/calendar-1-mobile-three-day.webp",
+      "assets/calendar-1-mobile-landscape.webp"
+    ]
+  },
+  "calendar.2.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.webp",
+        "alt": "December 2026 Month view on a phone, with Month, 3 Day and Day choices."
+      }
+    ]
+  },
+  "calendar.3.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-mobile.webp",
+        "alt": "Phone Add Event editor with title, calendar, time, and Save controls."
+      }
+    ]
+  },
+  "calendar.4.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.webp",
+        "alt": "Phone Edit event form for Henry’s soccer practice, with date and time fields and Save changes."
+      }
+    ],
+    "supplementals": [
+      "assets/recurring-activities-3-mobile.webp"
+    ]
+  },
+  "calendar.5.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-5-mobile.webp",
+        "alt": "Winter concert committee details with the Babysitter Needed warning and no caregiver shift assignment."
+      }
+    ],
+    "supplementals": [
+      "assets/calendar-5-mobile-checkbox.webp"
+    ]
+  },
+  "calendar-connections.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-4-mobile.editor.webp",
+        "alt": "Emily’s Family settings with available Editor sections and Help & Guides."
+      }
+    ]
+  },
+  "recurring-activities.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-1-mobile.webp",
+        "alt": "Mobile Add Event with Repeats enabled, weekly days and Repeat settings."
+      }
+    ]
+  },
+  "recurring-activities.2.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-mobile.webp",
+        "alt": "Recurring Activities lists repeating Mitchell Family events by title, schedule, and family members."
+      }
+    ]
+  },
+  "recurring-activities.3.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-3-mobile.webp",
+        "alt": "The recurrence scope prompt offers this event, this and future events, or the entire series."
+      }
+    ]
+  },
+  "family-sharing.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-3-mobile.editor.webp",
+        "alt": "Editor Household panel showing member information and household access without Owner invitation controls."
+      }
+    ]
+  },
+  "family-sharing.3.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-3-mobile.editor.webp",
+        "alt": "Editor Household panel showing member information and household access without Owner invitation controls."
+      }
+    ]
+  },
+  "family-sharing.4.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/family-sharing-3-mobile.editor.webp",
+        "alt": "Editor Household panel showing member information and household access without Owner invitation controls."
+      }
+    ]
+  },
+  "schedule-builder.1.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-3-mobile.editor.webp",
+        "alt": "Editor Activities on mobile shows Recurring Activities, Babysitter Schedule and Help & Guides."
+      }
+    ]
+  },
+  "schedule-builder.2.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-3-mobile.webp",
+        "alt": "Mobile Childcare Schedule Builder notice with Copy Website Address for continuing on a computer."
+      }
+    ]
+  },
+  "schedule-builder.3.mobile.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-3-mobile.webp",
+        "alt": "Mobile Childcare Schedule Builder notice with Copy Website Address for continuing on a computer."
+      }
+    ]
+  },
+  "getting-started.1.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "getting-started.2.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.webp",
+        "alt": "Mitchell Family December Month calendar with color-coded events and Month, Week and Day controls."
+      }
+    ]
+  },
+  "getting-started.3.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-3-desktop.editor.webp",
+        "alt": "Emily’s Editor Activities shows Recurring Activities, Babysitter Schedule and Help & Guides."
+      }
+    ]
+  },
+  "today-home.1.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.2.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-2-desktop.owner.webp",
+        "alt": "Owner Today scrolled to December 9 and 10, showing the family’s upcoming care, school, work and events."
+      }
+    ]
+  },
+  "today-home.3.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.owner.webp",
+        "alt": "Mitchell Family Today on December 8 with morning care, school, work, and the family navigation tabs."
+      }
+    ]
+  },
+  "today-home.4.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-desktop.owner.webp",
+        "alt": "Quick Look showing the Mitchell Family’s plans for December 8 with date navigation."
+      }
+    ]
+  },
+  "today-home.5.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-5-desktop.owner.webp",
+        "alt": "Henry’s soccer event details with date, location, participant, and Edit control."
+      }
+    ]
+  },
+  "calendar.1.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.webp",
+        "alt": "Mitchell Family December Month calendar with color-coded events and Month, Week and Day controls."
+      }
+    ],
+    "supplementals": [
+      "assets/calendar-1-desktop-day.webp"
+    ]
+  },
+  "calendar.2.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.webp",
+        "alt": "Mitchell Family December Month calendar with color-coded events and Month, Week and Day controls."
+      }
+    ]
+  },
+  "calendar.3.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-desktop.webp",
+        "alt": "Add Event form with calendar, title, time, category, participants and recurrence fields."
+      }
+    ]
+  },
+  "calendar.4.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-desktop.webp",
+        "alt": "Edit event for Henry’s recurring soccer practice with event fields and Save changes."
+      }
+    ],
+    "supplementals": [
+      "assets/recurring-activities-3-desktop.webp"
+    ]
+  },
+  "calendar.5.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-5-desktop.webp",
+        "alt": "Winter concert committee event details with the Babysitter Needed warning."
+      }
+    ]
+  },
+  "recurring-activities.1.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-1-desktop.webp",
+        "alt": "Add Event with Repeats enabled, weekly repeat days and Repeat settings."
+      }
+    ]
+  },
+  "recurring-activities.2.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-desktop.webp",
+        "alt": "Desktop Recurring Activities lists the family’s repeating school, sports and childcare events with management controls."
+      }
+    ]
+  },
+  "recurring-activities.3.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-3-desktop.webp",
+        "alt": "Scope choices to apply changes to this event only, this and future events, or the entire series."
+      }
+    ]
+  },
+  "schedule-builder.1.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-1-desktop.webp",
+        "alt": "December private childcare draft with existing shifts, proposals, date navigation, and draft tools."
+      }
+    ]
+  },
+  "schedule-builder.2.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-2-desktop.editor.webp",
+        "alt": "Editor Winter Break Coverage template shows date preview with no save, update or delete template controls."
+      }
+    ]
+  },
+  "schedule-builder.3.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-2-desktop.editor.webp",
+        "alt": "Editor Winter Break Coverage template shows date preview with no save, update or delete template controls."
+      }
+    ],
+    "supplementals": [
+      "assets/schedule-builder-4-desktop.webp"
+    ]
+  },
+  "schedule-builder.4.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-4-desktop.webp",
+        "alt": "Edit Shift in the December private draft for Early dismissal care."
+      }
+    ]
+  },
+  "schedule-builder.5.desktop.editor": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/schedule-builder-5-desktop.owner.webp",
+        "alt": "December Review Schedule shows one modification, five additions, and a disabled Publish Schedule button."
+      }
+    ]
+  },
+  "getting-started.1.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.viewer.webp",
+        "alt": "Read-only Viewer Today for the Mitchell Family, with Quick Look and no Add Event control."
+      }
+    ]
+  },
+  "getting-started.2.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.viewer.webp",
+        "alt": "The read-only December calendar shows color-coded events, Filters, and Month, 3 Day and Day."
+      }
+    ]
+  },
+  "getting-started.3.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-3-mobile.viewer.webp",
+        "alt": "Viewer Activities shows Recurring Activities and Help & Guides."
+      }
+    ]
+  },
+  "getting-started.4.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-4-mobile.editor.webp",
+        "alt": "Emily’s Family settings with available Editor sections and Help & Guides."
+      }
+    ]
+  },
+  "today-home.1.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.viewer.webp",
+        "alt": "Read-only Viewer Today for the Mitchell Family, with Quick Look and no Add Event control."
+      }
+    ]
+  },
+  "today-home.3.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.viewer.webp",
+        "alt": "Read-only Viewer Today for the Mitchell Family, with Quick Look and no Add Event control."
+      }
+    ]
+  },
+  "today-home.4.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-mobile.viewer.webp",
+        "alt": "Household Viewer Quick Look showing permitted Mitchell Family events."
+      }
+    ]
+  },
+  "today-home.5.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.viewer.webp",
+        "alt": "Viewer event details for Henry’s soccer practice show time, location and member without edit controls."
+      }
+    ]
+  },
+  "calendar.1.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.viewer.webp",
+        "alt": "The read-only December calendar shows color-coded events, Filters, and Month, 3 Day and Day."
+      }
+    ]
+  },
+  "calendar.2.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.viewer.webp",
+        "alt": "The read-only December calendar shows color-coded events, Filters, and Month, 3 Day and Day."
+      }
+    ]
+  },
+  "calendar.3.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.viewer.webp",
+        "alt": "The read-only December calendar shows color-coded events, Filters, and Month, 3 Day and Day."
+      }
+    ]
+  },
+  "calendar.4.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.viewer.webp",
+        "alt": "Viewer event details for Henry’s soccer practice show time, location and member without edit controls."
+      }
+    ]
+  },
+  "calendar.5.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.viewer.webp",
+        "alt": "Viewer event details for Henry’s soccer practice show time, location and member without edit controls."
+      }
+    ]
+  },
+  "recurring-activities.1.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-mobile.viewer.webp",
+        "alt": "Viewer Recurring Activities list shows the household’s repeating events with details only."
+      }
+    ]
+  },
+  "recurring-activities.2.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-mobile.viewer.webp",
+        "alt": "Viewer Recurring Activities list shows the household’s repeating events with details only."
+      }
+    ]
+  },
+  "recurring-activities.3.mobile.viewer": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/recurring-activities-2-mobile.viewer.webp",
+        "alt": "Viewer Recurring Activities list shows the household’s repeating events with details only."
+      }
+    ]
+  },
+  "getting-started.1.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.connected.webp",
+        "alt": "Sophie’s Today shows her Mitchell Family shifts and permitted school and family events."
+      }
+    ]
+  },
+  "getting-started.2.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.connected.webp",
+        "alt": "Sophie’s work calendar shows the Mitchell Family schedule available to her."
+      }
+    ]
+  },
+  "getting-started.3.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-3-mobile.connected.webp",
+        "alt": "Sophie’s Mitchell Family timesheet summary compares scheduled and timesheet hours for the current pay period."
+      }
+    ]
+  },
+  "getting-started.4.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/getting-started-4-mobile.connected.webp",
+        "alt": "Sophie’s Settings with her connected Mitchell Family, Help & Guides, and calendar settings."
+      }
+    ]
+  },
+  "today-home.1.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.connected.webp",
+        "alt": "Sophie’s Today shows her Mitchell Family shifts and permitted school and family events."
+      }
+    ]
+  },
+  "today-home.2.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-2-mobile.connected.webp",
+        "alt": "Sophie’s Today feed shows upcoming after-school care on Wednesday and permitted family events."
+      }
+    ]
+  },
+  "today-home.3.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.connected.webp",
+        "alt": "Sophie’s Today shows her Mitchell Family shifts and permitted school and family events."
+      }
+    ]
+  },
+  "today-home.4.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/today-home-4-mobile.connected.webp",
+        "alt": "Sophie’s Finished shifts section with Log Hours for the 9:00 a.m. to noon Mitchell shift."
+      },
+      {
+        "when": "options.timesheets === false",
+        "file": "assets/today-home-4-mobile.connected-quick-look.webp",
+        "alt": "Sophie’s Quick Look shows assigned Mitchell Family shifts in the three-day preview."
+      }
+    ],
+    "supplementals": [
+      "assets/timesheets-2-mobile.connected.webp"
+    ]
+  },
+  "today-home.5.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.calendarEditable !== true",
+        "file": "assets/calendar-4-mobile.connected.webp",
+        "alt": "Sophie taps a read-only family event. The notice identifies the Mitchell Family as its manager."
+      }
+    ]
+  },
+  "calendar.1.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.connected.webp",
+        "alt": "Sophie’s work calendar shows the Mitchell Family schedule available to her."
+      }
+    ]
+  },
+  "calendar.2.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.connected.webp",
+        "alt": "Sophie’s work calendar shows the Mitchell Family schedule available to her."
+      }
+    ]
+  },
+  "calendar.4.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.calendarEditable !== true",
+        "file": "assets/calendar-4-mobile.connected.webp",
+        "alt": "Sophie taps a read-only family event. The notice identifies the Mitchell Family as its manager."
+      }
+    ]
+  },
+  "calendar.5.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.connected.webp",
+        "alt": "Sophie’s work calendar shows the Mitchell Family schedule available to her."
+      }
+    ]
+  },
+  "calendar-connections.1.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-mobile.connected.webp",
+        "alt": "Caregiver Google Calendar settings shows Not connected and the Connect Google button."
+      }
+    ]
+  },
+  "calendar-connections.2.mobile.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-mobile.connected.webp",
+        "alt": "Caregiver Google Calendar settings shows Not connected and the Connect Google button."
+      }
+    ]
+  },
+  "timesheets.1.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-4-mobile.connected.webp",
+        "alt": "Sophie’s timesheet review shows her Mitchell Family shifts and the Review & submit timesheet action."
+      }
+    ]
+  },
+  "timesheets.2.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-2-mobile.connected.webp",
+        "alt": "Sophie’s Edit hours form for the completed December 8 shift, showing scheduled hours, actual time fields, an edited note and Save changes."
+      }
+    ]
+  },
+  "timesheets.3.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-3-mobile.connected.webp",
+        "alt": "Sophie’s Mitchell Family timesheet summary compares scheduled and timesheet hours for the current pay period."
+      }
+    ]
+  },
+  "timesheets.4.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-4-mobile.connected.webp",
+        "alt": "Sophie’s timesheet review shows her Mitchell Family shifts and the Review & submit timesheet action."
+      }
+    ]
+  },
+  "timesheets.5.mobile.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-5-mobile.connected.webp",
+        "alt": "Sophie’s approved Mitchell Family period with already-paid hours and read-only status."
+      }
+    ]
+  },
+  "getting-started.1.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.connected.webp",
+        "alt": "Desktop Today shows Sophie’s assigned care and permitted Mitchell Family events."
+      }
+    ]
+  },
+  "getting-started.2.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.connected.webp",
+        "alt": "Sophie’s desktop work calendar shows the permitted Mitchell Family events and assigned shifts."
+      }
+    ]
+  },
+  "getting-started.3.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-3-desktop.connected.webp",
+        "alt": "Sophie’s desktop Timesheets shows the Mitchell Family pay period and scheduled and timesheet hours."
+      }
+    ]
+  },
+  "getting-started.4.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.connected.webp",
+        "alt": "Sophie’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "today-home.1.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.connected.webp",
+        "alt": "Desktop Today shows Sophie’s assigned care and permitted Mitchell Family events."
+      }
+    ]
+  },
+  "today-home.2.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-2-desktop.connected.webp",
+        "alt": "Desktop caregiver Today scrolled to Sophie’s upcoming shifts and permitted Mitchell Family events."
+      }
+    ]
+  },
+  "today-home.3.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.connected.webp",
+        "alt": "Desktop Today shows Sophie’s assigned care and permitted Mitchell Family events."
+      }
+    ]
+  },
+  "today-home.4.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/today-home-4-desktop.connected.webp",
+        "alt": "Desktop Finished shifts section shows Log Hours for Sophie’s morning Mitchell shift."
+      },
+      {
+        "when": "options.timesheets === false",
+        "file": "assets/today-home-4-desktop.connected-quick-look.webp",
+        "alt": "Sophie’s desktop Quick Look shows assigned Mitchell Family shifts across dates."
+      }
+    ],
+    "supplementals": [
+      "assets/timesheets-2-desktop.connected.webp"
+    ]
+  },
+  "today-home.5.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.calendarEditable !== true",
+        "file": "assets/calendar-4-desktop.connected.webp",
+        "alt": "Sophie taps a read-only family event. The notice identifies the Mitchell Family as its manager."
+      }
+    ]
+  },
+  "calendar.1.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.connected.webp",
+        "alt": "Sophie’s desktop work calendar shows the permitted Mitchell Family events and assigned shifts."
+      }
+    ]
+  },
+  "calendar.2.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.connected.webp",
+        "alt": "Sophie’s desktop work calendar shows the permitted Mitchell Family events and assigned shifts."
+      }
+    ]
+  },
+  "calendar.4.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.calendarEditable !== true",
+        "file": "assets/calendar-4-desktop.connected.webp",
+        "alt": "Sophie taps a read-only family event. The notice identifies the Mitchell Family as its manager."
+      }
+    ]
+  },
+  "calendar.5.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.connected.webp",
+        "alt": "Sophie’s desktop work calendar shows the permitted Mitchell Family events and assigned shifts."
+      }
+    ]
+  },
+  "calendar-connections.1.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.connected.webp",
+        "alt": "Sophie’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "calendar-connections.2.desktop.connected": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.connected.webp",
+        "alt": "Sophie’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "timesheets.1.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-4-desktop.connected.webp",
+        "alt": "Desktop review of Sophie’s current pay period with the Review & submit timesheet control."
+      }
+    ]
+  },
+  "timesheets.2.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-2-desktop.connected.webp",
+        "alt": "Desktop Log Hours shows scheduled and actual times and the Save changes control after an unsaved edit."
+      }
+    ]
+  },
+  "timesheets.3.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-3-desktop.connected.webp",
+        "alt": "Sophie’s desktop Timesheets shows the Mitchell Family pay period and scheduled and timesheet hours."
+      }
+    ]
+  },
+  "timesheets.4.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-4-desktop.connected.webp",
+        "alt": "Desktop review of Sophie’s current pay period with the Review & submit timesheet control."
+      }
+    ]
+  },
+  "timesheets.5.desktop.connected": {
+    "variants": [
+      {
+        "when": "options.timesheets !== false",
+        "file": "assets/timesheets-5-desktop.connected.webp",
+        "alt": "Sophie’s approved November 16–22 period with payment history and a read-only view."
+      }
+    ]
+  },
+  "getting-started.1.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.independent.webp",
+        "alt": "Nina’s Today lists her private work through Thursday and shows Log Hours for the completed Alvarez shift."
+      }
+    ]
+  },
+  "getting-started.2.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.independent.webp",
+        "alt": "Nina’s private client calendar in December, showing client shifts in their family colors."
+      }
+    ]
+  },
+  "getting-started.3.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-4-mobile.independent.webp",
+        "alt": "Nina’s completed Alvarez Family pay period with scheduled and timesheet hours, shift details, and sharing controls."
+      }
+    ]
+  },
+  "getting-started.4.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-1-mobile.independent.webp",
+        "alt": "Nina’s My Families settings lists the Alvarez, Chen and Brooks client families."
+      }
+    ]
+  },
+  "today-home.1.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.independent.webp",
+        "alt": "Nina’s Today lists her private work through Thursday and shows Log Hours for the completed Alvarez shift."
+      }
+    ]
+  },
+  "today-home.2.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-mobile.independent.webp",
+        "alt": "Nina’s Today lists her private work through Thursday and shows Log Hours for the completed Alvarez shift."
+      }
+    ]
+  },
+  "today-home.3.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.independent.webp",
+        "alt": "Nina’s private client calendar in December, showing client shifts in their family colors."
+      }
+    ]
+  },
+  "today-home.4.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-mobile.independent.webp",
+        "alt": "Nina’s Quick Look shows her private client shifts with date navigation."
+      }
+    ],
+    "supplementals": [
+      "assets/today-home-1-mobile.independent.webp"
+    ]
+  },
+  "today-home.5.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.independent.webp",
+        "alt": "Nina’s Edit work shift form shows client, hours, repeat options, notes, and Delete shift."
+      }
+    ]
+  },
+  "calendar.1.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.independent.webp",
+        "alt": "Nina’s private client calendar in December, showing client shifts in their family colors."
+      }
+    ]
+  },
+  "calendar.2.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-mobile.independent.webp",
+        "alt": "Nina’s private client calendar in December, showing client shifts in their family colors."
+      }
+    ]
+  },
+  "calendar.3.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-mobile.independent.webp",
+        "alt": "Add shift form for selecting a client family, setting dates and times, and adding shift notes."
+      }
+    ]
+  },
+  "calendar.4.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-mobile.independent.webp",
+        "alt": "Nina’s Edit work shift form shows client, hours, repeat options, notes, and Delete shift."
+      }
+    ]
+  },
+  "calendar.5.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-4-mobile.independent.webp",
+        "alt": "Nina’s completed Alvarez Family pay period with scheduled and timesheet hours, shift details, and sharing controls."
+      }
+    ]
+  },
+  "calendar-connections.1.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-mobile.independent.webp",
+        "alt": "Nina’s Google Calendar settings shows the disconnected state and Connect Google for personal work-shift delivery."
+      }
+    ]
+  },
+  "calendar-connections.2.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-mobile.independent.webp",
+        "alt": "Nina’s Google Calendar settings shows the disconnected state and Connect Google for personal work-shift delivery."
+      }
+    ]
+  },
+  "timesheets.1.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-1-mobile.independent.webp",
+        "alt": "Nina’s My Families settings lists the Alvarez, Chen and Brooks client families."
+      }
+    ]
+  },
+  "timesheets.2.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-2-mobile.independent.webp",
+        "alt": "Edit family contact for the Alvarez Family with weekly Timesheet schedule and current and next pay periods."
+      }
+    ]
+  },
+  "timesheets.3.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-mobile.independent.webp",
+        "alt": "Add shift form for selecting a client family, setting dates and times, and adding shift notes."
+      }
+    ]
+  },
+  "timesheets.4.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-4-mobile.independent.webp",
+        "alt": "Nina’s completed Alvarez Family pay period with scheduled and timesheet hours, shift details, and sharing controls."
+      }
+    ],
+    "supplementals": [
+      "assets/timesheets-4-mobile.independent-log-hours.webp"
+    ]
+  },
+  "timesheets.5.mobile.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-5-mobile.independent.webp",
+        "alt": "Private client timesheet sharing menu showing Download PDF alongside Review & send timesheet."
+      }
+    ]
+  },
+  "getting-started.1.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.independent.webp",
+        "alt": "Nina’s desktop Today lists her private client shifts and the completed Alvarez shift."
+      }
+    ]
+  },
+  "getting-started.2.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.independent.webp",
+        "alt": "Nina’s desktop work calendar shows private Alvarez, Chen and Brooks shifts."
+      }
+    ]
+  },
+  "getting-started.3.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-4-desktop.independent.webp",
+        "alt": "Nina’s Alvarez Family review shows both adjusted shifts, totals and the sharing action."
+      }
+    ]
+  },
+  "getting-started.4.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.independent.webp",
+        "alt": "Nina’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "today-home.1.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.independent.webp",
+        "alt": "Nina’s desktop Today lists her private client shifts and the completed Alvarez shift."
+      }
+    ]
+  },
+  "today-home.2.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-1-desktop.independent.webp",
+        "alt": "Nina’s desktop Today lists her private client shifts and the completed Alvarez shift."
+      }
+    ]
+  },
+  "today-home.3.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.independent.webp",
+        "alt": "Nina’s desktop work calendar shows private Alvarez, Chen and Brooks shifts."
+      }
+    ]
+  },
+  "today-home.4.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/today-home-4-desktop.independent.webp",
+        "alt": "Nina’s desktop Quick Look shows her private client shifts across dates."
+      }
+    ]
+  },
+  "today-home.5.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-desktop.independent.webp",
+        "alt": "Desktop Edit work shift for the Alvarez Family with scheduled times, repeat settings and notes."
+      }
+    ]
+  },
+  "calendar.1.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.independent.webp",
+        "alt": "Nina’s desktop work calendar shows private Alvarez, Chen and Brooks shifts."
+      }
+    ]
+  },
+  "calendar.2.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-1-desktop.independent.webp",
+        "alt": "Nina’s desktop work calendar shows private Alvarez, Chen and Brooks shifts."
+      }
+    ]
+  },
+  "calendar.3.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-desktop.independent.webp",
+        "alt": "Desktop New work shift form with the client family, start, end and recurrence controls."
+      }
+    ]
+  },
+  "calendar.4.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-4-desktop.independent.webp",
+        "alt": "Desktop Edit work shift for the Alvarez Family with scheduled times, repeat settings and notes."
+      }
+    ]
+  },
+  "calendar.5.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-4-desktop.independent.webp",
+        "alt": "Nina’s Alvarez Family review shows both adjusted shifts, totals and the sharing action."
+      }
+    ]
+  },
+  "calendar-connections.1.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.independent.webp",
+        "alt": "Nina’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "calendar-connections.2.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.independent.webp",
+        "alt": "Nina’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "timesheets.1.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-connections-2-desktop.independent.webp",
+        "alt": "Nina’s desktop caregiver Google Calendar settings show Not connected and Connect Google."
+      }
+    ]
+  },
+  "timesheets.2.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-2-desktop.independent.webp",
+        "alt": "Alvarez Family contact settings show the weekly schedule and start date."
+      }
+    ]
+  },
+  "timesheets.3.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/calendar-3-desktop.independent.webp",
+        "alt": "Desktop New work shift form with the client family, start, end and recurrence controls."
+      }
+    ]
+  },
+  "timesheets.4.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-4-desktop.independent.webp",
+        "alt": "Nina’s Alvarez Family review shows both adjusted shifts, totals and the sharing action."
+      }
+    ]
+  },
+  "timesheets.5.desktop.independent": {
+    "variants": [
+      {
+        "when": "always",
+        "file": "assets/timesheets-5-desktop.independent.webp",
+        "alt": "More options on the independent caregiver timesheet with Download PDF."
+      }
+    ]
+  }
+}

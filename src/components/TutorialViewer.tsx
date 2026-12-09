@@ -2,8 +2,9 @@ import { useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardCheck, Copy, Edit3, Heart, Home, Monitor, Repeat, RotateCcw, Settings, ShieldCheck, UserRound, SlidersHorizontal, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { HelpGuide, TutorialAction, TutorialIcon } from "@/lib/help-guides";
+import type { HelpScreenshot } from "@/lib/help-screenshots";
 import { cn } from "@/lib/utils";
 
 const icons = {
@@ -25,6 +26,24 @@ const icons = {
 } satisfies Record<TutorialIcon, typeof Home>;
 
 export const tutorialIcons = icons;
+
+function TutorialScreenshot({ screenshot, label = "Screenshot" }: { screenshot: HelpScreenshot; label?: string }) {
+  return <Dialog>
+    <DialogTrigger asChild>
+      <button type="button" className="mb-4 max-w-full rounded-xl focus-visible:outline-2 focus-visible:outline-ring" aria-label={`Enlarge ${label.toLowerCase()}: ${screenshot.alt}`}>
+        <img src={screenshot.src} alt={screenshot.alt} width={screenshot.width} height={screenshot.height} loading="lazy" decoding="async"
+          style={screenshot.crop ? { objectPosition: screenshot.crop } : undefined}
+          className="max-h-[min(55dvh,26rem)] w-auto max-w-full rounded-xl border border-border-soft bg-card object-contain shadow-soft" />
+      </button>
+    </DialogTrigger>
+    <DialogContent mobileViewportSafe className="max-h-[90dvh] overflow-y-auto sm:max-w-[min(94vw,80rem)]">
+      <DialogHeader><DialogTitle>{label}</DialogTitle><DialogDescription>{screenshot.alt}</DialogDescription></DialogHeader>
+      <img src={screenshot.src} alt={screenshot.alt} width={screenshot.width} height={screenshot.height} decoding="async"
+        style={screenshot.crop ? { objectPosition: screenshot.crop } : undefined}
+        className="mx-auto max-h-[75dvh] w-auto max-w-full object-contain" />
+    </DialogContent>
+  </Dialog>;
+}
 
 export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
   guide: HelpGuide;
@@ -57,12 +76,19 @@ export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
     <div className="min-h-0 flex-1 overflow-y-auto pr-1">
       <section className="flex min-h-64 flex-col items-center justify-center rounded-2xl bg-surface-muted/60 px-4 py-5 text-center sm:px-5" aria-live="polite">
         {current.screenshot
-          ? <img key={current.screenshot.src} src={current.screenshot.src} alt={current.screenshot.alt} loading="eager" decoding="async"
-              style={current.screenshot.crop ? { objectPosition: current.screenshot.crop } : undefined}
-              className="mb-4 max-h-[min(55dvh,26rem)] w-full rounded-xl border border-border-soft bg-card object-contain shadow-soft" />
+          ? <TutorialScreenshot key={current.screenshot.src} screenshot={current.screenshot} />
           : <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-card text-primary shadow-soft"><Icon className="size-6" aria-hidden /></span>}
         <h3 className="text-xl font-bold">{current.heading}</h3>
         <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{current.description}</p>
+        {current.supplementalScreenshots?.length ? <details className="mt-4 w-full">
+          <summary className="cursor-pointer text-sm font-semibold">Supporting examples</summary>
+          <div className="mt-3 flex flex-col items-center">
+            {current.supplementalScreenshots.map(shot => <div key={shot.src}>
+              <p className="mb-2 text-sm text-muted-foreground">{shot.width > shot.height && shot.height < 500 ? "Landscape five-day example" : "Supporting reference"}</p>
+              <TutorialScreenshot screenshot={shot} label="Supporting example" />
+            </div>)}
+          </div>
+        </details> : null}
         {current.action ? <Button type="button" variant="outline" className="mt-5 whitespace-normal" disabled={current.action === "replay-tour" && !onReplayTour} onClick={() => void runAction(current.action!)}>
           {current.action === "copy-website" ? <><Copy className="size-4" aria-hidden />Copy Website Address</> : <><RotateCcw className="size-4" aria-hidden />Replay App Introduction</>}
         </Button> : null}

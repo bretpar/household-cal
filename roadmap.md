@@ -90,3 +90,9 @@
 - [x] Define full-height Quick Look grid and stable scoped warm windows; reuse safe loaded data during background range extension, preserve Calendar fences; draft only, no QA/publishing
 - [x] Add household-only OFC event Babysitter Needed metadata and shared calendar indicators; leave unpublished
 - [x] Fix legacy unassigned childcare edits, strict desktop time parsing, exact Log Hours links and fully paid caregiver entry locks; leave unpublished
+
+## Current screenshot integration
+- [x] Compare authoritative spreadsheet with ZIP; preserve all mappings and original images.
+- [x] Integrate 118 unique screenshots, 219 illustrated slots and supporting references.
+- [x] Apply supplied wording corrections without changing guide IDs or slide counts.
+- [x] Verify focused mapping rules (13 passed) and compilation; keep integration unpublished.

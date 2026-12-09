@@ -44,7 +44,7 @@ describe("Help & Guides tutorial library", () => {
 
   it("describes portrait views and the landscape five-day timeline on mobile", () => {
     const mobile = text("owner", "mobile");
-    expect(mobile).toContain("Month, 3-Day or Day");
+    expect(mobile).toContain("Month, 3 Day or Day");
     expect(mobile).toContain("five-day timeline");
     expect(text("owner")).toContain("does not create a caregiver shift");
     expect(text("viewer")).not.toContain("Babysitter Needed");
@@ -64,9 +64,7 @@ describe("Help & Guides tutorial library", () => {
     expect(calendarText).not.toContain("family-member");
   });
 
-  it("leaves screenshot slots unconfigured rather than displaying placeholders", () => {
-    for (const audience of ["owner", "editor", "viewer", "connected", "independent", "both"] as const) {
-      expect(helpGuidesFor(audience).every(guide => guide.slides.every(slide => slide.screenshot === undefined))).toBe(true);
-    }
+  it("keeps unmapped combined-caregiver slots on icon/text rather than borrowing another role", () => {
+    expect(helpGuidesFor("both").every(guide => guide.slides.every(slide => slide.screenshot === undefined))).toBe(true);
   });
 });
