@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ClipboardCheck, Copy, Edit3, Heart, Home, Monitor, Repeat, RotateCcw, Settings, ShieldCheck, UserRound, SlidersHorizontal, Sparkles, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,13 +27,24 @@ const icons = {
 
 export const tutorialIcons = icons;
 
-function TutorialScreenshot({ screenshot, label = "Screenshot" }: { screenshot: HelpScreenshot; label?: string }) {
+const preloaded = new Map<string, HTMLImageElement>();
+function preload(src: string, high = false) {
+  if (typeof window === "undefined" || preloaded.has(src)) return;
+  const img = new Image();
+  if (high) (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = "high";
+  img.decoding = "async";
+  img.src = src;
+  preloaded.set(src, img);
+}
+
+function TutorialScreenshot({ screenshot, label = "Screenshot", primary = false }: { screenshot: HelpScreenshot; label?: string; primary?: boolean }) {
   return <Dialog>
     <DialogTrigger asChild>
-      <button type="button" className="mb-4 max-w-full rounded-xl focus-visible:outline-2 focus-visible:outline-ring" aria-label={`Enlarge ${label.toLowerCase()}: ${screenshot.alt}`}>
-        <img src={screenshot.src} alt={screenshot.alt} width={screenshot.width} height={screenshot.height} loading="lazy" decoding="async"
-          style={screenshot.crop ? { objectPosition: screenshot.crop } : undefined}
-          className="max-h-[min(55dvh,26rem)] w-auto max-w-full rounded-xl border border-border-soft bg-card object-contain shadow-soft" />
+      <button type="button" className={cn("flex max-w-full items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-ring", primary ? "h-full w-full" : "mb-3")} aria-label={`Enlarge ${label.toLowerCase()}: ${screenshot.alt}`}>
+        <img src={screenshot.src} alt={screenshot.alt} width={screenshot.width} height={screenshot.height} loading={primary ? "eager" : "lazy"} decoding="async"
+          {...(primary ? { fetchPriority: "high" as const } : {})}
+          style={{ aspectRatio: `${screenshot.width} / ${screenshot.height}`, ...(screenshot.crop ? { objectPosition: screenshot.crop } : {}) }}
+          className={cn("w-auto max-w-full rounded-lg border border-border-soft bg-card object-contain", primary ? "max-h-full" : "max-h-[min(45dvh,24rem)]")} />
       </button>
     </DialogTrigger>
     <DialogContent mobileViewportSafe className="max-h-[90dvh] overflow-y-auto sm:max-w-[min(94vw,80rem)]">
@@ -52,6 +63,14 @@ export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
   onReplayTour?: (() => void) | null;
 }) {
   const [index, setIndex] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+    for (let i = index; i <= index + 2 && i < guide.slides.length; i++) {
+      const shot = guide.slides[i]?.screenshot;
+      if (shot) preload(shot.src, i === index);
+    }
+  }, [index, guide.slides]);
   const current = guide.slides[index] ?? guide.slides[0];
   if (!current) return null;
   const Icon = icons[current.icon];
@@ -68,33 +87,33 @@ export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
       toast.error("Could not copy the address. www.ourfamilycalendar.com");
     }
   };
-  return <div className="flex min-h-0 flex-1 flex-col gap-4">
-    <DialogHeader>
-      <DialogTitle>{guide.title}</DialogTitle>
-      <DialogDescription>{guide.summary}</DialogDescription>
+  return <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <DialogHeader className="space-y-0 pr-8 text-left">
+      <DialogTitle className="text-base">{guide.title}</DialogTitle>
+      <DialogDescription className="sr-only">{guide.summary}</DialogDescription>
     </DialogHeader>
-    <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-      <section className="flex min-h-64 flex-col items-center justify-center rounded-2xl bg-surface-muted/60 px-4 py-5 text-center sm:px-5" aria-live="polite">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+      <section key={index} className="flex min-h-full flex-col items-center text-center" aria-live="polite">
         {current.screenshot
-          ? <TutorialScreenshot key={current.screenshot.src} screenshot={current.screenshot} />
-          : <span className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-card text-primary shadow-soft"><Icon className="size-6" aria-hidden /></span>}
-        <h3 className="text-xl font-bold">{current.heading}</h3>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{current.description}</p>
-        {current.supplementalScreenshots?.length ? <details className="mt-4 w-full">
+          ? <div className="flex h-[min(58dvh,34rem)] w-full shrink-0 items-center justify-center"><TutorialScreenshot key={current.screenshot.src} screenshot={current.screenshot} primary /></div>
+          : <span className="my-3 flex size-12 items-center justify-center rounded-2xl bg-surface-muted text-primary"><Icon className="size-6" aria-hidden /></span>}
+        <h3 className="mt-2 text-lg font-bold leading-snug">{current.heading}</h3>
+        <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted-foreground">{current.description}</p>
+        {current.supplementalScreenshots?.length ? <details className="mt-2 w-full">
           <summary className="cursor-pointer text-sm font-semibold">Supporting examples</summary>
-          <div className="mt-3 flex flex-col items-center">
+          <div className="mt-2 flex flex-col items-center">
             {current.supplementalScreenshots.map(shot => <div key={shot.src}>
-              <p className="mb-2 text-sm text-muted-foreground">{shot.width > shot.height && shot.height < 500 ? "Landscape five-day example" : "Supporting reference"}</p>
+              <p className="mb-1 text-sm text-muted-foreground">{shot.width > shot.height && shot.height < 500 ? "Landscape five-day example" : "Supporting reference"}</p>
               <TutorialScreenshot screenshot={shot} label="Supporting example" />
             </div>)}
           </div>
         </details> : null}
-        {current.action ? <Button type="button" variant="outline" className="mt-5 whitespace-normal" disabled={current.action === "replay-tour" && !onReplayTour} onClick={() => void runAction(current.action!)}>
+        {current.action ? <Button type="button" variant="outline" className="mt-3 whitespace-normal" disabled={current.action === "replay-tour" && !onReplayTour} onClick={() => void runAction(current.action!)}>
           {current.action === "copy-website" ? <><Copy className="size-4" aria-hidden />Copy Website Address</> : <><RotateCcw className="size-4" aria-hidden />Replay App Introduction</>}
         </Button> : null}
       </section>
     </div>
-    <div className="shrink-0 space-y-3">
+    <div className="shrink-0 space-y-2 border-t border-border-soft pt-2">
       <div className="flex items-center justify-center gap-3">
         <span className="text-xs font-semibold text-muted-foreground">{index + 1} of {guide.slides.length}</span>
         <div className="flex items-center gap-1.5" aria-label={`Slide ${index + 1} of ${guide.slides.length}`}>
