@@ -31,6 +31,7 @@ import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedFamilyRouteImport } from './routes/_authenticated/family'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedPreferencesRouteImport } from './routes/_authenticated/preferences'
+import { Route as AuthenticatedSecureAccountRouteImport } from './routes/_authenticated/secure-account'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedTimesheetRouteImport } from './routes/_authenticated/timesheet'
 import { Route as AuthenticatedTodayRouteImport } from './routes/_authenticated/today'
@@ -169,6 +170,12 @@ const AuthenticatedPreferencesRoute =
   AuthenticatedPreferencesRouteImport.update({
     id: '/preferences',
     path: '/preferences',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSecureAccountRoute =
+  AuthenticatedSecureAccountRouteImport.update({
+    id: '/secure-account',
+    path: '/secure-account',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
@@ -333,6 +340,7 @@ export interface FileRoutesByFullPath {
   '/family': typeof AuthenticatedFamilyRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/preferences': typeof AuthenticatedPreferencesRoute
+  '/secure-account': typeof AuthenticatedSecureAccountRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/timesheet': typeof AuthenticatedTimesheetRoute
   '/today': typeof AuthenticatedTodayRoute
@@ -380,6 +388,7 @@ export interface FileRoutesByTo {
   '/family': typeof AuthenticatedFamilyRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
   '/preferences': typeof AuthenticatedPreferencesRoute
+  '/secure-account': typeof AuthenticatedSecureAccountRoute
   '/settings': typeof AuthenticatedSettingsRoute
   '/timesheet': typeof AuthenticatedTimesheetRoute
   '/today': typeof AuthenticatedTodayRoute
@@ -430,6 +439,7 @@ export interface FileRoutesById {
   '/_authenticated/family': typeof AuthenticatedFamilyRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/preferences': typeof AuthenticatedPreferencesRoute
+  '/_authenticated/secure-account': typeof AuthenticatedSecureAccountRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/timesheet': typeof AuthenticatedTimesheetRoute
   '/_authenticated/today': typeof AuthenticatedTodayRoute
@@ -479,6 +489,7 @@ export interface FileRouteTypes {
     | '/family'
     | '/onboarding'
     | '/preferences'
+    | '/secure-account'
     | '/settings'
     | '/timesheet'
     | '/today'
@@ -526,6 +537,7 @@ export interface FileRouteTypes {
     | '/family'
     | '/onboarding'
     | '/preferences'
+    | '/secure-account'
     | '/settings'
     | '/timesheet'
     | '/today'
@@ -575,6 +587,7 @@ export interface FileRouteTypes {
     | '/_authenticated/family'
     | '/_authenticated/onboarding'
     | '/_authenticated/preferences'
+    | '/_authenticated/secure-account'
     | '/_authenticated/settings'
     | '/_authenticated/timesheet'
     | '/_authenticated/today'
@@ -793,6 +806,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPreferencesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/secure-account': {
+      id: '/_authenticated/secure-account'
+      path: '/secure-account'
+      fullPath: '/secure-account'
+      preLoaderRoute: typeof AuthenticatedSecureAccountRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/settings': {
       id: '/_authenticated/settings'
       path: '/settings'
@@ -1003,6 +1023,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedFamilyRoute: typeof AuthenticatedFamilyRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedPreferencesRoute: typeof AuthenticatedPreferencesRoute
+  AuthenticatedSecureAccountRoute: typeof AuthenticatedSecureAccountRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedTimesheetRoute: typeof AuthenticatedTimesheetRoute
   AuthenticatedTodayRoute: typeof AuthenticatedTodayRoute
@@ -1017,6 +1038,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedFamilyRoute: AuthenticatedFamilyRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedPreferencesRoute: AuthenticatedPreferencesRoute,
+  AuthenticatedSecureAccountRoute: AuthenticatedSecureAccountRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedTimesheetRoute: AuthenticatedTimesheetRoute,
   AuthenticatedTodayRoute: AuthenticatedTodayRoute,

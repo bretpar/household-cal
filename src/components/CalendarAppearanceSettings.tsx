@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { AddAppleCalendarDialog, AppleCalendarControls } from "@/components/AppleCalendarSubscriptions";
+import { useIsGuestAccount } from "@/components/GuestAccess";
 import { GoogleAccountSettings, GoogleCalendarControls, GoogleCalendarDialog } from "@/components/CalendarSyncSettings";
 import {
   Dialog,
@@ -56,6 +57,8 @@ import { cn } from "@/lib/utils";
 export function CalendarAppearanceSettings({ onboarding = false }: { onboarding?: boolean }) {
   const queryClient = useQueryClient();
   const { sources, canEdit, isOwner } = useCalendar();
+  // Guests (unverified) never see external calendar connections; the server refuses them too.
+  const externalAllowed = useIsGuestAccount() === false;
   const updateCalendarMode = useServerFn(setCalendarDisplayMode);
   const updateAppleMode = useServerFn(updateIcsSubscriptionDisplayMode);
   const updateCalendarLook = useServerFn(setCalendarAppearance);
@@ -446,13 +449,13 @@ export function CalendarAppearanceSettings({ onboarding = false }: { onboarding?
         })}
       </div>
       <div className="space-y-3 pt-1">
-        {!onboarding ? <GoogleAccountSettings /> : null}
+        {!onboarding && externalAllowed ? <GoogleAccountSettings /> : null}
         {onboarding && isOwner ? (
           <div className="grid gap-2">
             <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setCreateOfcOpen(true)}><CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />Create an OFC Calendar</Button>
-            <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setGoogleAddMode("create")}><CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />Create a Google Calendar</Button>
-            <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setGoogleAddMode("existing")}><Link2 className="h-4 w-4 shrink-0" aria-hidden />Connect an Existing Google Calendar</Button>
-            <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setAppleAddOpen(true)}><Apple className="h-4 w-4 shrink-0" aria-hidden />Subscribe to an Apple / iCloud Calendar</Button>
+            {externalAllowed ? <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setGoogleAddMode("create")}><CalendarPlus className="h-4 w-4 shrink-0" aria-hidden />Create a Google Calendar</Button> : null}
+            {externalAllowed ? <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setGoogleAddMode("existing")}><Link2 className="h-4 w-4 shrink-0" aria-hidden />Connect an Existing Google Calendar</Button> : null}
+            {externalAllowed ? <Button variant="outline" className="h-auto min-h-11 justify-start whitespace-normal py-3 text-left" onClick={() => setAppleAddOpen(true)}><Apple className="h-4 w-4 shrink-0" aria-hidden />Subscribe to an Apple / iCloud Calendar</Button> : null}
           </div>
         ) : null}
         {!onboarding && canEdit ? (
@@ -469,7 +472,7 @@ export function CalendarAppearanceSettings({ onboarding = false }: { onboarding?
                   <CalendarPlus className="h-4 w-4" aria-hidden /> Create OFC calendar
                 </Button>
               ) : null}
-              {isOwner ? (
+              {isOwner && externalAllowed ? (
                 <>
                   <Button variant="ghost" className="w-full justify-start" onClick={() => { setAddMenuOpen(false); setGoogleAddMode("existing"); }}>
                     <Link2 className="h-4 w-4" aria-hidden /> Connect existing Google calendar
@@ -484,9 +487,9 @@ export function CalendarAppearanceSettings({ onboarding = false }: { onboarding?
                   <FileUp className="h-4 w-4" aria-hidden /> Import calendar file
                 </Button>
               ) : null}
-              <Button variant="ghost" className="w-full justify-start" onClick={() => { setAddMenuOpen(false); setAppleAddOpen(true); }}>
+              {externalAllowed ? <Button variant="ghost" className="w-full justify-start" onClick={() => { setAddMenuOpen(false); setAppleAddOpen(true); }}>
                 <Apple className="h-4 w-4" aria-hidden /> Add Apple subscription
-              </Button>
+              </Button> : null}
             </PopoverContent>
           </Popover>
         ) : null}

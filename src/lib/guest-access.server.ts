@@ -16,15 +16,14 @@ export function guestCaptchaSiteKey(): string | null {
   return process.env["GUEST_CAPTCHA_SITE_KEY"]?.trim() || null;
 }
 
-type AdminLike = { auth: { admin: { getUserById: (id: string) => Promise<{ data: { user: { is_anonymous?: boolean } | null }; error: unknown }> } } };
+type AdminLike = import("./account-verification.server").VerificationDb;
 
-/** True when Auth reports the account as anonymous. Fails closed on lookup errors. */
+/** Server-decided guest status (see account-verification.server). Fails closed. */
 export async function isGuestUser(userId: string, claims?: Record<string, unknown>, admin?: AdminLike): Promise<boolean> {
-  if (claims?.["is_anonymous"] === true) return true;
   const db = admin ?? ((await import("@/integrations/supabase/client.server")).supabaseAdmin as unknown as AdminLike);
-  const { data, error } = await db.auth.admin.getUserById(userId);
-  if (error || !data.user) throw new Error("Could not verify account status. Please try again.");
-  return data.user.is_anonymous === true;
+  const { resolveGuest } = await import("./account-verification.server");
+  const guest = await resolveGuest(db, userId);
+  return guest || claims?.["is_anonymous"] === true;
 }
 
 export class GuestRestrictedError extends Error {

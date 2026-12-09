@@ -1,4 +1,4 @@
--- PROPOSED, NOT APPLIED. Guest (anonymous) account restrictions, Phase 1.
+-- PROPOSED, NOT APPLIED. Guest (anonymous) account restrictions, Phase 1 (reviewed for Phase 2 conversion).
 -- Apply only after separate approval (one Cloud database serves preview and production).
 -- Guest status is read from auth.users.is_anonymous (written only by Auth), not profiles,
 -- email_confirmed_at or the authenticated role. Service-role handlers are guarded in app code
@@ -6,7 +6,12 @@
 
 CREATE OR REPLACE FUNCTION public.is_guest_account(_uid uuid DEFAULT auth.uid())
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT COALESCE((SELECT u.is_anonymous FROM auth.users u WHERE u.id = _uid), true)
+  -- Guest = anonymous, or a former guest whose server verification is not recorded yet.
+  -- Matches guestStateOf() in src/lib/account-verification.server.ts. Existing accounts have
+  -- neither marker, so they are unaffected.
+  SELECT COALESCE((SELECT u.is_anonymous
+      OR (COALESCE(u.raw_app_meta_data->>'ofc_guest', '') = 'true' AND u.raw_app_meta_data->>'ofc_verified_at' IS NULL)
+    FROM auth.users u WHERE u.id = _uid), true)
 $$;
 REVOKE ALL ON FUNCTION public.is_guest_account(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.is_guest_account(uuid) TO authenticated, service_role;

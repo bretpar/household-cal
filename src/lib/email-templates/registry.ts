@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 
+import { template as accountVerificationTemplate } from './account-verification'
 import { template as calendarSummaryTemplate } from './calendar-summary'
 import { template as householdInvitationTemplate } from './household-invitation'
 import {
@@ -25,6 +26,7 @@ export interface TemplateEntry {
  */
 export const TEMPLATES: Record<string, TemplateEntry> = {
   'household-invitation': householdInvitationTemplate,
+  'account-verification': accountVerificationTemplate,
   'calendar-summary': calendarSummaryTemplate,
   'timesheet-ready': timesheetReady,
   'timesheet-reminder': timesheetReminder,

@@ -11,6 +11,7 @@ import {
 
 
 import { AccountDeletion } from "@/components/AccountDeletion";
+import { AccountVerificationStatus, VerifiedOnly, useIsGuestAccount } from "@/components/GuestAccess";
 import { AppShell } from "@/components/AppShell";
 import { ParentOnly } from "@/components/CaregiverGate";
 import { CalendarAppearanceSettings } from "@/components/CalendarAppearanceSettings";
@@ -80,6 +81,7 @@ function FamilyPageRoute() {
 
 function FamilyPage() {
   const { family, role, isOwner } = useCalendar();
+  const guest = useIsGuestAccount();
   const timesheets = useTimesheetsStatus();
 
 
@@ -107,13 +109,13 @@ function FamilyPage() {
           <EventCategorySettings />
         </SettingsSection>
 
-        <SettingsSection
+        <VerifiedOnly><SettingsSection
           title="Notifications / Emails"
           description="Schedule helpful calendar summaries"
           icon={<BellRing className="h-5 w-5" aria-hidden />}
         >
           <EmailSummarySettings />
-        </SettingsSection>
+        </SettingsSection></VerifiedOnly>
 
         <SettingsSection
           title="Household"
@@ -121,15 +123,15 @@ function FamilyPage() {
           icon={<House className="h-5 w-5" aria-hidden />}
         >
           <FamilyMemberSettings scope="family" />
-          <HouseholdAccess />
+          <VerifiedOnly><HouseholdAccess /></VerifiedOnly>
         </SettingsSection>
 
-        {isOwner ? <Link to="/activities" search={{ tab: "caregivers" }} className="flex items-center gap-3 rounded-2xl border border-border-soft bg-card p-4 text-sm shadow-soft hover:bg-secondary">
+        {isOwner && !guest ? <Link to="/activities" search={{ tab: "caregivers" }} className="flex items-center gap-3 rounded-2xl border border-border-soft bg-card p-4 text-sm shadow-soft hover:bg-secondary">
           <Heart className="h-5 w-5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1"><span className="block font-bold">Caregivers</span><span className="block text-muted-foreground">Caregiver profiles, access, timesheets and childcare scheduling now live in Activities.</span></span>
         </Link> : null}
 
-        {isOwner ? (
+        {isOwner && guest === false ? (
           <SettingsSection
             title="Timesheets"
             description="Pay periods and timesheet emails"
@@ -160,13 +162,16 @@ function FamilyPage() {
               {role ? ROLE_LABEL[role] ?? role : "Household member"}
             </p>
           </div>
-          <ChangePasswordDialog />
+          <AccountVerificationStatus />
+          <VerifiedOnly><ChangePasswordDialog /></VerifiedOnly>
           <AccountDeletion />
-          <GoogleCalendarMaintenance>
-            <BuildDiagnostics />
-            <CaregiverVisibilityDiagnostic />
-            <DeveloperTools />
-          </GoogleCalendarMaintenance>
+          <VerifiedOnly>
+            <GoogleCalendarMaintenance>
+              <BuildDiagnostics />
+              <CaregiverVisibilityDiagnostic />
+              <DeveloperTools />
+            </GoogleCalendarMaintenance>
+          </VerifiedOnly>
         </SettingsSection>
 
 
