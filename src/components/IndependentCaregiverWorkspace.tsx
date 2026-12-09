@@ -94,7 +94,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 60000); return () => window.clearInterval(id); }, []);
   const [view, setView] = useState<"month" | "week" | "day">("month");
-  // Apply the saved default view (Month, 3-Day or Day) once it loads.
+  // Apply the saved default once, unless a manual selection already initialized the view.
   const { defaultView } = useDefaultCalendarView();
   const appliedDefaultView = useRef(false);
   useLayoutEffect(() => {
@@ -102,6 +102,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     appliedDefaultView.current = true;
     setView(defaultView);
   }, [defaultView]);
+  const selectView = (next: "month" | "week" | "day") => {
+    appliedDefaultView.current = true;
+    setView(next);
+  };
   const mode = phoneLandscape ? "week" : view;
   const [shiftForm, setShiftFormState] = useState<ShiftForm | null>(null);
   const [clientForm, setClientForm] = useState<{ id?: string; name: string; email: string; color: CaregiverClient["color"]; schedule: ContactScheduleDraft; scheduleTouched?: boolean; expectedSchedule?: { frequency: string | null; anchor_date: string | null } } | null>(null);
@@ -384,7 +388,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const canAddConnectedEvent = households.some(h => h.calendar_editable);
   const familyFilter = <Select value={selectedFamily ?? "all"} onValueChange={family => setSelectedFamily(family === "all" ? null : family)}><SelectTrigger aria-label="Calendar family" className="w-full shrink-0 sm:w-64"><SelectValue placeholder="All Families" /></SelectTrigger><SelectContent><SelectItem value="all">All Families</SelectItem>{households.map(h => <SelectItem key={h.family_id} value={`household:${h.family_id}`}>{h.name}</SelectItem>)}{clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>;
   const todayFilter = <Popover><PopoverTrigger asChild><Button variant="outline" className={cn("relative size-11 shrink-0 rounded-full p-0", selectedFamily && "border-primary bg-accent text-primary")} aria-label={selectedFamily ? "Calendar family filter — active" : "Calendar family filter"}><SlidersHorizontal aria-hidden />{selectedFamily && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button></PopoverTrigger><PopoverContent align="end" className="w-auto max-w-[calc(100vw-2rem)] rounded-2xl p-3">{familyFilter}</PopoverContent></Popover>;
-  const calendarViewControls = <div role="group" aria-label="Calendar view" className="flex gap-1">{(["month", "week", "day"] as const).map(v => <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" onClick={() => { if (visibleMonth) setAnchor(visibleMonth); setVisibleMonth(null); setView(v); }}>{v === "week" && isMobile ? "3 Day" : `${v[0]?.toUpperCase()}${v.slice(1)}`}</Button>)}</div>;
+  const calendarViewControls = <div role="group" aria-label="Calendar view" className="flex gap-1">{(["month", "week", "day"] as const).map(v => <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" onClick={() => { if (visibleMonth) setAnchor(visibleMonth); setVisibleMonth(null); selectView(v); }}>{v === "week" && isMobile ? "3 Day" : `${v[0]?.toUpperCase()}${v.slice(1)}`}</Button>)}</div>;
   return <IndependentCaregiverShell fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <StartupHeartReveal loading={false} failed={workspace.isError || identity.isError || zone.isError} />
     <div className={cn("space-y-3", tab === "calendar" && "calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
@@ -449,7 +453,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           <div className="calendar-period-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
             {mode === "month" ? isMobile
               ? <MobileMonthView selectedDay={anchor} events={shownEvents} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={rangeLoading && !workspace.isError} loadError={workspace.isError} />
-              : <MonthScrollView ref={monthScroll} anchor={anchor} events={shownEvents} selectedMembers={[]} onVisibleMonthChange={setVisibleMonth} onSwipeMonth={calendarStep} onSelectDay={day => { setAnchor(day); setVisibleMonth(null); setView("day"); }} onCreateAt={day => newShift(day)} />
+              : <MonthScrollView ref={monthScroll} anchor={anchor} events={shownEvents} selectedMembers={[]} onVisibleMonthChange={setVisibleMonth} onSwipeMonth={calendarStep} onSelectDay={day => { setAnchor(day); setVisibleMonth(null); selectView("day"); }} onCreateAt={day => newShift(day)} />
               : isMobile ? <DayStripView key={mode} anchor={anchor} onAnchorChange={setAnchor} visibleDays={phoneLandscape ? 5 : mode === "week" ? 3 : 1} events={shownEvents} selectedMembers={[]} onCreateRange={(start, end) => newShift(start, end)} isBlocked={() => Boolean(shiftForm)} />
               : <WeekView anchor={mode === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={shownEvents} selectedMembers={[]} days={mode === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}
           </div>
