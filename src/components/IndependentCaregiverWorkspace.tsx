@@ -40,6 +40,7 @@ import { HelpGuides } from "./HelpGuides";
 import { AppBadgeToggle, useNativeReviewBadge, MY_TIMESHEET_ACTIONS_KEY } from "./TimesheetSettings";
 import { countMyTimesheetActions } from "@/lib/timesheets.functions";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
+import { createRangeFence, invalidateFencedRanges } from "@/lib/caregiver-range-fence";
 import { reportAccessLoss } from "@/lib/access-loss";
 import { useAppResume } from "@/lib/use-app-resume";
 import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
@@ -169,13 +170,15 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const accessFence = useRef({ user: identity.data, generation: 0, signature: null as string | null, requested: 0, accepted: 0 });
   if (accessFence.current.user !== identity.data) accessFence.current = { user: identity.data, generation: 0, signature: null, requested: 0, accepted: 0 };
   const [fenceGeneration, setFenceGeneration] = useState(0);
+  // Edit/delete/sync fence shared by both range caches and the four-month warm loop.
+  const rangeFence = useRef(createRangeFence()).current;
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
   const connectedOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-connected", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const fence = accessFence.current;
       const generation = fence.generation;
       const request = ++fence.requested;
-      const result = await loadConnected({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal });
+      const result = await rangeFence.run(() => loadConnected({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }));
       // Check before touching the signature: cancelled/older requests cannot roll access back,
       // even when they belong to a different prefetched range.
       if (signal.aborted || fence !== accessFence.current || generation !== fence.generation) throw new CancelledError({ revert: true });
@@ -195,7 +198,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       return { ...result, permissionGeneration: generation };
     }, staleTime: 60_000, gcTime: 5 * 60_000 });
   const workOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-work", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }), staleTime: 60_000, gcTime: 5 * 60_000 });
+    queryFn: ({ signal }: { signal: AbortSignal }) => rangeFence.run(() => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal })), staleTime: 60_000, gcTime: 5 * 60_000 });
   // Reuse a fresh wider Calendar window rather than fetching an overlapping Today window.
   // Both halves must be current, caller-scoped and in the current permission generation.
   if (tab === "today" && identity.data) {
@@ -256,6 +259,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     if (!identity.data || accessFence.current.generation === 0) return;
     const key = ["caregiver-connected", identity.data];
     const currentFence = accessFence.current;
+    rangeFence.bump();
     void queryClient.cancelQueries({ queryKey: key }).then(() => {
       if (currentFence === accessFence.current && currentFence.generation === fenceGeneration) return queryClient.resetQueries({ queryKey: key });
       return undefined;
@@ -274,9 +278,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   useEffect(() => {
     if ((tab !== "calendar" && tab !== "today") || rangeLoading || !connectedReady || !identity.data) return;
     let stopped = false;
+    const startGen = rangeFence.current();
     void (async () => {
       for (const step of [0, -1, 1, 2]) {
-        if (stopped) return;
+        if (stopped || rangeFence.current() !== startGen) return;
         const r = calendarRangeFor(addMonths(rangeAnchor, step));
         await Promise.all([queryClient.prefetchQuery(connectedOptions(r)), queryClient.prefetchQuery(workOptions(r))]);
       }
@@ -304,7 +309,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     submission.current = true; setBusy(true);
     try {
       await action(); close?.(); toast.success(message, { duration: 2000 });
-      try { await queryClient.invalidateQueries({ queryKey: ["caregiver-work", identity.data] }, { throwOnError: true }); }
+      try { await invalidateFencedRanges(queryClient, rangeFence, ["caregiver-work", identity.data], { throwOnError: true }); }
       catch { toast.error("Saved, but the calendar could not refresh. Reload before making another edit."); }
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not save your changes"); }
     finally { submission.current = false; setBusy(false); }
@@ -318,7 +323,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   // Quick Look's warm-window extension may retain same-user private rows and same-fence
   // connected rows. Standard Calendar still never displays another range's placeholders.
   const shownEvents = rangeLoading && !(tab === "today" && workspace.data) ? [] : connectedReady || safeTodayPlaceholder ? events : filterCaregiverFamilies(workEvents(shifts, clients, timezone), selectedFamily);
-  const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }); };
+  const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await invalidateFencedRanges(queryClient, rangeFence, ["caregiver-connected"]); };
   const loadActions = useServerFn(countMyTimesheetActions);
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
     queryFn: async () => {
@@ -416,7 +421,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
-          await queryClient.invalidateQueries({ queryKey: ["caregiver-work", identity.data] });
+          await invalidateFencedRanges(queryClient, rangeFence, ["caregiver-work", identity.data]);
         }}>
       {tab === "today" ? <TodayHeader date={today}
         filter={todayFilter}
@@ -534,7 +539,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           // Schedule conflict: refetch the persisted contact so reopening shows the newer schedule; never retry or overwrite.
           if (contact.id && error instanceof Error && error.message.includes("schedule changed elsewhere") && getVerifiedMembership() === scope) {
             await Promise.all([
-              queryClient.invalidateQueries({ queryKey: ["caregiver-work", scope.userId] }),
+              invalidateFencedRanges(queryClient, rangeFence, ["caregiver-work", scope.userId]),
               queryClient.invalidateQueries({ queryKey: ["caregiver-timesheet", scope.userId, contact.id] }),
             ]);
           }
