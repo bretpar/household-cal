@@ -41,6 +41,13 @@ export function writeTimesheetDraft(key: string, draft: TimesheetDraft, selected
 export function clearTimesheetDraft(key: string, selectedScope?: string): void {
   scope(selectedScope)?.drafts.delete(key);
 }
-export function clearTimesheetSessions(): void {
-  scopes.clear();
+export function clearTimesheetSessions(scope?: { userId: string; familyId: string }): void {
+  if (!scope) {
+    scopes.clear();
+    return;
+  }
+  const prefix = `${scope.userId}:${scope.familyId}`;
+  for (const key of scopes.keys()) {
+    if (key === prefix || key.startsWith(`${prefix}:`)) scopes.delete(key);
+  }
 }

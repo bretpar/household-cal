@@ -4,15 +4,20 @@ const state = vi.hoisted(() => ({
   native: true,
   listener: undefined as ((event: string) => void) | undefined,
   getUser: vi.fn(),
+  getSession: vi.fn(),
   membership: vi.fn(),
+  membershipsRead: vi.fn(),
 }));
 
 vi.mock("../src/integrations/supabase/client", () => ({
-  supabase: { auth: {
-    onAuthStateChange: (listener: (event: string) => void) => { state.listener = listener; },
-    getUser: () => state.getUser(),
-    getSession: async () => ({ data: { session: null } }),
-  } },
+  supabase: {
+    auth: {
+      onAuthStateChange: (listener: (event: string) => void) => { state.listener = listener; },
+      getUser: () => state.getUser(),
+      getSession: () => state.getSession(),
+    },
+    from: () => state.membershipsRead(),
+  },
 }));
 vi.mock("../src/lib/calendar.functions", () => ({ ensureFamilyMembership: () => state.membership() }));
 vi.mock("../src/lib/native-auth", () => ({ isNativeApp: () => state.native }));
@@ -33,7 +38,11 @@ describe("native family sign-out guard navigation", () => {
     state.native = true;
     state.listener = undefined;
     state.getUser.mockReset().mockResolvedValue({ data: { user: null }, error: null });
+    state.getSession.mockReset().mockResolvedValue({ data: { session: null } });
     state.membership.mockReset().mockResolvedValue({ family_id: "family", role: "owner" });
+    state.membershipsRead.mockReset().mockReturnValue({
+      select: () => ({ eq: () => ({ limit: async () => ({ data: [{ family_id: "family" }], error: null }) }) }),
+    });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -50,6 +59,7 @@ describe("native family sign-out guard navigation", () => {
     let finish: ((value: { data: { user: null }; error: null }) => void) | undefined;
     state.getUser.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     const pending = resolveGuard("/preferences");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     emit("SIGNED_OUT");
     if (!finish) throw new Error("Family verification did not start");
     finish({ data: { user: null }, error: null });
@@ -67,6 +77,52 @@ describe("native family sign-out guard navigation", () => {
     const { resolveGuard } = await guard();
     emit("INITIAL_SESSION");
     expect(await resolveGuard("/activities")).toEqual({ redirectTo: "/auth" });
+  });
+
+  it("clears verified access when revocation is confirmed without an auth event", async () => {
+    const { retryGuard, getVerifiedMembership } = await guard();
+    const { subscribeAccessLoss } = await import("../src/lib/access-loss");
+    state.native = false;
+    state.getUser.mockResolvedValue({ data: { user: { id: "owner" } }, error: null });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    const losses: { kind: string; userId: string | null }[] = [];
+    const unsubscribe = subscribeAccessLoss(loss => losses.push(loss));
+    state.membership.mockRejectedValueOnce(new Error("unauthorized"));
+    state.getUser.mockResolvedValueOnce({ data: { user: null }, error: { status: 401 } });
+    expect(await retryGuard("/today")).toEqual({ redirectTo: "/auth" });
+    expect(getVerifiedMembership()).toBeNull();
+    expect(losses).toEqual([{ kind: "session", userId: "owner" }]);
+    unsubscribe();
+  });
+
+  it("reports only the removed household after a successful membership response", async () => {
+    const { retryGuard } = await guard();
+    const { subscribeAccessLoss } = await import("../src/lib/access-loss");
+    state.native = false;
+    state.getUser.mockResolvedValue({ data: { user: { id: "owner" } }, error: null });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    const losses: unknown[] = [];
+    const unsubscribe = subscribeAccessLoss(loss => losses.push(loss));
+    state.membership.mockResolvedValue({ family_id: null, role: null, independent_caregiver: false, unified_caregiver: false });
+    expect(await retryGuard("/today")).toEqual({ redirectTo: "/onboarding" });
+    expect(losses).toEqual([{ kind: "household", userId: "owner", familyId: "family" }]);
+    unsubscribe();
+  });
+
+  it("keeps verified data through transient membership and Auth failures", async () => {
+    const { retryGuard, getVerifiedMembership } = await guard();
+    const { subscribeAccessLoss } = await import("../src/lib/access-loss");
+    state.native = false;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    const losses: unknown[] = [];
+    const unsubscribe = subscribeAccessLoss(loss => losses.push(loss));
+    state.membership.mockRejectedValue(new TypeError("fetch failed"));
+    state.getUser.mockRejectedValue(new TypeError("fetch failed"));
+    expect(await retryGuard("/today")).toEqual({ accessError: true });
+    expect(getVerifiedMembership()).toEqual({ userId: "owner", family_id: "family", role: "owner" });
+    expect(losses).toEqual([]);
+    unsubscribe();
   });
 
   it("clears the welcome destination after signing back in", async () => {

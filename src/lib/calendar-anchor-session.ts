@@ -23,8 +23,12 @@ export function writeCalendarAnchor(date: Date): void {
   if (k) anchors.set(k, date.getTime());
 }
 
-export function clearCalendarAnchors(): void {
-  anchors.clear();
+export function clearCalendarAnchors(scope?: { userId: string; familyId: string }): void {
+  if (!scope) {
+    anchors.clear();
+    return;
+  }
+  anchors.delete(`${scope.userId}:${scope.familyId}`);
 }
 
 /**

@@ -21,9 +21,8 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { installNativeAuthListener, isNativeApp } from "@/lib/native-auth";
 import { sanitizeReturnPath } from "@/lib/return-path";
 import { hideNativeSplash } from "@/lib/native-splash";
-import { clearEventCache } from "@/lib/event-cache";
-import { clearCalendarAnchors } from "@/lib/calendar-anchor-session";
-import { clearTimesheetSessions } from "@/lib/timesheet-draft-session";
+import { subscribeAccessLoss } from "@/lib/access-loss";
+import { clearProtectedHouseholdData, clearProtectedSessionData } from "@/lib/protected-data-cleanup";
 import { setSessionStatus, STARTUP_HINT_SCRIPT } from "@/lib/session-hint";
 import { StartupSplash } from "@/components/StartupSplash";
 
@@ -189,14 +188,19 @@ function RootComponent() {
       /^\/(today|calendar|activities|family|preferences|onboarding|caregiver)(\/|$)/.test(
         window.location.pathname,
       );
-    const dropSessionData = async () => {
-      // Saved events go first so a re-created query can never re-seed from them.
-      clearEventCache();
-      clearCalendarAnchors();
-      clearTimesheetSessions();
-      await queryClient.cancelQueries();
-      queryClient.clear();
-    };
+    const dropSessionData = () => clearProtectedSessionData(queryClient);
+    const unsubscribeAccessLoss = subscribeAccessLoss((loss) => {
+      if (loss.kind === "session") {
+        // A revoked token can be confirmed by the guard without Auth emitting
+        // SIGNED_OUT. Run the same teardown before the guard redirects.
+        setSessionStatus(false);
+        // The guard result owns the redirect; invalidating here could start
+        // another revocation check before that redirect commits.
+        void dropSessionData();
+      } else {
+        void clearProtectedHouseholdData(queryClient, loss);
+      }
+    });
     // Fires in this tab and (via the auth client's cross-tab broadcast) in other open tabs.
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       const userId = session?.user.id ?? null;
@@ -248,6 +252,7 @@ function RootComponent() {
     };
     window.addEventListener("pageshow", onPageShow);
     return () => {
+      unsubscribeAccessLoss();
       sub.subscription.unsubscribe();
       window.removeEventListener("pageshow", onPageShow);
     };

@@ -95,9 +95,22 @@ export function writeEventCache(
   }
 }
 
-export function clearEventCache() {
+export function clearEventCache(scope?: { userId: string; familyId: string }) {
   try {
-    storage()?.removeItem(STORAGE_KEY);
+    const store = storage();
+    if (!store) return;
+    if (scope) {
+      const raw = store.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          const entry = JSON.parse(raw) as Partial<CachedEntry>;
+          if (entry.userId !== scope.userId || entry.familyId !== scope.familyId) return;
+        } catch {
+          // An unreadable protected entry must not survive access loss.
+        }
+      }
+    }
+    store.removeItem(STORAGE_KEY);
   } catch {
     /* ignore */
   }

@@ -3,6 +3,7 @@ import { ensureFamilyMembership } from "@/lib/calendar.functions";
 import { withTimeout } from "@/lib/with-timeout";
 import { hasCalendarSetup } from "@/lib/onboarding-calendar-session";
 import { isNativeApp } from "@/lib/native-auth";
+import { isConfirmedSessionError, reportAccessLoss } from "@/lib/access-loss";
 
 const AUTH_TIMEOUT_MS = 10_000;
 
@@ -26,19 +27,57 @@ const GUARD_TTL_MS = 5 * 60_000;
 let guardCache: { userId: string; family_id: string | null; caregiver?: boolean; at: number; user: unknown } | null = null;
 /** Membership verified by the last guard pass (cleared on any auth change). */
 let verifiedMembership: { userId: string; family_id: string; role: string | null } | null = null;
+type VerifiedAccess = "household" | "connected" | "private" | null;
+let verifiedAccess: VerifiedAccess = null;
 export function getVerifiedMembership() {
   return verifiedMembership;
 }
 /** Subscribers (React via useSyncExternalStore) re-render when membership changes. */
 const membershipListeners = new Set<() => void>();
-function setVerifiedMembership(next: typeof verifiedMembership) {
+function setVerifiedMembership(next: typeof verifiedMembership, access?: VerifiedAccess) {
   if (
     next === verifiedMembership ||
     (next && verifiedMembership && next.userId === verifiedMembership.userId &&
       next.family_id === verifiedMembership.family_id && next.role === verifiedMembership.role)
-  ) return;
+  ) {
+    if (access !== undefined) verifiedAccess = next ? access : null;
+    return;
+  }
   verifiedMembership = next;
+  verifiedAccess = next ? access ?? null : null;
   membershipListeners.forEach((l) => l());
+}
+
+/** Applies only a successful server membership answer and cleans up the scope it replaces. */
+function confirmVerifiedMembership(next: typeof verifiedMembership, access: VerifiedAccess) {
+  const previous = verifiedMembership;
+  const previousAccess = verifiedAccess;
+  const sameScope = previous && next && previous.userId === next.userId &&
+    previous.family_id === next.family_id && previous.role === next.role;
+  const retainedHousehold = sameScope && (
+    (previousAccess === "household" && access === "household") ||
+    (previousAccess === "connected" && access === "connected") ||
+    (previousAccess === "private" && access === "private")
+  );
+  if (previous && !previous.family_id.startsWith("caregiver:") && !retainedHousehold) {
+    authGeneration++;
+    guardCache = null;
+    guardInFlight = null;
+    reportAccessLoss({ kind: "household", userId: previous.userId, familyId: previous.family_id });
+  }
+  setVerifiedMembership(next, access);
+}
+
+function confirmSessionLoss(gen: number) {
+  const userId = verifiedMembership?.userId ?? guardCache?.userId ?? null;
+  sessionLossGeneration = gen;
+  authGeneration++;
+  guardCache = null;
+  guardInFlight = null;
+  // Keep the existing native destination: only an actual SIGNED_OUT event
+  // selects welcome; a cold or locally invalidated session still uses /auth.
+  setVerifiedMembership(null);
+  reportAccessLoss({ kind: "session", userId });
 }
 export function subscribeVerifiedMembership(listener: () => void) {
   membershipListeners.add(listener);
@@ -51,6 +90,7 @@ let guardInFlight: {
 } | null = null;
 /** Bumped on every auth identity change; results from older generations are discarded. */
 let authGeneration = 0;
+let sessionLossGeneration = -1;
 // Keep late family re-verifications aligned with the shared sign-out button
 // and root listener. A cold signed-out deep link still goes through /auth.
 let nativeSignedOut = false;
@@ -89,7 +129,12 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
   try {
     const result = await promise;
     // Auth changed while this check ran: discard it and check the current user.
-    if (gen !== authGeneration) return resolveGuard(pathname);
+    if (gen !== authGeneration) {
+      // confirmSessionLoss already produced the current signed-out answer; do
+      // not start another check merely because it invalidated this generation.
+      if (sessionLossGeneration === gen && "redirectTo" in result && (result.redirectTo === "/auth" || result.redirectTo === "/")) return result;
+      return resolveGuard(pathname);
+    }
     if ("family_id" in result && result.family_id && result.user) {
       guardCache = { userId: result.user.id, family_id: result.family_id, at: Date.now(), user: result.user };
     } else if ("independent_caregiver" in result && result.independent_caregiver && result.user && pathname.startsWith("/caregiver")) {
@@ -120,19 +165,26 @@ async function localUser() {
   }
 }
 
-async function currentUser() {
-  try {
-    const { data, error } = await withTimeout(supabase.auth.getUser(), AUTH_TIMEOUT_MS, "Auth");
-    return error ? null : data.user;
-  } catch {
-    // Network stalled (e.g. right after an iOS resume): fall back to the
-    // locally stored session; server functions still verify the token.
+async function currentUser(): Promise<{ user: Awaited<ReturnType<typeof localUser>>; revoked: boolean }> {
+  const localFallback = async () => {
+    // Network/server failure is not access loss. Reuse the local identity for
+    // the existing recoverable access-error screen; server functions still
+    // verify the token and no protected cache is cleared.
     try {
       const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
-      return data.session?.user ?? null;
+      return { user: data.session?.user ?? null, revoked: !data.session };
     } catch {
-      return null;
+      return { user: null, revoked: false };
     }
+  };
+  try {
+    const { data, error } = await withTimeout(supabase.auth.getUser(), AUTH_TIMEOUT_MS, "Auth");
+    if (!error) return { user: data.user, revoked: !data.user };
+    if (isConfirmedSessionError(error)) return { user: null, revoked: true };
+    return localFallback();
+  } catch (error) {
+    if (isConfirmedSessionError(error)) return { user: null, revoked: true };
+    return localFallback();
   }
 }
 
@@ -145,9 +197,15 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   // failed answer needs the network Auth check (revoked/expired sessions).
   let user = await localUser();
   const membershipOk = user ? await membershipPromise.then(() => true, () => false) : false;
-  if (user && !membershipOk) user = await currentUser();
-  if (!user) {
+  let revoked = false;
+  if (!membershipOk) {
+    const checked = await currentUser();
+    user = checked.user;
+    revoked = checked.revoked;
+  }
+  if (!user || revoked) {
     membershipPromise.catch(() => {});
+    if (gen === authGeneration) confirmSessionLoss(gen);
     return { redirectTo: nativeSignedOut ? "/" as const : "/auth" as const };
   }
   const data = { user };
@@ -167,12 +225,24 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   // A household without a verified role is not confirmed access: use the
   // existing access-error/retry path rather than trusting family_id alone.
   if (resolved && resolved.family_id && !resolved.role) {
+    if (gen === authGeneration) confirmVerifiedMembership(null, null);
     return { accessError: true as const };
   }
   if (resolved) {
+    if (gen !== authGeneration) return { user: data.user };
+    const caregiver = resolved.unified_caregiver || resolved.independent_caregiver;
+    const access: VerifiedAccess = caregiver
+      ? resolved.unified_caregiver && resolved.family_id ? "connected" : "private"
+      : resolved.family_id ? "household" : null;
+    confirmVerifiedMembership(
+      caregiver
+        ? { userId: user.id, family_id: resolved.family_id ?? `caregiver:${user.id}`, role: resolved.role ?? "caregiver" }
+        : resolved.family_id
+          ? { userId: user.id, family_id: resolved.family_id, role: resolved.role ?? null }
+          : null,
+      access,
+    );
     if (resolved.unified_caregiver) {
-      if (gen !== authGeneration) return { user: data.user };
-      setVerifiedMembership({ userId: user.id, family_id: resolved.family_id ?? `caregiver:${user.id}`, role: resolved.role ?? "caregiver" });
       if (!pathname.startsWith("/caregiver")) {
         const redirectTo = pathname.startsWith("/calendar") ? "/caregiver/calendar" as const
           : pathname.startsWith("/timesheet") ? "/caregiver/timesheets" as const
@@ -183,8 +253,6 @@ async function resolveGuardUncached(pathname: string, gen: number) {
     }
     if (resolved.independent_caregiver && (!resolved.family_id || pathname.startsWith("/caregiver"))) {
       if (!pathname.startsWith("/caregiver")) return { redirectTo: "/caregiver/today" as const };
-      if (gen !== authGeneration) return { user: data.user };
-      setVerifiedMembership({ userId: user.id, family_id: resolved.family_id ?? `caregiver:${user.id}`, role: resolved.role ?? "caregiver" });
       return { user: data.user, family_id: null, independent_caregiver: true };
     }
     // Caregivers with a private workspace use one combined Today/Calendar for every family.
@@ -196,12 +264,6 @@ async function resolveGuardUncached(pathname: string, gen: number) {
     if (resolved.family_id && onOnboarding && !(resolved.role === "owner" && hasCalendarSetup(user.id, resolved.family_id))) {
       return { redirectTo: "/calendar" as const };
     }
-    if (gen !== authGeneration) return { user: data.user };
-    setVerifiedMembership(
-      resolved.family_id
-        ? { userId: user.id, family_id: resolved.family_id, role: resolved.role ?? null }
-        : null,
-    );
     return { user: data.user, family_id: resolved.family_id };
   }
 
@@ -221,6 +283,9 @@ async function resolveGuardUncached(pathname: string, gen: number) {
       "Membership",
     ).catch(() => ({ data: null, error: new Error("timeout") }));
     if (!membershipError && (memberships?.length ?? 0) === 0) {
+      // The caller-scoped read succeeded: this is confirmed membership loss,
+      // not the transient failure path above.
+      if (gen === authGeneration) confirmVerifiedMembership(null, null);
       return { redirectTo: "/onboarding" as const };
     }
   }

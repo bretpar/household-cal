@@ -40,6 +40,7 @@ import { HelpGuides } from "./HelpGuides";
 import { AppBadgeToggle, useNativeReviewBadge, MY_TIMESHEET_ACTIONS_KEY } from "./TimesheetSettings";
 import { countMyTimesheetActions } from "@/lib/timesheets.functions";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
+import { reportAccessLoss } from "@/lib/access-loss";
 import { useAppResume } from "@/lib/use-app-resume";
 import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
 import { ContactScheduleFields, type ContactScheduleDraft } from "./ContactScheduleFields";
@@ -240,8 +241,15 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const connectedData = fenced ? undefined : connected.data;
   useEffect(() => {
     if (householdsSig === null) return;
+    const previous = lastAccess.current;
+    if (membershipChanged && previous && identity.data) {
+      const current = new Set(householdsSig ? householdsSig.split(",") : []);
+      for (const familyId of previous.households.split(",")) {
+        if (familyId && !current.has(familyId)) reportAccessLoss({ kind: "household", userId: identity.data, familyId });
+      }
+      setFenceGeneration(++accessFence.current.generation);
+    }
     lastAccess.current = { user: identity.data, households: householdsSig };
-    if (membershipChanged) setFenceGeneration(++accessFence.current.generation);
   }, [householdsSig, membershipChanged, identity.data]);
   useEffect(() => {
     if (!identity.data || accessFence.current.generation === 0) return;
