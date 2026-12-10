@@ -93,14 +93,14 @@ export function TutorialViewer({ guide, onClose, onFinished, onReplayTour }: {
       <DialogDescription className="sr-only">{guide.summary}</DialogDescription>
     </DialogHeader>
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-      <section key={index} className={cn("flex min-h-full flex-col items-center gap-2 text-center", current.screenshot && "sm:grid sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] sm:items-center sm:gap-5 sm:text-left")} aria-live="polite">
+      <section key={index} className={cn("flex min-h-full flex-col items-center gap-2 text-center", current.screenshot && "sm:grid sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] sm:items-center sm:gap-5 sm:text-left lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:content-center lg:gap-10")} aria-live="polite">
         <div className={cn("flex w-full flex-col items-center", current.screenshot && "sm:order-2 sm:items-start")}>
           {current.screenshot ? null : <span className="my-2 flex size-12 items-center justify-center rounded-2xl bg-surface-muted text-primary"><Icon className="size-6" aria-hidden /></span>}
-          <h3 className="text-lg font-bold leading-snug">{current.heading}</h3>
-          <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted-foreground">{current.description}</p>
+          <h3 className="text-lg font-bold leading-snug lg:text-xl">{current.heading}</h3>
+          <p className="mt-1 max-w-xl text-sm lg:mt-2 lg:text-base leading-relaxed text-muted-foreground">{current.description}</p>
         </div>
         {current.screenshot
-          ? <div className="flex h-[min(42dvh,30rem)] w-full shrink-0 items-center justify-center sm:order-1 sm:h-[min(60dvh,34rem)]"><TutorialScreenshot key={current.screenshot.src} screenshot={current.screenshot} primary /></div>
+          ? <div className="flex h-[min(42dvh,30rem)] w-full shrink-0 items-center justify-center sm:order-1 sm:h-[min(60dvh,34rem)] lg:h-[min(64dvh,38rem)]"><TutorialScreenshot key={current.screenshot.src} screenshot={current.screenshot} primary /></div>
           : null}
         {current.supplementalScreenshots?.length ? <details className="w-full sm:col-span-2">
           <summary className="cursor-pointer text-sm font-semibold">Supporting examples</summary>

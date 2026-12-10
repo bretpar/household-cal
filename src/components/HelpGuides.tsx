@@ -52,7 +52,7 @@ export function HelpGuides({ audience, initialGuide = "timesheets", variant = "b
       <BookOpen className="size-4" aria-hidden />Help & Guides
     </Button>}
     <Dialog open={open} onOpenChange={closeDialog}>
-      <DialogContent mobileViewportSafe className={selectedGuide ? "h-[92dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1rem)] flex w-[95vw] max-w-[95vw] flex-col gap-0 p-3 max-sm:pt-3 sm:h-[min(92dvh,56rem)] sm:max-w-3xl sm:p-5" : "sm:max-w-xl"}>
+      <DialogContent mobileViewportSafe className={selectedGuide ? "h-[92dvh] max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1rem)] flex w-[95vw] max-w-[95vw] flex-col gap-0 p-3 max-sm:pt-3 sm:h-[min(92dvh,56rem)] sm:max-w-3xl sm:p-5 lg:h-[min(88dvh,48rem)] lg:max-w-5xl lg:px-8 lg:py-6" : "sm:max-w-xl"}>
         {selectedGuide ? <TutorialViewer key={selectedGuide.id} guide={selectedGuide} onClose={() => setSelected(null)} onFinished={() => setSelected(null)} onReplayTour={replay} /> : <>
           <DialogHeader>
             <DialogTitle>Help & Guides</DialogTitle>
