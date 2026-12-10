@@ -155,17 +155,28 @@ export function resetGuardForResume() {
   guardCache = null;
 }
 
-/** Local session only (no network); the parallel membership call verifies the token server-side. */
-async function localUser() {
+type SessionUser = NonNullable<Awaited<ReturnType<typeof supabase.auth.getSession>>["data"]["session"]>["user"];
+
+/**
+ * Local session only (no network); the parallel membership call verifies the
+ * token server-side. `undefined` = the local read failed (unknown), `null` =
+ * the read succeeded and there is no session.
+ */
+async function localUser(): Promise<SessionUser | null | undefined> {
   try {
     const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
     return data.session?.user ?? null;
   } catch {
-    return null;
+    return undefined;
   }
 }
 
-async function currentUser(): Promise<{ user: Awaited<ReturnType<typeof localUser>>; revoked: boolean }> {
+/**
+ * Three outcomes: verified user, confirmed revoked (definitive auth error or
+ * no local session), or uncertain (user null, revoked false) when neither
+ * the server nor the local session could be read.
+ */
+async function currentUser(): Promise<{ user: SessionUser | null; revoked: boolean }> {
   const localFallback = async () => {
     // Network/server failure is not access loss. Reuse the local identity for
     // the existing recoverable access-error screen; server functions still
@@ -202,6 +213,14 @@ async function resolveGuardUncached(pathname: string, gen: number) {
     const checked = await currentUser();
     user = checked.user;
     revoked = checked.revoked;
+  }
+  if (!user && !revoked) {
+    // Temporary verification failure: neither the server nor the local session
+    // could be read. Not confirmed access loss, so keep any previously verified
+    // cached state untouched and grant nothing new: the layout shows its
+    // recoverable access-error/retry screen (fails closed when unverified).
+    membershipPromise.catch(() => {});
+    return { accessError: true as const };
   }
   if (!user || revoked) {
     membershipPromise.catch(() => {});

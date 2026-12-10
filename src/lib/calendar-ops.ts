@@ -764,13 +764,16 @@ export async function resolveMembership(
 ): Promise<string | null> {
   await admin.from("profiles").upsert({ id: userId }, { onConflict: "id" });
 
-  const { data: existing } = await admin
+  // A failed read is not "no membership": throw so callers never treat a
+  // database/network error as confirmed household loss or send to onboarding.
+  const { data: existing, error } = await admin
     .from("family_users")
     .select("family_id")
     .eq("user_id", userId)
     .order("selected_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: true })
     .limit(1);
+  if (error) throw new Error(`Membership lookup failed: ${error.message}`);
   if (existing && existing.length > 0) return existing[0].family_id as string;
 
   return null;

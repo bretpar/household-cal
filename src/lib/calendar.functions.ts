@@ -36,12 +36,13 @@ export const ensureFamilyMembership = createServerFn({ method: "POST" })
     // calendar bundle. Data access is still enforced by RLS everywhere.
     let role: string | null = null;
     if (familyId) {
-      const { data } = await supabaseAdmin
+      const { data, error: roleError } = await supabaseAdmin
         .from("family_users")
         .select("role")
         .eq("family_id", familyId)
         .eq("user_id", context.userId)
         .maybeSingle();
+      if (roleError) throw new Error(roleError.message);
       role = (data?.role as string | undefined) ?? null;
     }
     const { data: personal, error: personalError } = await context.supabase
