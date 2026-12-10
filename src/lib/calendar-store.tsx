@@ -154,6 +154,18 @@ const defaultRange = () => todayWindow();
 const WINDOW_PAD = 7;
 /** Prefetch the next window once visible dates come this close to the edge. */
 const EDGE_DAYS = 2;
+/** Shared with the caregiver workspace: fresh for 60s, inactive windows kept 5 min. */
+const BUNDLE_FRESH_MS = 60_000;
+const BUNDLE_GC_MS = 5 * 60_000;
+/** Cache misses wait this long so only the date the user stops on is fetched. */
+const MISS_DEBOUNCE_MS = 250;
+/** Rolling month coverage around the displayed month: previous, current, next two. */
+const WARM_MONTH_STEPS = [0, -1, 1, 2] as const;
+/** Month window wide enough to cover any month grid plus the miss padding. */
+const monthWindow = (anchor: Date, step: number) => ({
+  from: dayKeyOf(new Date(anchor.getFullYear(), anchor.getMonth() + step, 1 - 14)),
+  to: dayKeyOf(new Date(anchor.getFullYear(), anchor.getMonth() + step + 1, 14)),
+});
 const addDaysLocal = (d: Date, n: number) =>
   new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const parseKey = (key: string) => {
@@ -251,23 +263,34 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     },
     [queryClient],
   );
+  const missTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (missTimer.current) clearTimeout(missTimer.current); }, []);
   const setVisibleRange = useCallback((from: Date, to: Date) => {
     const next = { from: dayKeyOf(from), to: dayKeyOf(to) };
     const padded = {
       from: dayKeyOf(addDaysLocal(from, -WINDOW_PAD)),
       to: dayKeyOf(addDaysLocal(to, WINDOW_PAD)),
     };
+    if (missTimer.current) { clearTimeout(missTimer.current); missTimer.current = null; }
     setRange((prev) => {
       // Today reports the exact initial window. It is not edge navigation and
       // must not kick off an overlapping padded request during startup.
       if (next.from === prev.from && next.to === prev.to) return prev;
       if (!(next.from >= prev.from && next.to <= prev.to)) {
         // The exact Today window stays unpadded so its persisted cache applies.
+        // Adopt an already-fetched window (a prefetched month, or Calendar's
+        // range when returning to Today) so overlapping views share one entry.
+        const covering = findCovering(next);
+        if (covering) return covering;
         const t = todayWindow();
         if (t.from === next.from && t.to === next.to) return next;
-        // Adopt an already-fetched window (e.g. a finished prefetch) that
-        // covers the destination instead of starting a different query.
-        return findCovering(next) ?? padded;
+        // Cache miss: settle briefly so rapid navigation requests only the
+        // final destination; the previous window stays on screen meanwhile.
+        missTimer.current = setTimeout(() => {
+          missTimer.current = null;
+          setRange((cur) => (next.from >= cur.from && next.to <= cur.to ? cur : findCovering(next) ?? padded));
+        }, MISS_DEBOUNCE_MS);
+        return prev;
       }
       const nearEdge =
         next.from < dayKeyOf(addDaysLocal(parseKey(prev.from), EDGE_DAYS)) ||
@@ -328,7 +351,8 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     void queryClient.prefetchQuery({
       queryKey: [...FAMILY_BUNDLE_KEY, scopeKey, win.from, win.to],
       queryFn: () => fetchWindow(win),
-      staleTime: 5 * 60 * 1000,
+      staleTime: BUNDLE_FRESH_MS,
+      gcTime: BUNDLE_GC_MS,
     });
   };
 
@@ -351,10 +375,10 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         ? prev
         : undefined,
     retry: 1,
-    // Foreground returns within this window reuse the populated in-memory
-    // bundle instead of refetching on focus; explicit invalidations still
-    // refetch immediately regardless of staleness.
-    staleTime: 5 * 60 * 1000,
+    // Same freshness/retention as the caregiver workspace; stale data stays on
+    // screen while it refreshes silently, and invalidations refetch at once.
+    staleTime: BUNDLE_FRESH_MS,
+    gcTime: BUNDLE_GC_MS,
     // Active-session freshness: while the app is open and visible, revalidate
     // the bounded window every 2 minutes so rescheduled shifts and newly
     // permitted activities appear without a manual refresh or sign-out. One
@@ -364,6 +388,38 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     refetchIntervalInBackground: false,
   });
   const cached = cachedRef.current?.key === queryKeyStr ? cachedRef.current : null;
+
+  // Rolling four-month coverage: once the displayed window (Today ±2 days
+  // first) has real data, warm the current month, then previous and next two,
+  // one request at a time. Covered or still-fresh months are skipped, and each
+  // fetch goes through fetchWindow's scope/invalidation fences.
+  const warmReady = bundle.isSuccess && !bundle.isPlaceholderData && !!scope;
+  useEffect(() => {
+    if (!warmReady) return;
+    const startScope = scopeKey;
+    const startGen = genRef.current;
+    const from = parseKey(range.from);
+    const to = parseKey(range.to);
+    const anchor = new Date((from.getTime() + to.getTime()) / 2);
+    let stopped = false;
+    void (async () => {
+      for (const step of WARM_MONTH_STEPS) {
+        if (stopped || scopeKeyRef.current !== startScope || genRef.current !== startGen) return;
+        const win = monthWindow(anchor, step);
+        if (findCovering(win)) continue;
+        const key = [...FAMILY_BUNDLE_KEY, startScope, win.from, win.to];
+        const state = queryClient.getQueryState(key);
+        if (state?.status === "success" && !state.isInvalidated && Date.now() - state.dataUpdatedAt < BUNDLE_FRESH_MS) continue;
+        try {
+          await queryClient.prefetchQuery({ queryKey: key, queryFn: () => fetchWindow(win), staleTime: BUNDLE_FRESH_MS, gcTime: BUNDLE_GC_MS });
+        } catch {
+          return;
+        }
+      }
+    })();
+    return () => { stopped = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmReady, scopeKey, range.from, range.to]);
 
   // App-open freshness: pull Google changes in the background (never blocking
   // render) and refetch the bundle only when something was actually imported.

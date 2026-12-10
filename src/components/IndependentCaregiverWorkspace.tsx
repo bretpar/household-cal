@@ -157,9 +157,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const rangeAnchor = tab === "today" && timezone ? workDate(clock, timezone) : tab === "calendar" && mode === "month" && !isMobile ? visibleMonth ?? anchor : anchor;
   // Calendar ranges cover the whole visible grid plus a buffer; one formula keeps prefetched and
   // displayed keys identical so cached months render immediately.
+  const calendarRangeFor = (a: Date) => ({ from: addDays(startOfWeek(startOfMonth(a)), -28), to: addDays(endOfWeek(endOfMonth(a)), 29) });
   const rangeFor = (a: Date) => tab === "today"
     ? warmQuickLookRange(a)
-    : tab === "calendar" ? { from: addDays(startOfWeek(startOfMonth(a)), -28), to: addDays(endOfWeek(endOfMonth(a)), 29) }
+    : tab === "calendar" ? calendarRangeFor(a)
     : { from: startOfWeek(startOfMonth(a)), to: addDays(endOfWeek(endOfMonth(a)), 1) };
   let { from, to } = tab === "today" && quickLookRange ? quickLookRange : rangeFor(rangeAnchor);
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
@@ -268,14 +269,19 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   // (or a failed family list) must never hide the caregiver's own shifts.
   const rangeLoading = !privateReady;
   const connectedLoading = privateReady && !connectedReady && !connected.isError && !families.isError;
-  // After the displayed month loads, warm previous and next two months in the background.
+  // After the displayed range loads (Today's window first), warm the rolling four Calendar months
+  // (current, previous, next two) one month at a time; fresh entries are skipped by prefetchQuery.
   useEffect(() => {
-    if (tab !== "calendar" || rangeLoading || !connectedReady || !identity.data) return;
-    for (const step of [-1, 1, 2]) {
-      const r = rangeFor(addMonths(rangeAnchor, step));
-      void queryClient.prefetchQuery(connectedOptions(r));
-      void queryClient.prefetchQuery(workOptions(r));
-    }
+    if ((tab !== "calendar" && tab !== "today") || rangeLoading || !connectedReady || !identity.data) return;
+    let stopped = false;
+    void (async () => {
+      for (const step of [0, -1, 1, 2]) {
+        if (stopped) return;
+        const r = calendarRangeFor(addMonths(rangeAnchor, step));
+        await Promise.all([queryClient.prefetchQuery(connectedOptions(r)), queryClient.prefetchQuery(workOptions(r))]);
+      }
+    })();
+    return () => { stopped = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, rangeKey, rangeLoading, connectedReady, identity.data]);
   const clients = (workspace.data?.clients ?? []) as CaregiverClient[];

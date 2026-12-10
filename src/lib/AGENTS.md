@@ -30,3 +30,4 @@
 - quick-look.ts owns the shared initial 7-prior/30-upcoming date window and groups authorized events through existing expansion/filter/day overlap; query caches and caregiver permission fences remain authoritative, never a separate event cache. Why: reuse loaded data without stale or cross-account copies.
 
 - Help screenshots use supplied exact role/device keys and explicit HelpGuideOptions conditions, with one CDN pointer per original image; supplemental references never add slides. Why: avoid permission-mismatched visuals, duplicated assets and changing tutorial progress.
+- Owner calendar-store matches caregiver caching (60s fresh, 5min gc, 250ms miss debounce, covering-window adoption, sequential four-month warm through fetchWindow fences). Why: one cache behaviour, no overlapping fetches.
