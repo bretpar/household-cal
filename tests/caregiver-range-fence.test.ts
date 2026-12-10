@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { QueryClient } from "@tanstack/react-query";
 import { createRangeFence, invalidateFencedRanges } from "../src/lib/caregiver-range-fence";
 
@@ -23,6 +24,32 @@ import { rangeFenceFor } from "../src/lib/caregiver-range-fence";
 const deferred = <T,>() => { let release!: (v: T) => void; const p = new Promise<T>(r => { release = r; }); return { p, release }; };
 
 describe("shared caregiver range fence", () => {
+  it("saving babysitter access rejects pending inactive months without changing private work", async () => {
+    // Execute the dialog's actual shared refresh body without mounting its UI/server imports.
+    const source = readFileSync("src/components/BabysitterAccessDialog.tsx", "utf8");
+    const body = source.match(/export function invalidateAccessQueries\([^\n]+\) \{([\s\S]*?)\n\}/)?.[1];
+    if (!body) throw new Error("Missing babysitter access invalidation body");
+    const invalidateAccess = new Function("queryClient", "invalidateFencedRanges", "rangeFenceFor", "BABYSITTER_SETUP_KEY", "IS_CAREGIVER_KEY", "FAMILY_BUNDLE_KEY", body);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = ["caregiver-connected", "u1", "2027-02-01", "2027-03-01"];
+    const privateKey = ["caregiver-work", "u1", "2027-02-01", "2027-03-01"];
+    qc.setQueryData(privateKey, { shifts: ["private-shift"] });
+    const old = deferred<{ events: string[] }>();
+    const fence = rangeFenceFor(qc);
+    const generation = fence.current();
+    const prefetch = qc.prefetchQuery({ queryKey: key, queryFn: () => fence.run(() => old.p), staleTime: 60_000 });
+    await invalidateAccess(qc, invalidateFencedRanges, rangeFenceFor, ["babysitter-setup"], ["is-caregiver"], ["family-bundle"]);
+    old.release({ events: ["no-longer-permitted"] });
+    await prefetch;
+    expect(fence.current()).toBeGreaterThan(generation);
+    expect(qc.getQueryData(key)).toBeUndefined();
+    expect(qc.getQueryState(key)?.dataUpdatedAt).toBe(0);
+    expect(qc.getQueryData(privateKey)).toEqual({ shifts: ["private-shift"] });
+    await qc.fetchQuery({ queryKey: key, queryFn: () => fence.run(async () => ({ events: ["permitted"] })), staleTime: 60_000 });
+    expect(qc.getQueryData(key)).toEqual({ events: ["permitted"] });
+    qc.clear();
+  });
+
   it("resume after a sync change rejects a pending inactive month prefetch", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const key = ["caregiver-connected", "u1", "2027-02-01", "2027-03-01"];

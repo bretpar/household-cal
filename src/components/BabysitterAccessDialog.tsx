@@ -24,6 +24,7 @@ import {
 import { getBabysitterSetup, setBabysitterAccess } from "@/lib/household.functions";
 import { FAMILY_BUNDLE_KEY } from "@/lib/calendar-store";
 import { IS_CAREGIVER_KEY } from "@/lib/use-caregiver";
+import { invalidateFencedRanges, rangeFenceFor } from "@/lib/caregiver-range-fence";
 
 export const BABYSITTER_SETUP_KEY = ["babysitter-setup"] as const;
 
@@ -35,7 +36,7 @@ export function invalidateAccessQueries(queryClient: ReturnType<typeof useQueryC
     queryClient.invalidateQueries({ queryKey: IS_CAREGIVER_KEY }),
     queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY }),
     queryClient.invalidateQueries({ queryKey: ["shift-settings"] }),
-    queryClient.invalidateQueries({ queryKey: ["caregiver-connected"] }),
+    invalidateFencedRanges(queryClient, rangeFenceFor(queryClient), ["caregiver-connected"]),
     queryClient.invalidateQueries({ queryKey: ["caregiver-event-form"] }),
   ]);
 }
