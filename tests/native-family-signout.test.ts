@@ -125,6 +125,23 @@ describe("native family sign-out guard navigation", () => {
     unsubscribe();
   });
 
+  it("treats a returned transient session-read error as uncertain, not revoked", async () => {
+    const { retryGuard, getVerifiedMembership } = await guard();
+    const { subscribeAccessLoss } = await import("../src/lib/access-loss");
+    state.native = false;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    const losses: unknown[] = [];
+    const unsubscribe = subscribeAccessLoss(loss => losses.push(loss));
+    state.membership.mockRejectedValueOnce(new TypeError("fetch failed"));
+    state.getUser.mockResolvedValueOnce({ data: { user: null }, error: { status: 500 } });
+    state.getSession.mockResolvedValueOnce({ data: { session: null }, error: { status: 500 } });
+    expect(await retryGuard("/today")).toEqual({ accessError: true });
+    expect(getVerifiedMembership()).toEqual({ userId: "owner", family_id: "family", role: "owner" });
+    expect(losses).toEqual([]);
+    unsubscribe();
+  });
+
   it("clears the welcome destination after signing back in", async () => {
     const { retryGuard } = await guard();
     emit("SIGNED_OUT");

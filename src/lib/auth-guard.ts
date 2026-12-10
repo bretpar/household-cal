@@ -113,9 +113,9 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
   const pathMatchesCache = guardCache && (guardCache.caregiver ? pathname.startsWith("/caregiver") : !pathname.startsWith("/caregiver"));
   if (guardCache && pathMatchesCache && !onOnboarding && Date.now() - guardCache.at < GUARD_TTL_MS) {
     // Local session read only (no network); confirms the same user is still signed in.
-    const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
-    if (gen === authGeneration && guardCache && data.session?.user.id === guardCache.userId) {
-      const user = guardCache.user as NonNullable<typeof data.session>["user"];
+    const session = await readLocalSession();
+    if (gen === authGeneration && guardCache && session?.user.id === guardCache.userId) {
+      const user = guardCache.user as NonNullable<typeof session>["user"];
       return guardCache.caregiver
         ? { user, family_id: null, independent_caregiver: true as const }
         : { user, family_id: guardCache.family_id as string };
@@ -157,6 +157,13 @@ export function resetGuardForResume() {
 
 type SessionUser = NonNullable<Awaited<ReturnType<typeof supabase.auth.getSession>>["data"]["session"]>["user"];
 
+/** Returned Auth errors follow the same path as thrown transient failures. */
+async function readLocalSession() {
+  const { data, error } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
+  if (error) throw error;
+  return data.session;
+}
+
 /**
  * Local session only (no network); the parallel membership call verifies the
  * token server-side. `undefined` = the local read failed (unknown), `null` =
@@ -164,8 +171,8 @@ type SessionUser = NonNullable<Awaited<ReturnType<typeof supabase.auth.getSessio
  */
 async function localUser(): Promise<SessionUser | null | undefined> {
   try {
-    const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
-    return data.session?.user ?? null;
+    const session = await readLocalSession();
+    return session?.user ?? null;
   } catch {
     return undefined;
   }
@@ -182,10 +189,10 @@ async function currentUser(): Promise<{ user: SessionUser | null; revoked: boole
     // the existing recoverable access-error screen; server functions still
     // verify the token and no protected cache is cleared.
     try {
-      const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
-      return { user: data.session?.user ?? null, revoked: !data.session };
-    } catch {
-      return { user: null, revoked: false };
+      const session = await readLocalSession();
+      return { user: session?.user ?? null, revoked: !session };
+    } catch (error) {
+      return { user: null, revoked: isConfirmedSessionError(error) };
     }
   };
   try {
