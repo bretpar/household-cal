@@ -21,6 +21,14 @@ export function createRangeFence() {
 }
 export type RangeFence = ReturnType<typeof createRangeFence>;
 
+const fences = new WeakMap<QueryClient, RangeFence>();
+/** One fence per cache, shared by the workspace, onboarding and resume so every writer rejects the same late reads. */
+export function rangeFenceFor(queryClient: QueryClient): RangeFence {
+  let fence = fences.get(queryClient);
+  if (!fence) { fence = createRangeFence(); fences.set(queryClient, fence); }
+  return fence;
+}
+
 /** Reject in-flight reads (active or background prefetches), then mark every range stale. */
 export async function invalidateFencedRanges(
   queryClient: QueryClient, fence: RangeFence, queryKey: readonly unknown[], options?: { throwOnError?: boolean },

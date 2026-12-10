@@ -1,3 +1,4 @@
+import { invalidateFencedRanges, rangeFenceFor } from "@/lib/caregiver-range-fence";
 import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -52,7 +53,8 @@ export function CaregiverOnboarding() {
   };
   const done = () => run(async () => {
     await finish();
-    await queryClient.invalidateQueries({ queryKey: ["caregiver-work"] });
+    // Reject pending private prefetches so a stale setup status cannot send a finished user back here.
+    await invalidateFencedRanges(queryClient, rangeFenceFor(queryClient), ["caregiver-work"]);
     requestHeartReveal();
     await navigate({ to: "/caregiver/today" });
   });

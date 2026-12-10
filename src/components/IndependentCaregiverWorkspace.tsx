@@ -40,7 +40,7 @@ import { HelpGuides } from "./HelpGuides";
 import { AppBadgeToggle, useNativeReviewBadge, MY_TIMESHEET_ACTIONS_KEY } from "./TimesheetSettings";
 import { countMyTimesheetActions } from "@/lib/timesheets.functions";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
-import { createRangeFence, invalidateFencedRanges } from "@/lib/caregiver-range-fence";
+import { rangeFenceFor, invalidateFencedRanges } from "@/lib/caregiver-range-fence";
 import { reportAccessLoss } from "@/lib/access-loss";
 import { useAppResume } from "@/lib/use-app-resume";
 import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
@@ -171,7 +171,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   if (accessFence.current.user !== identity.data) accessFence.current = { user: identity.data, generation: 0, signature: null, requested: 0, accepted: 0 };
   const [fenceGeneration, setFenceGeneration] = useState(0);
   // Edit/delete/sync fence shared by both range caches and the four-month warm loop.
-  const rangeFence = useRef(createRangeFence()).current;
+  const rangeFence = rangeFenceFor(queryClient);
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
   const connectedOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-connected", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -334,7 +334,12 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       return results.reduce((total, result) => total + result.count, 0);
     }, staleTime: 30_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
   useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError));
-  useAppResume(() => { void families.refetch(); void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 30_000);
+  // Resume rejects pending inactive month prefetches before refetching, so they cannot restore obsolete events.
+  useAppResume(() => { void families.refetch(); void actions.refetch(); void (async () => {
+    rangeFence.bump();
+    await Promise.all([queryClient.cancelQueries({ queryKey: ["caregiver-connected", identity.data] }), queryClient.cancelQueries({ queryKey: ["caregiver-work", identity.data] })]);
+    await Promise.all([queryClient.invalidateQueries({ queryKey: ["caregiver-connected", identity.data] }), queryClient.invalidateQueries({ queryKey: ["caregiver-work", identity.data] })]);
+  })(); }, 30_000);
 
   const changeStart = (start: string, occurrence?: string) => {
     if (!shiftForm || !timezone) return;
