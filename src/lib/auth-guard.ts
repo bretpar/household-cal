@@ -113,8 +113,19 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
   const pathMatchesCache = guardCache && (guardCache.caregiver ? pathname.startsWith("/caregiver") : !pathname.startsWith("/caregiver"));
   if (guardCache && pathMatchesCache && !onOnboarding && Date.now() - guardCache.at < GUARD_TTL_MS) {
     // Local session read only (no network); confirms the same user is still signed in.
-    const session = await readLocalSession();
-    if (gen === authGeneration && guardCache && session?.user.id === guardCache.userId) {
+    const local = await readLocalSessionState();
+    if (gen !== authGeneration) return resolveGuard(pathname);
+    // Same classification as the startup/fallback paths: definitive auth
+    // errors clear verified scope now; retryable ones keep cached data but
+    // grant nothing new (recoverable retry screen).
+    if (local.kind === "revoked") {
+      guardCache = null;
+      confirmSessionLoss(gen);
+      return { redirectTo: nativeSignedOut ? "/" as const : "/auth" as const };
+    }
+    if (local.kind === "uncertain") return { accessError: true as const };
+    const session = local.session;
+    if (guardCache && session?.user.id === guardCache.userId) {
       const user = guardCache.user as NonNullable<typeof session>["user"];
       return guardCache.caregiver
         ? { user, family_id: null, independent_caregiver: true as const }
@@ -169,13 +180,24 @@ async function readLocalSession() {
  * token server-side. `undefined` = the local read failed (unknown), `null` =
  * the read succeeded and there is no session.
  */
-async function localUser(): Promise<SessionUser | null | undefined> {
+type LocalSessionState =
+  | { kind: "ok"; session: Awaited<ReturnType<typeof readLocalSession>> }
+  | { kind: "revoked" }
+  | { kind: "uncertain" };
+
+/** Shared classifier for every guard path: returned and thrown errors alike. */
+async function readLocalSessionState(): Promise<LocalSessionState> {
   try {
-    const session = await readLocalSession();
-    return session?.user ?? null;
-  } catch {
-    return undefined;
+    return { kind: "ok", session: await readLocalSession() };
+  } catch (error) {
+    return isConfirmedSessionError(error) ? { kind: "revoked" } : { kind: "uncertain" };
   }
+}
+
+async function localUser(): Promise<SessionUser | null | undefined | "revoked"> {
+  const local = await readLocalSessionState();
+  if (local.kind === "revoked") return "revoked";
+  return local.kind === "ok" ? local.session?.user ?? null : undefined;
 }
 
 /**
@@ -188,12 +210,9 @@ async function currentUser(): Promise<{ user: SessionUser | null; revoked: boole
     // Network/server failure is not access loss. Reuse the local identity for
     // the existing recoverable access-error screen; server functions still
     // verify the token and no protected cache is cleared.
-    try {
-      const session = await readLocalSession();
-      return { user: session?.user ?? null, revoked: !session };
-    } catch (error) {
-      return { user: null, revoked: isConfirmedSessionError(error) };
-    }
+    const local = await readLocalSessionState();
+    if (local.kind === "ok") return { user: local.session?.user ?? null, revoked: !local.session };
+    return { user: null, revoked: local.kind === "revoked" };
   };
   try {
     const { data, error } = await withTimeout(supabase.auth.getUser(), AUTH_TIMEOUT_MS, "Auth");
@@ -213,10 +232,11 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   const membershipPromise = withTimeout(ensureFamilyMembership(), AUTH_TIMEOUT_MS, "Household");
   // A successful membership answer proves the token server-side, so only a
   // failed answer needs the network Auth check (revoked/expired sessions).
-  let user = await localUser();
+  const local = await localUser();
+  let revoked = local === "revoked";
+  let user = local === "revoked" ? null : local;
   const membershipOk = user ? await membershipPromise.then(() => true, () => false) : false;
-  let revoked = false;
-  if (!membershipOk) {
+  if (!membershipOk && !revoked) {
     const checked = await currentUser();
     user = checked.user;
     revoked = checked.revoked;

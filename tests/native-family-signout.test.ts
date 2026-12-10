@@ -142,6 +142,43 @@ describe("native family sign-out guard navigation", () => {
     unsubscribe();
   });
 
+  describe.each(["startup", "fallback", "cached"] as const)("%s session-read errors", (path) => {
+    const cases = [
+      ["returned retryable", false, { status: 500 }],
+      ["thrown retryable", true, new TypeError("fetch failed")],
+      ["returned definitive", false, { status: 403, code: "session_not_found" }],
+      ["thrown definitive", true, { status: 403, code: "session_not_found" }],
+    ] as const;
+    it.each(cases)("%s", async (label, thrown, error) => {
+      const definitive = label.endsWith("definitive");
+      const { retryGuard, resolveGuard, getVerifiedMembership } = await guard();
+      const { subscribeAccessLoss } = await import("../src/lib/access-loss");
+      state.native = false;
+      state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+      expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+      const losses: { kind: string }[] = [];
+      const unsubscribe = subscribeAccessLoss(loss => losses.push(loss as { kind: string }));
+      const fail = () => thrown ? Promise.reject(error) : Promise.resolve({ data: { session: null }, error });
+      if (path === "fallback") {
+        state.getSession.mockResolvedValueOnce({ data: { session: { user: { id: "owner" } } } });
+        state.getSession.mockImplementation(fail);
+      } else state.getSession.mockImplementation(fail);
+      state.membership.mockRejectedValue(new TypeError("fetch failed"));
+      state.getUser.mockRejectedValue(new TypeError("fetch failed"));
+      const result = path === "cached" ? await resolveGuard("/today") : await retryGuard("/today");
+      if (definitive) {
+        expect(result).toEqual({ redirectTo: "/auth" });
+        expect(getVerifiedMembership()).toBeNull();
+        expect(losses.some(l => l.kind === "session")).toBe(true);
+      } else {
+        expect(result).toEqual({ accessError: true });
+        expect(getVerifiedMembership()).toEqual({ userId: "owner", family_id: "family", role: "owner" });
+        expect(losses).toEqual([]);
+      }
+      unsubscribe();
+    });
+  });
+
   it("clears the welcome destination after signing back in", async () => {
     const { retryGuard } = await guard();
     emit("SIGNED_OUT");
