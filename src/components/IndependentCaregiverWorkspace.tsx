@@ -116,12 +116,14 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const lastDuration = useRef<number | null>(null);
   const verifiedUser = useRef<string | null>(null);
   const session = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
-  const identity = useQuery({ queryKey: ["caregiver-verified-user", session?.userId], enabled: Boolean(session), queryFn: async () => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user || data.user.id !== session?.userId) throw new Error("Sign in to view your work calendar");
-    return data.user.id;
+  // The guard verified this user server-side; confirm the local session still matches (no network).
+  // Keyed by userId, and auth changes clear the verified membership, so a switch never reuses it.
+  const identity = useQuery({ queryKey: ["caregiver-verified-user", session?.userId], enabled: Boolean(session), staleTime: Infinity, queryFn: async () => {
+    const { data, error } = await supabase.auth.getSession();
+    if (error || !data.session || data.session.user.id !== session?.userId) throw new Error("Sign in to view your work calendar");
+    return data.session.user.id;
   } });
-  const zone = useQuery({ queryKey: ["caregiver-zone", identity.data], queryFn: () => loadTimezone(), enabled: Boolean(identity.data) });
+  const zone = useQuery({ queryKey: ["caregiver-zone", identity.data], queryFn: () => loadTimezone(), staleTime: 5 * 60_000, enabled: Boolean(identity.data) });
   useEffect(() => { if (zone.data) setAnchor(current => current ? workDate(current, zone.data) : workDate(Date.now(), zone.data)); }, [zone.data]);
   const timezone = zone.data;
   // Compare the values Save would use, not redundant occurrence timestamp hints.
@@ -161,7 +163,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   let { from, to } = tab === "today" && quickLookRange ? quickLookRange : rangeFor(rangeAnchor);
   const loadConnected = useServerFn(getConnectedCaregiverCalendar);
   const loadFamilies = useServerFn(listMyFamilies);
-  const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), enabled: Boolean(identity.data) });
+  const families = useQuery({ queryKey: ["my-families", identity.data], queryFn: () => loadFamilies(), staleTime: 30_000, enabled: Boolean(identity.data) });
   const accessFence = useRef({ user: identity.data, generation: 0, signature: null as string | null, requested: 0, accepted: 0 });
   if (accessFence.current.user !== identity.data) accessFence.current = { user: identity.data, generation: 0, signature: null, requested: 0, accepted: 0 };
   const [fenceGeneration, setFenceGeneration] = useState(0);
@@ -313,7 +315,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       return results.reduce((total, result) => total + result.count, 0);
     }, staleTime: 30_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
   useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError));
-  useAppResume(() => { void families.refetch(); void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 0);
+  useAppResume(() => { void families.refetch(); void connected.refetch(); void workspace.refetch(); void actions.refetch(); }, 30_000);
 
   const changeStart = (start: string, occurrence?: string) => {
     if (!shiftForm || !timezone) return;

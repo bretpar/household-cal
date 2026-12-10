@@ -23,7 +23,7 @@ let hasMountedOnce = false;
  * re-check), and any auth change (sign-in, sign-out, user switch) clears it.
  */
 const GUARD_TTL_MS = 5 * 60_000;
-let guardCache: { userId: string; family_id: string; at: number; user: unknown } | null = null;
+let guardCache: { userId: string; family_id: string | null; caregiver?: boolean; at: number; user: unknown } | null = null;
 /** Membership verified by the last guard pass (cleared on any auth change). */
 let verifiedMembership: { userId: string; family_id: string; role: string | null } | null = null;
 export function getVerifiedMembership() {
@@ -69,11 +69,16 @@ if (typeof window !== "undefined") {
 export async function resolveGuard(pathname: string): ReturnType<typeof resolveGuardUncached> {
   const gen = authGeneration;
   const onOnboarding = pathname.startsWith("/onboarding");
-  if (guardCache && !onOnboarding && !pathname.startsWith("/caregiver") && Date.now() - guardCache.at < GUARD_TTL_MS) {
+  // Household results serve household paths; caregiver results serve /caregiver paths only.
+  const pathMatchesCache = guardCache && (guardCache.caregiver ? pathname.startsWith("/caregiver") : !pathname.startsWith("/caregiver"));
+  if (guardCache && pathMatchesCache && !onOnboarding && Date.now() - guardCache.at < GUARD_TTL_MS) {
     // Local session read only (no network); confirms the same user is still signed in.
     const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
     if (gen === authGeneration && guardCache && data.session?.user.id === guardCache.userId) {
-      return { user: guardCache.user as NonNullable<typeof data.session>["user"], family_id: guardCache.family_id };
+      const user = guardCache.user as NonNullable<typeof data.session>["user"];
+      return guardCache.caregiver
+        ? { user, family_id: null, independent_caregiver: true as const }
+        : { user, family_id: guardCache.family_id as string };
     }
     guardCache = null;
   }
@@ -87,6 +92,8 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
     if (gen !== authGeneration) return resolveGuard(pathname);
     if ("family_id" in result && result.family_id && result.user) {
       guardCache = { userId: result.user.id, family_id: result.family_id, at: Date.now(), user: result.user };
+    } else if ("independent_caregiver" in result && result.independent_caregiver && result.user && pathname.startsWith("/caregiver")) {
+      guardCache = { userId: result.user.id, family_id: null, caregiver: true, at: Date.now(), user: result.user };
     }
     return result;
   } finally {
@@ -101,6 +108,16 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
 export function resetGuardForResume() {
   guardInFlight = null;
   guardCache = null;
+}
+
+/** Local session only (no network); the parallel membership call verifies the token server-side. */
+async function localUser() {
+  try {
+    const { data } = await withTimeout(supabase.auth.getSession(), AUTH_TIMEOUT_MS, "Session");
+    return data.session?.user ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function currentUser() {
@@ -124,7 +141,11 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   // caller's token itself, so a successful household answer already proves the
   // session is valid and the tabs don't wait for two sequential round-trips.
   const membershipPromise = withTimeout(ensureFamilyMembership(), AUTH_TIMEOUT_MS, "Household");
-  const user = await currentUser();
+  // A successful membership answer proves the token server-side, so only a
+  // failed answer needs the network Auth check (revoked/expired sessions).
+  let user = await localUser();
+  const membershipOk = user ? await membershipPromise.then(() => true, () => false) : false;
+  if (user && !membershipOk) user = await currentUser();
   if (!user) {
     membershipPromise.catch(() => {});
     return { redirectTo: nativeSignedOut ? "/" as const : "/auth" as const };
