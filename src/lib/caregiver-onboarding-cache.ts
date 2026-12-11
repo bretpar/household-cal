@@ -14,13 +14,19 @@ export async function completeCaregiverOnboardingCache(queryClient: QueryClient,
   await invalidateFencedRanges(queryClient, rangeFenceFor(queryClient), ["caregiver-work", userId]);
 }
 
-/** Cached or placeholder setup state must verify again before it can send a caregiver back to setup. */
+/**
+ * Only an enabled workspace query whose server read succeeded during this mount may send a
+ * caregiver back to setup. Disabled, cached, placeholder, in-flight or failed reads never do,
+ * whatever their staleness says.
+ */
 export function shouldRedirectToCaregiverOnboarding(query: {
+  enabled: boolean;
   data: CaregiverSetupCache | undefined;
   isSuccess: boolean;
   isPlaceholderData: boolean;
-  isStale: boolean;
+  isFetchedAfterMount: boolean;
+  isFetching: boolean;
 }) {
-  return query.isSuccess && !query.isPlaceholderData && !query.isStale
+  return query.enabled && query.isSuccess && !query.isPlaceholderData && query.isFetchedAfterMount && !query.isFetching
     && query.data?.workspace.onboarding_finished_at === null && !query.data.invited;
 }

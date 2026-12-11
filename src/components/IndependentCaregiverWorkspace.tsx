@@ -230,7 +230,8 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const sameUser = (previousQuery: { queryKey: readonly unknown[] } | undefined) => previousQuery?.queryKey[1] === identity.data;
   const connected = useQuery({ ...connectedOptions({ from, to }), enabled: Boolean(identity.data && timezone && rangeReady), refetchInterval: 60_000, refetchOnWindowFocus: true,
     placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
-  const workspace = useQuery({ ...workOptions({ from, to }), enabled: Boolean(identity.data && timezone && selectedAnchor && rangeReady),
+  const workspaceEnabled = Boolean(identity.data && timezone && selectedAnchor && rangeReady);
+  const workspace = useQuery({ ...workOptions({ from, to }), enabled: workspaceEnabled,
     // Keep the scroller/editor mounted while its bounded window advances, but
     // never carry another account's cached rows into the next identity.
     placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
@@ -405,7 +406,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       <SelectContent>{candidates.map((candidate, index) => <SelectItem key={candidate} value={candidate}>{index === 0 ? "First" : "Second"} occurrence · UTC{workOffset(candidate, timezone)}</SelectItem>)}</SelectContent>
     </Select>;
   };
-  if (shouldRedirectToCaregiverOnboarding(workspace)) return <Navigate to="/caregiver/onboarding" replace />;
+  if (shouldRedirectToCaregiverOnboarding({ ...workspace, enabled: workspaceEnabled })) return <Navigate to="/caregiver/onboarding" replace />;
   // Setup state decides the destination: keep the startup screen until known.
   // Once this user's setup is verified, the shell stays mounted across tabs/reloads.
   if (workspace.data && identity.data) verifiedUser.current = identity.data;

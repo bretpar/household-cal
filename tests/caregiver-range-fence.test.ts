@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createRangeFence, invalidateFencedRanges } from "../src/lib/caregiver-range-fence";
 
 describe("caregiver range fence", () => {
@@ -76,9 +76,25 @@ describe("shared caregiver range fence", () => {
     old.release(unfinished);
     await prefetch;
     expect(qc.getQueryData(prefetchKey)).toBeUndefined();
-    expect(shouldRedirectToCaregiverOnboarding({ data: unfinished, isSuccess: true, isPlaceholderData: false, isStale: false })).toBe(true);
-    expect(shouldRedirectToCaregiverOnboarding({ data: unfinished, isSuccess: true, isPlaceholderData: false, isStale: true })).toBe(false);
-    expect(shouldRedirectToCaregiverOnboarding({ data: { ...unfinished, workspace: { onboarding_finished_at: "2026-12-11T00:00:00.000Z" } }, isSuccess: true, isPlaceholderData: false, isStale: false })).toBe(false);
+    const verified = { enabled: true, data: unfinished, isSuccess: true, isPlaceholderData: false, isFetchedAfterMount: true, isFetching: false };
+    expect(shouldRedirectToCaregiverOnboarding(verified)).toBe(true);
+    expect(shouldRedirectToCaregiverOnboarding({ ...verified, data: { ...unfinished, workspace: { onboarding_finished_at: "2026-12-11T00:00:00.000Z" } } })).toBe(false);
+    expect(shouldRedirectToCaregiverOnboarding({ ...verified, isFetchedAfterMount: false })).toBe(false);
+    expect(shouldRedirectToCaregiverOnboarding({ ...verified, isFetching: true })).toBe(false);
+  });
+
+  it("a disabled workspace query holding old unfinished setup status never redirects", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = ["caregiver-work", "u1", "2026-11-01", "2026-12-01"];
+    qc.setQueryData(key, { invited: false, workspace: { onboarding_finished_at: null } });
+    const queryFn = vi.fn(async () => ({ invited: false, workspace: { onboarding_finished_at: null } }));
+    const observer = new QueryObserver(qc, { queryKey: key, queryFn, enabled: false, staleTime: Infinity });
+    const result = observer.getCurrentResult();
+    // Not stale, successful and non-placeholder: isStale alone would have allowed the redirect.
+    expect(result.isSuccess && !result.isStale && !result.isPlaceholderData).toBe(true);
+    expect(shouldRedirectToCaregiverOnboarding({ ...result, enabled: false })).toBe(false);
+    expect(shouldRedirectToCaregiverOnboarding({ ...result, enabled: true })).toBe(false);
+    expect(queryFn).not.toHaveBeenCalled();
     expect(rangeFenceFor(qc)).toBe(rangeFenceFor(qc));
   });
 });
