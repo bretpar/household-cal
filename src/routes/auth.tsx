@@ -470,14 +470,14 @@ function AuthPage() {
 
         {appleAvailable && stage !== "google" ? (
           <Button
-            className="mt-3 h-11 w-full gap-0 overflow-hidden rounded-full border-black bg-white px-0 font-sans text-[19px] font-medium leading-none text-black hover:bg-white hover:text-black"
+            className="mt-3 h-11 w-full gap-0 overflow-hidden rounded-full border-black bg-white px-0 font-sans text-sm font-semibold leading-none text-black hover:bg-white hover:text-black"
             disabled={busy}
             onClick={appleSignIn}
             type="button"
             variant="outline"
           >
-            <img alt="" aria-hidden="true" className="block h-full w-auto shrink-0" src={appleSignInLogo.url} />
-            <span className="pr-[8%]">Continue with Apple</span>
+            <img alt="" aria-hidden="true" className="-mr-1 block h-[34px] w-auto shrink-0 object-contain" src={appleSignInLogo.url} />
+            <span className="pr-3">Continue with Apple</span>
           </Button>
         ) : null}
 
