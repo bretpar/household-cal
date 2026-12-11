@@ -31,3 +31,4 @@
 
 - Help screenshots use supplied exact role/device keys and explicit HelpGuideOptions conditions, with one CDN pointer per original image; supplemental references never add slides. Why: avoid permission-mismatched visuals, duplicated assets and changing tutorial progress.
 - Owner calendar-store matches caregiver caching (60s fresh, 5min gc, 250ms miss debounce, covering-window adoption, sequential four-month warm through fetchWindow fences). Why: one cache behaviour, no overlapping fetches.
+- Connected caregiver calendar rows are never persisted or restored natively (a permission signature cannot prove per-date/assignment visibility); household access loss also drops the aggregate caregiver-connected snapshot; native builds purge the legacy plaintext Today cache. Why: no reassigned-shift flashes or plaintext family data.

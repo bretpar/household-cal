@@ -240,8 +240,10 @@ public class CalendarCachePlugin: CAPPlugin, CAPBridgedPlugin {
     private func protect(_ url: URL) throws {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        values.fileProtection = .complete
-        try url.setResourceValues(values)
+        var target = url
+        try target.setResourceValues(values)
+        // URLResourceValues.fileProtection is read-only; protection is set as a file attribute.
+        try fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
     }
 
     private func digest(_ parts: [String]) -> String {

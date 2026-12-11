@@ -97,7 +97,18 @@ export function writeEventCache(
   }
 }
 
+/** Native builds never read this plaintext cache; remove anything an older build wrote. */
+function purgeLegacyNativeEntry(): void {
+  try {
+    if (typeof window !== "undefined" && isNativeApp()) window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+purgeLegacyNativeEntry();
+
 export function clearEventCache(scope?: { userId: string; familyId: string }) {
+  purgeLegacyNativeEntry();
   try {
     const store = storage();
     if (!store) return;

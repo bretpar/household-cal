@@ -101,26 +101,12 @@ function privateDisplaySnapshot(result: PrivateCalendarSnapshot): Record<string,
   };
 }
 
-function connectedDisplaySnapshot(result: { households: ConnectedHouseholdCalendar[]; permission_signature: string }): Record<string, unknown> {
-  return {
-    permission_signature: result.permission_signature,
-    households: result.households.map(h => ({
-      family_id: h.family_id, name: h.name, timezone: h.timezone,
-      calendar_editable: h.calendar_editable, events: h.events,
-      members: h.members, member_count: h.member_count,
-    })),
-  };
-}
-
 function validPrivateSnapshot(data: Record<string, unknown>, userId: string, timezone: string): boolean {
   const workspace = data["workspace"] as { user_id?: unknown; timezone?: unknown } | undefined;
   return workspace?.user_id === userId && workspace.timezone === timezone &&
     Array.isArray(data["clients"]) && Array.isArray(data["shifts"]) && Array.isArray(data["series"]);
 }
 
-function validConnectedSnapshot(data: Record<string, unknown>, signature: string): boolean {
-  return data["permission_signature"] === signature && Array.isArray(data["households"]);
-}
 
 
 /** Wall-clock duration between two "YYYY-MM-DDTHH:mm" values; null when incomplete or not after start. */
@@ -257,14 +243,8 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       if (fence.user) {
         const userId = fence.user;
         const signature = result.permission_signature;
-        void persistNativeCalendarSlice({
-          scope: connectedNativeScope(userId, signature),
-          snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
-          data: connectedDisplaySnapshot(output),
-          isCurrent: () => accessFence.current === fence && fence.generation === generation &&
-            fence.signature === signature && rangeFence.current() === rangeGeneration &&
-            getVerifiedMembership()?.userId === userId,
-        });
+        // Connected rows are not persisted; remove any snapshot an earlier build wrote.
+        void deleteNativeCalendarScope(connectedNativeScope(userId, signature));
       }
       return output;
     }, staleTime: 60_000, gcTime: 5 * 60_000 });
@@ -341,22 +321,8 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         validate: data => validPrivateSnapshot(data, userId, zone),
       });
     }
-    const signature = accessFence.current.signature;
-    if (signature) {
-      void restoreNativeCalendarSlice({
-        queryClient, queryKey: connectedOptions({ from, to }).queryKey,
-        scope: connectedNativeScope(userId, signature),
-        snapshotId: nativeCalendarSnapshotId(from.toISOString(), to.toISOString()),
-        isCurrent: () => currentBase() && accessFence.current.generation === accessGeneration && accessFence.current.signature === signature,
-        validate: data => validConnectedSnapshot(data, signature),
-        revive: data => ({
-          ...data,
-          permissionGeneration: accessGeneration,
-          households: (data["households"] as Omit<ConnectedHouseholdCalendar, "timesheets_active">[])
-            .map(h => ({ ...h, timesheets_active: false })),
-        }),
-      });
-    }
+    // Connected rows are never restored from disk: a household signature cannot prove
+    // current per-date, source and shift-assignment visibility, so they wait for the server.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryClient, identity.data, timezone, tab, rangeKey, fenceGeneration, connected.data?.permission_signature]);
 
@@ -445,17 +411,6 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
             isCurrent: currentBase, validate: data => validPrivateSnapshot(data, userId, zone),
           }) : Promise.resolve(null),
-          restoreNativeCalendarSlice({
-            queryClient, queryKey: connectedOptions(r).queryKey, scope: connectedNativeScope(userId, signature),
-            snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
-            isCurrent: currentBase, validate: data => validConnectedSnapshot(data, signature),
-            revive: data => ({
-              ...data,
-              permissionGeneration: accessGeneration,
-              households: (data["households"] as Omit<ConnectedHouseholdCalendar, "timesheets_active">[])
-                .map(h => ({ ...h, timesheets_active: false })),
-            }),
-          }),
         ]);
         if (!currentBase()) return;
         await Promise.all([queryClient.prefetchQuery(connectedOptions(r)), queryClient.prefetchQuery(workOptions(r))]);

@@ -64,7 +64,12 @@ export async function clearProtectedHouseholdData(
   clearEventCache(loss);
   clearCalendarAnchors(loss);
   clearTimesheetSessions(loss);
-  const nativeClear = clearNativeCalendarCache({ userId: loss.userId, familyId: loss.familyId });
+  // The connected caregiver snapshot aggregates several households, so it is
+  // dropped whole; private work and unrelated owner households are kept.
+  const nativeClear = Promise.all([
+    clearNativeCalendarCache({ userId: loss.userId, familyId: loss.familyId }),
+    clearNativeCalendarCache({ userId: loss.userId, familyId: "caregiver-connected" }),
+  ]);
   const predicate = (query: { queryKey: QueryKey }) => queryContainsHousehold(query.queryKey, loss);
   const cancelled = queryClient.cancelQueries({ predicate });
   // cancel() marks a retryer obsolete synchronously; removal then prevents a
