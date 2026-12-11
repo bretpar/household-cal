@@ -31,7 +31,7 @@ function PrivacyPage() {
         <strong>Effective Date:</strong> August 25, 2026
       </p>
       <p className="text-muted-foreground">
-        <strong>Last Updated:</strong> November 6, 2026
+        <strong>Last Updated:</strong> December 11, 2026
       </p>
 
       <p className="text-muted-foreground">
@@ -75,11 +75,13 @@ function PrivacyPage() {
           <li>Family member names, nicknames, or initials</li>
           <li>Family member colors or identifiers</li>
           <li>Activities and schedules</li>
-          <li>Calendar events</li>
+          <li>Calendar events, including event locations and addresses entered or imported by users</li>
           <li>School, childcare, work, appointment, travel, and activity information</li>
           <li>Babysitter or caregiver schedules</li>
           <li>Household membership, invitations, and caregiver relationships</li>
-          <li>Caregiver timesheets, including scheduled and actual hours, payment status, and owner-entered payment notes</li>
+          <li>Caregiver contact records, including names and optional email addresses</li>
+          <li>Caregiver timesheets, scheduled and actual work times, hours, approvals, and notes</li>
+          <li>Caregiver compensation classification, already-paid hours, payment status, and payment-method or compensation information entered in notes</li>
           <li>Notes and other information entered by users</li>
         </ul>
         <p className="text-muted-foreground">
@@ -87,8 +89,10 @@ function PrivacyPage() {
         </p>
         <p className="text-muted-foreground">
           We store household membership, invitations, and caregiver relationships to support shared
-          calendars and access permissions. Timesheet payment information records information entered
-          by users; Our Family Calendar does not independently process caregiver payments.
+          calendars and access permissions. Timesheet compensation and payment information records information entered
+          by users; Our Family Calendar does not process payments, transfer funds, or provide payroll
+          or tax services. Payment-method notes (for example, “Paid via Venmo”) do not connect a payment
+          account or initiate a payment. Avoid entering bank account or payment-card details.
         </p>
 
         <h3 className="text-lg font-semibold">Calendar Information</h3>
@@ -98,7 +102,7 @@ function PrivacyPage() {
         </p>
         <p className="text-muted-foreground">
           This may include calendar names, event titles, dates, times, recurrence information,
-          descriptions, and other calendar metadata.
+          descriptions, locations or addresses, and other calendar metadata.
         </p>
         <p className="text-muted-foreground">
           We use this information to provide calendar synchronization and related features. We do not
@@ -106,8 +110,24 @@ function PrivacyPage() {
           permissions.
         </p>
         <p className="text-muted-foreground">
-          You may disconnect a connected calendar according to the options provided by the Service or
-          the third-party provider.
+          Google Calendar connections can read calendar information and create, update, or delete
+          events as required by your authorized synchronization settings. Connection credentials are
+          stored encrypted on our servers. You may disconnect Google through the Service's connection
+          controls or revoke access in your Google account.
+        </p>
+        <p className="text-muted-foreground">
+          Read-only iCloud calendar subscriptions use a calendar feed link you provide, not your
+          Apple account password. We store the link encrypted and periodically retrieve supported
+          event data from the feed provider. Anyone with a public calendar link may be able to read
+          that calendar; protect the link and disable sharing at the provider when appropriate.
+          OFC does not write changes back to iCloud through these subscriptions.
+        </p>
+        <p className="text-muted-foreground">
+          An ICS file import sends the calendar file contents to the Service to parse supported
+          event fields and save them as editable OFC events. It does not maintain a live connection
+          to the original file. Imported events may synchronize to Google if the destination calendar
+          is connected to Google. Removing a subscription or connection does not revoke copies you
+          previously imported or shared.
         </p>
 
         <h3 className="text-lg font-semibold">Communications</h3>
@@ -117,38 +137,44 @@ function PrivacyPage() {
           communications.
         </p>
 
-        <h3 className="text-lg font-semibold">Technical Information</h3>
+        <h3 className="text-lg font-semibold">Technical Information and Published-App Analytics</h3>
         <p className="text-muted-foreground">
-          When you use the Service, certain technical information may be collected automatically,
-          including:
+          Lovable provides hosting and active visitor analytics for our published Service. Its
+          analytics uses no cookies, stores nothing on your device, does not keep IP addresses, and
+          does not identify visitors or recognize returning visitors. It records pages visited,
+          referral sources, country, browser, operating system, device type, time on page, page speed,
+          errors, and clicks on buttons and links. Country-level information is not precise GPS
+          location. Lovable collects this data for us.{' '}
+          <a href="https://lovable.dev/privacy" className="underline underline-offset-2">
+            Lovable's privacy policy
+          </a>{' '}
+          explains how it handles it.
         </p>
-        <ul className="list-disc space-y-1 pl-6 text-muted-foreground">
-          <li>IP address</li>
-          <li>Browser and device information</li>
-          <li>Operating system</li>
-          <li>Dates and times of access</li>
-          <li>Application activity</li>
-          <li>Error and diagnostic information</li>
-          <li>Security and authentication events</li>
-        </ul>
         <p className="text-muted-foreground">
-          We may use cookies, local storage, and similar technologies necessary to operate, secure,
-          and improve the Service.
-        </p>
-
-        <h3 className="text-lg font-semibold">Analytics</h3>
-        <p className="text-muted-foreground">
-          The app and website may collect page visits, feature interactions, session identifiers,
-          approximate location inferred from technical data such as IP addresses, and performance
-          metrics to improve functionality and understand usage. This approximate technical location
-          is distinct from precise GPS location. Analytics data is not necessarily anonymous and may
-          be associated with an account or session.
+          We record clicks and other actions for every visitor, unless your browser sends a Global
+          Privacy Control signal. We count basic visit statistics for every visitor: pages visited,
+          time on page, page speed and errors. This uses no cookies and doesn't identify you.
+          Detailed analytics data is kept for 90 days and visit summaries and daily totals for a year.
         </p>
 
-        <h3 className="text-lg font-semibold">Diagnostics</h3>
+        <h3 className="text-lg font-semibold">Diagnostics and Security Logs</h3>
         <p className="text-muted-foreground">
-          We may collect JavaScript errors, crashes, resource failures, performance information, and
-          calendar synchronization errors to troubleshoot problems and improve reliability.
+          Published-app diagnostics include browser JavaScript errors and unhandled rejections,
+          error names, messages and stack traces, failed resource loads, and page-performance
+          measurements. OFC also forwards errors caught by its page error boundary with the page
+          path and boundary context to Lovable's error reporting. This is browser error reporting,
+          not a claim that OFC collects native iOS operating-system crash dumps.
+        </p>
+        <p className="text-muted-foreground">
+          Separately, hosting, authentication and application services process request and security
+          information, such as IP addresses, request paths, timestamps, response status, authentication
+          events, and server errors. Calendar synchronization and authorization retries retain status
+          and error information to support troubleshooting. These operational records can relate to
+          an account, household, calendar or connection; they are not covered by the visitor analytics
+          statement that visitors are not identified. Error messages or paths can contain information
+          involved in the failed operation. We use these records for reliability, support and security.
+          Lovable's server-log tools provide access to up to 180 days of request and server logs;
+          retention for other authentication, application and provider records may differ.
         </p>
       </section>
 
@@ -187,6 +213,42 @@ function PrivacyPage() {
         <p className="text-muted-foreground">
           You can revoke the Service's access to your Google account through your Google account
           permissions or through available connection controls within the Service.
+        </p>
+
+        <h3 className="text-lg font-semibold">Sign in with Apple</h3>
+        <p className="text-muted-foreground">
+          If you choose Sign in with Apple, Apple supplies an account identifier and may supply your
+          name and email address. If you choose Hide My Email, we use the private relay email address
+          Apple provides; delivery depends on Apple's relay service. Apple processes sign-in requests
+          under its own privacy policy. Signing in with Apple does not itself grant access to your
+          iCloud calendars.
+        </p>
+        <p className="text-muted-foreground">
+          We store Apple authorization codes and refresh credentials encrypted on our servers for
+          authorized exchange, retry and account-deletion revocation. Codes have a limited validity
+          period; encryption does not mean every stored record is immediately deleted at expiry.
+          After an account deletion request is accepted, we attempt to revoke the Apple token.
+          Failed revocations may retain an encrypted credential in a retry queue. If a usable token
+          is unavailable or automatic revocation cannot complete, use Apple's Sign in with Apple
+          settings, select Our Family Calendar, and choose “Stop Using.” Removing Apple's authorization
+          does not itself delete your OFC account; use OFC's Delete Account option for that.
+        </p>
+
+        <h3 className="text-lg font-semibold">Optional Read-Only AI Assistant Access</h3>
+        <p className="text-muted-foreground">
+          Compatible AI assistants can access OFC only when you authorize the connection. Our existing
+          assistant integration exposes read-only household, calendar and event information, including
+          event titles, dates, locations and notes. It follows your existing household and calendar
+          permissions; it cannot create, edit or delete events and does not expose timesheet records
+          through its current tools. The assistant provider receives information returned to it and
+          handles that information under its own policies. Consider what you share before approving.
+        </p>
+        <p className="text-muted-foreground">
+          You may deny a new authorization request. To stop using an existing connection, remove or
+          disconnect OFC in the assistant provider's connection settings where available. OFC does not
+          currently provide an in-app control to revoke an individual assistant authorization grant.
+          Contact us if you need help stopping access. Disconnecting does not erase information already
+          received by an assistant provider; its retention and deletion options apply to those copies.
         </p>
       </section>
 
@@ -255,8 +317,12 @@ function PrivacyPage() {
         <p className="text-muted-foreground">
           These providers may process information on our behalf as necessary to provide their services.
           This includes Lovable infrastructure and services supporting authentication and email
-          delivery, as well as Google Calendar when you choose to connect it. We do not assume that
-          information processed by analytics providers is anonymous or cannot be linked to accounts.
+          delivery, Google Calendar when connected, Apple for Sign in with Apple or iCloud feeds,
+          and the calendar feed providers you select. Authorized assistant providers receive the
+          read-only data you request. Our pages also load fonts from Google Fonts, which involves
+          sending requests and associated technical information to Google. Lovable's visitor analytics
+          does not identify visitors; account services and operational diagnostics are separate as
+          explained above.
         </p>
         <p className="text-muted-foreground">
           We may also disclose information when required by law or when reasonably necessary to
@@ -273,7 +339,11 @@ function PrivacyPage() {
         </p>
         <p className="text-muted-foreground">
           When an account or household is deleted, associated information may be deleted or anonymized
-          subject to technical, legal, security, and backup-retention requirements.
+          subject to technical, legal, security, and backup-retention requirements. Account deletion
+          preserves shared household information when required for remaining members and ownership
+          protections. External authorization cleanup may continue through bounded retries after
+          deletion is accepted; we do not promise immediate deletion from third-party services or
+          removal of copies other people already received.
         </p>
       </section>
 
@@ -282,6 +352,11 @@ function PrivacyPage() {
         <p className="text-muted-foreground">
           We use reasonable administrative, technical, and organizational safeguards designed to
           protect information from unauthorized access, disclosure, alteration, or destruction.
+          Access permissions limit household and caregiver information. In the supported native iPhone
+          app, calendar display snapshots can be stored encrypted with a device-only Keychain key,
+          file protection and exclusion from device backups. These snapshots do not include timesheet
+          records or authentication tokens. Browser storage also supports sessions, preferences and
+          scoped display caches. These functional storage uses are separate from visitor analytics.
         </p>
         <p className="text-muted-foreground">
           However, no internet-based service or method of electronic storage can guarantee absolute
@@ -318,6 +393,12 @@ function PrivacyPage() {
         <p className="text-muted-foreground">
           We may use cookies, local storage, and similar technologies that are necessary for
           authentication, security, preferences, and operation of the Service.
+        </p>
+        <p className="text-muted-foreground">
+          Our hosting provider sets one strictly necessary cookie. It makes sure every page you load
+          comes from the same version of the site. It holds no information about you and expires
+          within 7 days. This hosting cookie is separate from authentication storage and Lovable's
+          cookie-free visitor analytics.
         </p>
         <p className="text-muted-foreground">
           Analytics and diagnostics collection are described above. If we introduce advertising,
