@@ -26,10 +26,10 @@ export const createCaregiverWorkspace = createServerFn({ method: "POST" }).middl
 
 export const finishCaregiverOnboarding = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const { error } = await context.supabase.from("caregiver_workspaces")
-      .update({ onboarding_finished_at: new Date().toISOString() }).eq("user_id", context.userId).select("user_id").single();
-    if (error) throw new Error("Could not finish caregiver setup. Please try again.");
-    return { ok: true };
+    const { data, error } = await context.supabase.from("caregiver_workspaces")
+      .update({ onboarding_finished_at: new Date().toISOString() }).eq("user_id", context.userId).select("onboarding_finished_at").single();
+    if (error || !data?.onboarding_finished_at) throw new Error("Could not finish caregiver setup. Please try again.");
+    return { ok: true, onboardingFinishedAt: data.onboarding_finished_at };
   });
 
 /** Independent caregivers choose their own work time zone; household calendars keep each family's zone. */

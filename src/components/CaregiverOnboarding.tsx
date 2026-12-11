@@ -1,4 +1,4 @@
-import { invalidateFencedRanges, rangeFenceFor } from "@/lib/caregiver-range-fence";
+import { completeCaregiverOnboardingCache } from "@/lib/caregiver-onboarding-cache";
 import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -52,9 +52,10 @@ export function CaregiverOnboarding() {
     await contacts.refetch();
   };
   const done = () => run(async () => {
-    await finish();
-    // Reject pending private prefetches so a stale setup status cannot send a finished user back here.
-    await invalidateFencedRanges(queryClient, rangeFenceFor(queryClient), ["caregiver-work"]);
+    if (!identity.data) throw new Error("Sign in to continue setup");
+    const result = await finish();
+    // Preserve cached events while replacing unfinished setup state with the committed server value.
+    await completeCaregiverOnboardingCache(queryClient, identity.data, result.onboardingFinishedAt);
     requestHeartReveal();
     await navigate({ to: "/caregiver/today" });
   });

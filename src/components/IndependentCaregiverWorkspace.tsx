@@ -41,6 +41,7 @@ import { AppBadgeToggle, useNativeReviewBadge, MY_TIMESHEET_ACTIONS_KEY } from "
 import { countMyTimesheetActions } from "@/lib/timesheets.functions";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { rangeFenceFor, invalidateFencedRanges } from "@/lib/caregiver-range-fence";
+import { shouldRedirectToCaregiverOnboarding } from "@/lib/caregiver-onboarding-cache";
 import { reportAccessLoss } from "@/lib/access-loss";
 import { useAppResume } from "@/lib/use-app-resume";
 import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
@@ -404,7 +405,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       <SelectContent>{candidates.map((candidate, index) => <SelectItem key={candidate} value={candidate}>{index === 0 ? "First" : "Second"} occurrence · UTC{workOffset(candidate, timezone)}</SelectItem>)}</SelectContent>
     </Select>;
   };
-  if (workspace.data?.workspace.onboarding_finished_at === null && !workspace.data?.invited) return <Navigate to="/caregiver/onboarding" replace />;
+  if (shouldRedirectToCaregiverOnboarding(workspace)) return <Navigate to="/caregiver/onboarding" replace />;
   // Setup state decides the destination: keep the startup screen until known.
   // Once this user's setup is verified, the shell stays mounted across tabs/reloads.
   if (workspace.data && identity.data) verifiedUser.current = identity.data;

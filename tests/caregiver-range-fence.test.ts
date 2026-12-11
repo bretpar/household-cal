@@ -21,6 +21,7 @@ describe("caregiver range fence", () => {
 });
 
 import { rangeFenceFor } from "../src/lib/caregiver-range-fence";
+import { completeCaregiverOnboardingCache, shouldRedirectToCaregiverOnboarding } from "../src/lib/caregiver-onboarding-cache";
 const deferred = <T,>() => { let release!: (v: T) => void; const p = new Promise<T>(r => { release = r; }); return { p, release }; };
 
 describe("shared caregiver range fence", () => {
@@ -61,16 +62,23 @@ describe("shared caregiver range fence", () => {
     expect(qc.getQueryData(key)).toBeUndefined();
   });
 
-  it("onboarding completion rejects a pending private prefetch with the old setup status", async () => {
+  it("onboarding completion preserves events, replaces unfinished status and rejects stale setup responses", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const key = ["caregiver-work", "u1", "2026-12-01", "2027-01-01"];
-    const old = deferred<{ onboarding_finished_at: string | null }>();
-    // Workspace prefetch started with this client; onboarding uses the same shared fence.
-    const prefetch = qc.prefetchQuery({ queryKey: key, queryFn: () => rangeFenceFor(qc).run(() => old.p), staleTime: 60_000 });
-    await invalidateFencedRanges(qc, rangeFenceFor(qc), ["caregiver-work"]);
-    old.release({ onboarding_finished_at: null });
+    const cachedKey = ["caregiver-work", "u1", "2026-11-01", "2026-12-01"];
+    const prefetchKey = ["caregiver-work", "u1", "2026-12-01", "2027-01-01"];
+    const unfinished = { invited: false, workspace: { onboarding_finished_at: null }, shifts: ["keep-me"] };
+    const old = deferred<typeof unfinished>();
+    qc.setQueryData(cachedKey, unfinished);
+    const prefetch = qc.prefetchQuery({ queryKey: prefetchKey, queryFn: () => rangeFenceFor(qc).run(() => old.p), staleTime: 60_000 });
+    await completeCaregiverOnboardingCache(qc, "u1", "2026-12-11T00:00:00.000Z");
+    expect(qc.getQueryData(cachedKey)).toEqual({ ...unfinished, workspace: { onboarding_finished_at: "2026-12-11T00:00:00.000Z" } });
+    expect(qc.getQueryState(cachedKey)?.isInvalidated).toBe(true);
+    old.release(unfinished);
     await prefetch;
-    expect(qc.getQueryData(key)).toBeUndefined();
+    expect(qc.getQueryData(prefetchKey)).toBeUndefined();
+    expect(shouldRedirectToCaregiverOnboarding({ data: unfinished, isSuccess: true, isPlaceholderData: false, isStale: false })).toBe(true);
+    expect(shouldRedirectToCaregiverOnboarding({ data: unfinished, isSuccess: true, isPlaceholderData: false, isStale: true })).toBe(false);
+    expect(shouldRedirectToCaregiverOnboarding({ data: { ...unfinished, workspace: { onboarding_finished_at: "2026-12-11T00:00:00.000Z" } }, isSuccess: true, isPlaceholderData: false, isStale: false })).toBe(false);
     expect(rangeFenceFor(qc)).toBe(rangeFenceFor(qc));
   });
 });
