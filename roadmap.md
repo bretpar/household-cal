@@ -97,6 +97,9 @@
 - [x] Apply supplied wording corrections without changing guide IDs or slide counts.
 - [x] Verify focused mapping rules (13 passed) and compilation; keep integration unpublished.
 
+## Native calendar cache
+- [x] Add Phase 3A encrypted, scoped iOS calendar snapshot storage and access-loss cleanup.
+
 ## Account deletion corrections
 - [x] Preserve precise ban ownership and atomically restore deletion bans.
 - [x] Complete disconnected-caregiver deletion with bounded remote cleanup and clear copy warnings.

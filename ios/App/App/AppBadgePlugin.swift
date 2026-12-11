@@ -65,6 +65,7 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppBadgePlugin())
         bridge?.registerPluginInstance(AppleSignInPlugin())
+        bridge?.registerPluginInstance(CalendarCachePlugin())
         // Install before the first navigation: neither this timer nor recovery
         // controls depend on HTML, the entry script, React, or network access.
         webView?.configuration.userContentController.add(self, name: recoveryHandler)

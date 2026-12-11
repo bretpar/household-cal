@@ -4,6 +4,7 @@ import type { AccessLoss } from "@/lib/access-loss";
 import { clearCalendarAnchors } from "@/lib/calendar-anchor-session";
 import { clearEventCache } from "@/lib/event-cache";
 import { clearTimesheetSessions } from "@/lib/timesheet-draft-session";
+import { clearNativeCalendarCache } from "@/lib/native-calendar-cache";
 
 // These entries describe only the active household and have no household id in
 // their key. Other households' explicitly scoped entries are left untouched.
@@ -49,9 +50,10 @@ export async function clearProtectedSessionData(queryClient: QueryClient): Promi
   clearEventCache();
   clearCalendarAnchors();
   clearTimesheetSessions();
+  const nativeClear = clearNativeCalendarCache();
   const cancelled = queryClient.cancelQueries();
   queryClient.clear();
-  await cancelled;
+  await Promise.all([cancelled, nativeClear]);
 }
 
 /** Removes only the confirmed lost household and cancels its obsolete reads first. */
@@ -62,10 +64,11 @@ export async function clearProtectedHouseholdData(
   clearEventCache(loss);
   clearCalendarAnchors(loss);
   clearTimesheetSessions(loss);
+  const nativeClear = clearNativeCalendarCache({ userId: loss.userId, familyId: loss.familyId });
   const predicate = (query: { queryKey: QueryKey }) => queryContainsHousehold(query.queryKey, loss);
   const cancelled = queryClient.cancelQueries({ predicate });
   // cancel() marks a retryer obsolete synchronously; removal then prevents a
   // late response from making the invalidated household visible again.
   queryClient.removeQueries({ predicate });
-  await cancelled;
+  await Promise.all([cancelled, nativeClear]);
 }
