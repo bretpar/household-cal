@@ -5,6 +5,7 @@ function fixture(status: string, remaining = true, jobStatus = "data_removed") {
   const patches: Record<string, unknown>[] = [];
   const filters: [string, unknown][] = [];
   const connection = { calendar_id: "calendar", status, connection_key_ciphertext: status === "disconnected" ? "" : "test-only" };
+  const job = { user_id: "u", status: jobStatus, attempt_id: "a1" };
   const db = {
     from: (table: string) => {
       const chain: any = {
@@ -12,7 +13,7 @@ function fixture(status: string, remaining = true, jobStatus = "data_removed") {
         eq: (key: string, value: unknown) => { if (table === "account_deletion_jobs") filters.push([key, value]); return chain; },
         or: () => chain,
         update: (patch: Record<string, unknown>) => { patches.push(patch); return chain; },
-        maybeSingle: async () => ({ data: table === "caregiver_google_connections" ? connection : { user_id: "u", status: jobStatus, attempt_id: "a1" }, error: null }),
+        maybeSingle: async () => ({ data: table === "caregiver_google_connections" ? connection : job, error: null }),
         limit: async () => ({ data: remaining ? [{ shift_id: "shift" }] : [], error: null }),
       };
       return chain;
@@ -21,7 +22,7 @@ function fixture(status: string, remaining = true, jobStatus = "data_removed") {
   };
   const sync = vi.fn(async () => {});
   const revoke = vi.fn(async () => {});
-  return { db, sync, revoke, patches, filters };
+  return { db, sync, revoke, patches, filters, job };
 }
 
 describe("bounded caregiver account deletion cleanup", () => {
@@ -45,8 +46,8 @@ describe("bounded caregiver account deletion cleanup", () => {
   it("preserves authorized remote shift removal and revocation", async () => {
     const f = fixture("connected", false);
     expect(await cleanupCaregiverGoogleForDeletion("u", "a1", f)).toBe(0);
-    expect(f.db.rpc).toHaveBeenCalledWith("prepare_caregiver_google_deletion", { _user: "u" });
-    expect(f.sync).toHaveBeenCalledWith("u");
+    expect(f.db.rpc).toHaveBeenCalledWith("prepare_caregiver_google_deletion", { _user: "u", _attempt_id: "a1" });
+    expect(f.sync).toHaveBeenCalledWith("u", expect.any(Function));
     expect(f.revoke).toHaveBeenCalledTimes(1);
   });
 
@@ -69,4 +70,58 @@ describe("bounded caregiver account deletion cleanup", () => {
     expect(await cleanupCaregiverGoogleForDeletion("u", "a1", f)).toBe(1);
     expect(f.revoke).toHaveBeenCalledTimes(1);
   });
+  it("rejects a superseded attempt after connection lookup before preparation or revocation", async () => {
+    const f = fixture("connected");
+    const from = f.db.from;
+    f.db.from = (table: string) => {
+      const chain = from(table);
+      if (table === "caregiver_google_connections") {
+        const read = chain.maybeSingle;
+        chain.maybeSingle = async () => { const value = await read(); f.job.attempt_id = "replacement"; return value; };
+      }
+      return chain;
+    };
+    await expect(cleanupCaregiverGoogleForDeletion("u", "a1", f)).rejects.toThrow("not committed");
+    expect(f.db.rpc).not.toHaveBeenCalled();
+    expect(f.sync).not.toHaveBeenCalled();
+    expect(f.revoke).not.toHaveBeenCalled();
+    expect(f.patches).toEqual([]);
+  });
+
+  it("does not initiate sync or revoke when the attempt changes during preparation", async () => {
+    const f = fixture("connected");
+    f.db.rpc.mockImplementationOnce(async () => { f.job.attempt_id = "replacement"; return { data: null, error: null }; });
+    await expect(cleanupCaregiverGoogleForDeletion("u", "a1", f)).rejects.toThrow("not committed");
+    expect(f.sync).not.toHaveBeenCalled();
+    expect(f.revoke).not.toHaveBeenCalled();
+    expect(f.patches).toEqual([]);
+  });
+
+  it("checks the active attempt inside sync before every destructive delivery", async () => {
+    const f = fixture("connected");
+    const remoteDelete = vi.fn();
+    const sync = vi.fn(async (_user: string, assertActive: () => Promise<void>) => {
+      f.job.attempt_id = "replacement";
+      await assertActive();
+      remoteDelete();
+    });
+    await expect(cleanupCaregiverGoogleForDeletion("u", "a1", { ...f, sync })).rejects.toThrow("not committed");
+    expect(remoteDelete).not.toHaveBeenCalled();
+    expect(f.revoke).not.toHaveBeenCalled();
+    expect(f.patches).toEqual([]);
+  });
+
+  it("stops timed-out sync continuations before they can start another destructive delivery", async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture("connected");
+      let guard!: () => Promise<void>;
+      const sync = vi.fn(async (_user: string, assertActive: () => Promise<void>) => { guard = assertActive; await new Promise<void>(() => {}); });
+      const cleanup = cleanupCaregiverGoogleForDeletion("u", "a1", { ...f, sync });
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(await cleanup).toBe(1);
+      await expect(guard()).rejects.toThrow("cleanup stopped");
+    } finally { vi.useRealTimers(); }
+  });
+
 });

@@ -17,8 +17,16 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Returns "signed_in", or "canceled" when the person closed Apple's sheet. Throws on failure. */
-export async function startNativeAppleSignIn(): Promise<"signed_in" | "canceled"> {
+/** Opens a fresh Apple sheet without changing the current OFC account or session. */
+export async function retryNativeAppleAuthorization(): Promise<boolean> {
+  const result = await AppleSignIn.authorize({ nonce: await sha256Hex(randomNonce()) });
+  if (!result.authorizationCode) return false;
+  const saved = await saveAppleAuthorization({ data: { code: result.authorizationCode } });
+  return saved.stored;
+}
+
+/** A consumed code cannot be re-exchanged: offer a fresh sheet while keeping sign-in successful. */
+export async function startNativeAppleSignIn(): Promise<"signed_in" | "canceled" | "authorization_required"> {
   const raw = randomNonce();
   let result: AppleResult;
   try {
@@ -35,11 +43,13 @@ export async function startNativeAppleSignIn(): Promise<"signed_in" | "canceled"
     const { data } = await supabase.auth.getUser();
     if (!data.user?.user_metadata?.["full_name"]) await supabase.auth.updateUser({ data: { full_name: fullName } }).catch(() => undefined);
   }
-  // The server encrypts and saves the code before exchange. Retry the same code once
-  // without turning a successful Apple sign-in into a sign-in failure.
+  // The server durably saves the code and the dedicated scheduler owns retries.
+  // Never overwrite its expiry/attempt budget by resubmitting the same code.
   if (result.authorizationCode) {
     const first = await saveAppleAuthorization({ data: { code: result.authorizationCode } }).catch(() => undefined);
-    if (!first?.stored) await saveAppleAuthorization({ data: { code: result.authorizationCode } }).catch(() => undefined);
+    if (!first || first.fresh_authorization_required) return "authorization_required";
+  } else {
+    return "authorization_required";
   }
   return "signed_in";
 }

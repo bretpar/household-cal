@@ -49,6 +49,7 @@ import { Route as AuthenticatedCaregiverAppCaregiverSettingsRouteImport } from '
 import { Route as AuthenticatedCaregiverAppCaregiverTimesheetsRouteImport } from './routes/_authenticated/_caregiverApp/caregiver.timesheets'
 import { Route as AuthenticatedCaregiverAppCaregiverTodayRouteImport } from './routes/_authenticated/_caregiverApp/caregiver.today'
 import { Route as ApiPublicAccountDeletionRequeueRouteImport } from './routes/api/public/account-deletion/requeue'
+import { Route as ApiPublicAppleAuthorizationsRouteImport } from './routes/api/public/apple/authorizations'
 import { Route as ApiPublicCaregiverGoogleReturnRouteImport } from './routes/api/public/caregiver-google/return'
 import { Route as ApiPublicEmailSummariesDispatchRouteImport } from './routes/api/public/email-summaries/dispatch'
 import { Route as ApiPublicGoogleCalendarManualSyncRouteImport } from './routes/api/public/google-calendar/manual-sync'
@@ -271,6 +272,12 @@ const ApiPublicAccountDeletionRequeueRoute =
     path: '/api/public/account-deletion/requeue',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicAppleAuthorizationsRoute =
+  ApiPublicAppleAuthorizationsRouteImport.update({
+    id: '/api/public/apple/authorizations',
+    path: '/api/public/apple/authorizations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicCaregiverGoogleReturnRoute =
   ApiPublicCaregiverGoogleReturnRouteImport.update({
     id: '/api/public/caregiver-google/return',
@@ -358,6 +365,7 @@ export interface FileRoutesByFullPath {
   '/caregiver/timesheets': typeof AuthenticatedCaregiverAppCaregiverTimesheetsRoute
   '/caregiver/today': typeof AuthenticatedCaregiverAppCaregiverTodayRoute
   '/api/public/account-deletion/requeue': typeof ApiPublicAccountDeletionRequeueRoute
+  '/api/public/apple/authorizations': typeof ApiPublicAppleAuthorizationsRoute
   '/api/public/caregiver-google/return': typeof ApiPublicCaregiverGoogleReturnRoute
   '/api/public/email-summaries/dispatch': typeof ApiPublicEmailSummariesDispatchRoute
   '/api/public/google-calendar/manual-sync': typeof ApiPublicGoogleCalendarManualSyncRoute
@@ -406,6 +414,7 @@ export interface FileRoutesByTo {
   '/caregiver/timesheets': typeof AuthenticatedCaregiverAppCaregiverTimesheetsRoute
   '/caregiver/today': typeof AuthenticatedCaregiverAppCaregiverTodayRoute
   '/api/public/account-deletion/requeue': typeof ApiPublicAccountDeletionRequeueRoute
+  '/api/public/apple/authorizations': typeof ApiPublicAppleAuthorizationsRoute
   '/api/public/caregiver-google/return': typeof ApiPublicCaregiverGoogleReturnRoute
   '/api/public/email-summaries/dispatch': typeof ApiPublicEmailSummariesDispatchRoute
   '/api/public/google-calendar/manual-sync': typeof ApiPublicGoogleCalendarManualSyncRoute
@@ -457,6 +466,7 @@ export interface FileRoutesById {
   '/_authenticated/_caregiverApp/caregiver/timesheets': typeof AuthenticatedCaregiverAppCaregiverTimesheetsRoute
   '/_authenticated/_caregiverApp/caregiver/today': typeof AuthenticatedCaregiverAppCaregiverTodayRoute
   '/api/public/account-deletion/requeue': typeof ApiPublicAccountDeletionRequeueRoute
+  '/api/public/apple/authorizations': typeof ApiPublicAppleAuthorizationsRoute
   '/api/public/caregiver-google/return': typeof ApiPublicCaregiverGoogleReturnRoute
   '/api/public/email-summaries/dispatch': typeof ApiPublicEmailSummariesDispatchRoute
   '/api/public/google-calendar/manual-sync': typeof ApiPublicGoogleCalendarManualSyncRoute
@@ -507,6 +517,7 @@ export interface FileRouteTypes {
     | '/caregiver/timesheets'
     | '/caregiver/today'
     | '/api/public/account-deletion/requeue'
+    | '/api/public/apple/authorizations'
     | '/api/public/caregiver-google/return'
     | '/api/public/email-summaries/dispatch'
     | '/api/public/google-calendar/manual-sync'
@@ -555,6 +566,7 @@ export interface FileRouteTypes {
     | '/caregiver/timesheets'
     | '/caregiver/today'
     | '/api/public/account-deletion/requeue'
+    | '/api/public/apple/authorizations'
     | '/api/public/caregiver-google/return'
     | '/api/public/email-summaries/dispatch'
     | '/api/public/google-calendar/manual-sync'
@@ -605,6 +617,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_caregiverApp/caregiver/timesheets'
     | '/_authenticated/_caregiverApp/caregiver/today'
     | '/api/public/account-deletion/requeue'
+    | '/api/public/apple/authorizations'
     | '/api/public/caregiver-google/return'
     | '/api/public/email-summaries/dispatch'
     | '/api/public/google-calendar/manual-sync'
@@ -640,6 +653,7 @@ export interface RootRouteChildren {
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   OauthGoogleCalendarReturnRoute: typeof OauthGoogleCalendarReturnRoute
   ApiPublicAccountDeletionRequeueRoute: typeof ApiPublicAccountDeletionRequeueRoute
+  ApiPublicAppleAuthorizationsRoute: typeof ApiPublicAppleAuthorizationsRoute
   ApiPublicCaregiverGoogleReturnRoute: typeof ApiPublicCaregiverGoogleReturnRoute
   ApiPublicEmailSummariesDispatchRoute: typeof ApiPublicEmailSummariesDispatchRoute
   ApiPublicGoogleCalendarManualSyncRoute: typeof ApiPublicGoogleCalendarManualSyncRoute
@@ -932,6 +946,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAccountDeletionRequeueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/apple/authorizations': {
+      id: '/api/public/apple/authorizations'
+      path: '/api/public/apple/authorizations'
+      fullPath: '/api/public/apple/authorizations'
+      preLoaderRoute: typeof ApiPublicAppleAuthorizationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/caregiver-google/return': {
       id: '/api/public/caregiver-google/return'
       path: '/api/public/caregiver-google/return'
@@ -1075,6 +1096,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   OauthGoogleCalendarReturnRoute: OauthGoogleCalendarReturnRoute,
   ApiPublicAccountDeletionRequeueRoute: ApiPublicAccountDeletionRequeueRoute,
+  ApiPublicAppleAuthorizationsRoute: ApiPublicAppleAuthorizationsRoute,
   ApiPublicCaregiverGoogleReturnRoute: ApiPublicCaregiverGoogleReturnRoute,
   ApiPublicEmailSummariesDispatchRoute: ApiPublicEmailSummariesDispatchRoute,
   ApiPublicGoogleCalendarManualSyncRoute:

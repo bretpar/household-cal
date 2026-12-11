@@ -14,7 +14,10 @@ const APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token";
 const APPLE_REVOKE_URL = "https://appleid.apple.com/auth/revoke";
 export const MAX_REVOKE_ATTEMPTS = 10;
 const MAX_AUTHORIZATION_ATTEMPTS = 5;
-const AUTHORIZATION_CODE_TTL_MS = 10 * 60 * 1000;
+export const AUTHORIZATION_CODE_TTL_MS = 5 * 60 * 1000;
+const AUTHORIZATION_RETRY_GAP_MS = 30_000;
+const FRESH_AUTHORIZATION_REQUIRED = "fresh_authorization_required";
+export type AppleAuthorizationResult = { stored: boolean; fresh_authorization_required?: boolean };
 
 export function isAppleNativeSignInEnabled(): boolean {
   return process.env["APPLE_NATIVE_SIGNIN_ENABLED"] === "true";
@@ -52,7 +55,7 @@ export function appleClientSecret(now = Math.floor(Date.now() / 1000)): string {
   return `${header}.${payload}.${b64url(sig)}`;
 }
 
-type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
+type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<any> }>;
 
 function form(data: Record<string, string>): string {
   return new URLSearchParams(data).toString();
@@ -81,104 +84,109 @@ export async function appleSubjectOf(db: AppleDb, userId: string): Promise<strin
   return typeof sub === "string" && sub ? sub : null;
 }
 
-async function recordAuthorizationFailure(db: AppleDb, userId: string, attempts: number, message: string): Promise<void> {
-  await db.from("apple_authorization_codes").update({
-    attempts: attempts + 1,
-    last_error: message.slice(0, 120),
-    updated_at: new Date().toISOString(),
-  }).eq("user_id", userId);
+type AuthorizationRow = { apple_sub: string; encrypted_code: string; expires_at: string; attempts: number; last_error: string | null; created_at: string; updated_at: string };
+
+async function recordAuthorizationFailure(db: AppleDb, userId: string, row: AuthorizationRow, message: string): Promise<void> {
+  const result = await db.from("apple_authorization_codes").update({
+    last_error: message.slice(0, 120), updated_at: new Date().toISOString(),
+  }).eq("user_id", userId).eq("encrypted_code", row.encrypted_code).eq("attempts", row.attempts + 1);
+  if (result.error) throw new Error("Could not record Apple authorization retry");
 }
 
-/** Exchanges the durable code. A refresh token is saved before the code is removed. */
-async function exchangeStoredAppleAuthorization(db: AppleDb, userId: string, deps: AppleDeps): Promise<boolean> {
-  const stored = await db.from("apple_authorization_codes").select("apple_sub, encrypted_code, expires_at, attempts").eq("user_id", userId).maybeSingle();
+/** Claims a code before exchange; failures never erase its durable copy or renew its expiry. */
+async function exchangeStoredAppleAuthorization(db: AppleDb, userId: string, deps: AppleDeps): Promise<AppleAuthorizationResult> {
+  const stored = await db.from("apple_authorization_codes").select("apple_sub, encrypted_code, expires_at, attempts, last_error, created_at, updated_at").eq("user_id", userId).maybeSingle();
   if (stored.error) throw new Error("Could not read Apple authorization");
-  const row = stored.data as { apple_sub: string; encrypted_code: string; expires_at: string; attempts: number } | null;
-  if (!row) return false;
-  if (Date.parse(row.expires_at) <= Date.now() || row.attempts >= MAX_AUTHORIZATION_ATTEMPTS) return false;
+  const row = stored.data as AuthorizationRow | null;
+  if (!row) return { stored: false };
 
-  // A previous attempt may have saved the refresh token but failed to remove the code.
+  // A saved token is already durable even if deleting the old code failed.
   const existing = await db.from("apple_auth_tokens").select("user_id").eq("user_id", userId).maybeSingle();
   if (existing.error) throw new Error("Could not check Apple authorization");
   if (existing.data) {
-    await db.from("apple_authorization_codes").delete().eq("user_id", userId);
-    return true;
+    await db.from("apple_authorization_codes").delete().eq("user_id", userId).eq("encrypted_code", row.encrypted_code);
+    return { stored: true };
   }
+  // Also cap older ten-minute rows; an old/reused creation timestamp fails safely to a fresh sheet.
+  const expires = Math.min(Date.parse(row.expires_at), Date.parse(row.created_at) + AUTHORIZATION_CODE_TTL_MS);
+  if (!Number.isFinite(expires) || row.last_error === FRESH_AUTHORIZATION_REQUIRED || expires <= Date.now() || row.attempts >= MAX_AUTHORIZATION_ATTEMPTS) {
+    return { stored: false, fresh_authorization_required: true };
+  }
+  if (row.attempts > 0 && Date.parse(row.updated_at) > Date.now() - AUTHORIZATION_RETRY_GAP_MS) return { stored: false };
+  // Compare-and-set prevents simultaneous sign-in/scheduler requests consuming the same code.
+  const claim = await db.from("apple_authorization_codes").update({ attempts: row.attempts + 1, last_error: "exchange_in_progress", updated_at: new Date().toISOString() })
+    .eq("user_id", userId).eq("encrypted_code", row.encrypted_code).eq("attempts", row.attempts).eq("updated_at", row.updated_at).select("user_id").maybeSingle();
+  if (claim.error) throw new Error("Could not claim Apple authorization");
+  if (!claim.data) return { stored: false };
 
   let res: Awaited<ReturnType<Fetch>>;
   try {
     res = await (deps.fetch ?? (fetch as unknown as Fetch))(APPLE_TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(Math.min(2000, expires - Date.now())),
       body: form({ client_id: clientId(), client_secret: appleClientSecret(), code: deps.decrypt(row.encrypted_code), grant_type: "authorization_code" }),
     });
   } catch {
-    await recordAuthorizationFailure(db, userId, row.attempts, "exchange failed");
-    return false;
+    await recordAuthorizationFailure(db, userId, row, "exchange failed");
+    return { stored: false };
   }
+  const body = await res.json().catch(() => null);
   if (!res.ok) {
-    await recordAuthorizationFailure(db, userId, row.attempts, "exchange refused");
-    return false;
+    const fresh = body?.error === "invalid_grant";
+    await recordAuthorizationFailure(db, userId, row, fresh ? FRESH_AUTHORIZATION_REQUIRED : "exchange refused");
+    return { stored: false, ...(fresh ? { fresh_authorization_required: true } : {}) };
   }
-  const body = await res.json();
   const refresh = typeof body?.refresh_token === "string" ? body.refresh_token : null;
   const idToken = typeof body?.id_token === "string" ? body.id_token : null;
-  if (!refresh || !idToken) {
-    await recordAuthorizationFailure(db, userId, row.attempts, "token missing");
-    return false;
+  // A successful exchange consumes the code. Any failure from here needs a fresh Apple sheet,
+  // not another exchange of that code, even if recording that fact also fails.
+  try {
+    if (!refresh || !idToken) throw new Error("Apple token missing");
+    const claims = decodeJwtPayload(idToken);
+    if (claims["sub"] !== row.apple_sub || claims["aud"] !== clientId()) throw new Error("Apple identity mismatch");
+    const saved = await db.from("apple_auth_tokens").upsert({
+      user_id: userId, apple_sub: row.apple_sub, encrypted_refresh_token: deps.encrypt(refresh), updated_at: new Date().toISOString(),
+    });
+    if (saved.error) throw new Error("Could not save Apple authorization");
+  } catch {
+    await recordAuthorizationFailure(db, userId, row, FRESH_AUTHORIZATION_REQUIRED).catch(() => undefined);
+    return { stored: false, fresh_authorization_required: true };
   }
-  // The id_token came straight from Apple over TLS in response to our signed request.
-  const claims = decodeJwtPayload(idToken);
-  if (claims["sub"] !== row.apple_sub || claims["aud"] !== clientId()) {
-    await recordAuthorizationFailure(db, userId, row.attempts, "identity mismatch");
-    return false;
-  }
-  const saved = await db.from("apple_auth_tokens").upsert({
-    user_id: userId,
-    apple_sub: row.apple_sub,
-    encrypted_refresh_token: deps.encrypt(refresh),
-    updated_at: new Date().toISOString(),
-  });
-  if (saved.error) {
-    await recordAuthorizationFailure(db, userId, row.attempts, "refresh token save failed");
-    throw new Error("Could not save Apple authorization");
-  }
-  await db.from("apple_authorization_codes").delete().eq("user_id", userId);
-  return true;
+  await db.from("apple_authorization_codes").delete().eq("user_id", userId).eq("encrypted_code", row.encrypted_code);
+  return { stored: true };
 }
 
-/** Saves the one-time code encrypted before contacting Apple, so exchange failures are retryable. */
-export async function storeAppleAuthorization(db: AppleDb, userId: string, code: string, deps: AppleDeps): Promise<{ stored: boolean }> {
+/** Repeated delivery of the same code must not reset its original five-minute window. */
+export async function storeAppleAuthorization(db: AppleDb, userId: string, code: string, deps: AppleDeps): Promise<AppleAuthorizationResult> {
   const expected = await appleSubjectOf(db, userId);
   if (!expected) return { stored: false };
-  const now = new Date();
-  const { error } = await db.from("apple_authorization_codes").upsert({
-    user_id: userId,
-    apple_sub: expected,
-    encrypted_code: deps.encrypt(code),
-    expires_at: new Date(now.getTime() + AUTHORIZATION_CODE_TTL_MS).toISOString(),
-    attempts: 0,
-    last_error: null,
-    updated_at: now.toISOString(),
-  });
-  if (error) throw new Error("Could not save Apple authorization code");
-  return { stored: await exchangeStoredAppleAuthorization(db, userId, deps) };
+  const prior = await db.from("apple_authorization_codes").select("encrypted_code").eq("user_id", userId).maybeSingle();
+  if (prior.error) throw new Error("Could not read Apple authorization code");
+  if (!prior.data || deps.decrypt(prior.data.encrypted_code) !== code) {
+    const now = new Date();
+    const payload = { user_id: userId, apple_sub: expected, encrypted_code: deps.encrypt(code), expires_at: new Date(now.getTime() + AUTHORIZATION_CODE_TTL_MS).toISOString(), attempts: 0, last_error: null, created_at: now.toISOString(), updated_at: now.toISOString() };
+    const saved = prior.data
+      ? await db.from("apple_authorization_codes").update(payload).eq("user_id", userId).eq("encrypted_code", prior.data.encrypted_code)
+      : await db.from("apple_authorization_codes").insert(payload);
+    if (saved.error) throw new Error("Could not save Apple authorization code");
+  }
+  return exchangeStoredAppleAuthorization(db, userId, deps);
 }
 
-/** Bounded retry for codes saved before a temporary Apple or storage failure. */
+/** Dedicated minute cadence; no exchange after expiry, exhaustion or a consumed-code failure. */
 export async function retryAppleAuthorizations(db: AppleDb, deps: AppleDeps): Promise<{ stored: number; failed: number }> {
   const { data, error } = await db.from("apple_authorization_codes").select("user_id")
-    .gt("expires_at", new Date().toISOString()).lt("attempts", MAX_AUTHORIZATION_ATTEMPTS).limit(10);
-  if (error || !data) return { stored: 0, failed: 0 };
-  let stored = 0;
-  let failed = 0;
-  for (const row of data as { user_id: string }[]) {
+    .gt("expires_at", new Date().toISOString()).lt("attempts", MAX_AUTHORIZATION_ATTEMPTS)
+    .gt("created_at", new Date(Date.now() - AUTHORIZATION_CODE_TTL_MS).toISOString())
+    .lt("updated_at", new Date(Date.now() - AUTHORIZATION_RETRY_GAP_MS).toISOString())
+    .or(`last_error.is.null,last_error.neq.${FRESH_AUTHORIZATION_REQUIRED}`).order("expires_at").limit(10);
+  if (error) throw new Error("Could not load Apple authorization retries");
+  let stored = 0, failed = 0;
+  for (const row of (data ?? []) as { user_id: string }[]) {
     try {
-      if (await exchangeStoredAppleAuthorization(db, row.user_id, deps)) stored += 1;
+      if ((await exchangeStoredAppleAuthorization(db, row.user_id, deps)).stored) stored += 1;
       else failed += 1;
-    } catch {
-      failed += 1;
-    }
+    } catch { failed += 1; }
   }
   return { stored, failed };
 }

@@ -3,15 +3,17 @@ import { deliveryRemoteId, remoteMatchesDelivery } from "@/lib/google/delivery";
 import { deleteEvent, getEventRaw, insertEvent, patchEvent } from "@/lib/google/api.server";
 
 /** Shared Google transport/verification with personal durable leases, never household rows. */
-export async function syncCaregiverWork(userId: string, limit = 20) {
+export async function syncCaregiverWork(userId: string, limit = 20, assertDeletionActive?: () => Promise<void>) {
+  await assertDeletionActive?.();
   const { supabaseAdmin: db } = await import("@/integrations/supabase/client.server");
   const { data: connection, error } = await db.from("caregiver_google_connections").select("*").eq("user_id", userId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!connection || connection.status !== "connected" || !connection.calendar_id) return;
   const { ensureCaregiverOccurrences } = await import("./caregiver-recurrence.server");
-  await ensureCaregiverOccurrences(userId, new Date().toISOString(), new Date(Date.now() + 90 * 86400000).toISOString());
+  if (!assertDeletionActive) await ensureCaregiverOccurrences(userId, new Date().toISOString(), new Date(Date.now() + 90 * 86400000).toISOString());
   const key = decryptConnectionKey(connection.connection_key_ciphertext);
   for (let i = 0; i < limit; i++) {
+    await assertDeletionActive?.();
     const { data: claims, error: claimError } = await db.rpc("claim_caregiver_google_delivery", { _user: userId });
     if (claimError) throw new Error(claimError.message);
     const claim = claims?.[0];
@@ -21,6 +23,7 @@ export async function syncCaregiverWork(userId: string, limit = 20) {
       const { data: valid, error: leaseError } = await db.rpc("check_caregiver_google_lease", { _user: userId, _shift: claim.shift_id, _calendar: claim.calendar_id, _lease: leaseToken, _version: claim.version });
       if (leaseError) throw new Error(leaseError.message);
       if (!valid) throw new Error("Delivery changed or lease expired; sync remains pending");
+      await assertDeletionActive?.();
     };
     let failure: string | null = null;
     try {
@@ -82,6 +85,7 @@ export async function syncCaregiverWork(userId: string, limit = 20) {
         if (!matchesShift(remote)) throw new Error("Google work shift was not verified after save");
       }
     } catch (e) {
+      await assertDeletionActive?.();
       failure = e instanceof Error ? e.message : "Google work shift could not sync";
       // Provider errors remain recorded server-side; never include credentials.
       // A worker may still hold credentials from before a successful reconnect.
@@ -94,6 +98,7 @@ export async function syncCaregiverWork(userId: string, limit = 20) {
         if (connectionError) throw new Error(connectionError.message);
       }
     }
+    await assertDeletionActive?.();
     const { error: finishError } = await db.rpc("finish_caregiver_google_delivery", {
       _shift: claim.shift_id, _calendar: claim.calendar_id, _lease: claim.lease_token, _version: claim.version, _error: failure ?? "",
     });

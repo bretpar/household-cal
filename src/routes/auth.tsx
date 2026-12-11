@@ -215,8 +215,21 @@ function AuthPage() {
   const appleSignIn = async () => {
     setBusy(true);
     try {
-      const { startNativeAppleSignIn } = await import("@/lib/native-apple-auth");
-      if ((await startNativeAppleSignIn()) === "signed_in") goHome();
+      const { startNativeAppleSignIn, retryNativeAppleAuthorization } = await import("@/lib/native-apple-auth");
+      const result = await startNativeAppleSignIn();
+      if (result === "authorization_required") {
+        const offerRetry = () => toast.warning("You're signed in. Apple needs a fresh authorization to finish saving your connection.", {
+          duration: Infinity,
+          action: { label: "Retry Apple", onClick: async () => {
+            try {
+              if (await retryNativeAppleAuthorization()) toast.success("Apple authorization saved.");
+              else offerRetry();
+            } catch { offerRetry(); }
+          } },
+        });
+        offerRetry();
+      }
+      if (result !== "canceled") goHome();
     } catch {
       toast.error("Apple sign-in failed");
     } finally {

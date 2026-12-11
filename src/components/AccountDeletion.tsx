@@ -41,7 +41,7 @@ export function AccountDeletion() {
         },
       });
       const appleNote = "apple_manual_revocation_required" in result && result.apple_manual_revocation_required
-        ? " To finish disconnecting Apple, open iPhone Settings → your name → Sign in with Apple → Our Family Calendar → Stop Using Apple ID."
+        ? " To finish disconnecting Apple, open iPhone Settings → your name → Sign in with Apple → Our Family Calendar → Stop Using."
         : "";
       if (!result.ok && "pending" in result) {
         await supabase.auth.signOut({ scope: "local" });
@@ -96,7 +96,7 @@ export function AccountDeletion() {
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           If you used Sign in with Apple and we can't revoke access automatically, open iPhone Settings →
-          your name → Sign in with Apple → Our Family Calendar → Stop Using Apple ID after deletion.
+          your name → Sign in with Apple → Our Family Calendar → Stop Using after deletion.
         </p>
       </div>
 

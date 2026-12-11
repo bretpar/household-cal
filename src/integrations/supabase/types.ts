@@ -3305,10 +3305,9 @@ export type Database = {
         }
         Returns: undefined
       }
-      prepare_caregiver_google_deletion: {
-        Args: { _user: string }
-        Returns: undefined
-      }
+      prepare_caregiver_google_deletion:
+        | { Args: { _user: string }; Returns: undefined }
+        | { Args: { _attempt_id: string; _user: string }; Returns: undefined }
       queue_google_event_delivery: {
         Args: { _event: string }
         Returns: undefined

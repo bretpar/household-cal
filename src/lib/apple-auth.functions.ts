@@ -14,13 +14,13 @@ export const saveAppleAuthorization = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ code: z.string().min(10).max(2048).regex(/^[A-Za-z0-9._-]+$/) }).parse(d))
   .handler(async ({ data, context }) => {
     const { isAppleNativeSignInEnabled, storeAppleAuthorization } = await import("@/lib/apple-auth.server");
-    if (!isAppleNativeSignInEnabled()) return { stored: false };
+    if (!isAppleNativeSignInEnabled()) return { stored: false, fresh_authorization_required: false };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { encryptConnectionKey, decryptConnectionKey } = await import("@/lib/google/crypto.server");
     try {
       return await storeAppleAuthorization(supabaseAdmin as never, context.userId, data.code, { encrypt: encryptConnectionKey, decrypt: decryptConnectionKey });
     } catch (error) {
       console.error("[apple] authorization store failed", error);
-      return { stored: false };
+      return { stored: false, fresh_authorization_required: true };
     }
   });

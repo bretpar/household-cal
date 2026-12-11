@@ -107,6 +107,10 @@
 - [x] Run focused regressions and compilation; commit without publication or browser QA.
 
 ## App Store release blockers
+- [x] Fence caregiver cleanup preparation and every destructive transport step to the active attempt.
+- [x] Add dedicated five-minute Apple code retries and recoverable fresh authorization.
+- [x] Update Stop Using instructions and pass 66 focused deletion/Apple regressions; keep Apple disabled and unpublished.
+- [ ] Register managed apple-authorization-retry: * * * * *, /api/public/apple/authorizations, body {} (waits for approved publication; 1,440 callbacks/day when registered, approximately 0–10 seconds after each minute). Keep Apple gate unset.
 - [x] Reuse Delete Account on the separate connected-caregiver Settings route.
 - [x] Fence deletion cleanup, retries and finalization to the committed attempt.
 - [x] Durable Apple authorization-code storage, revocation retries and manual fallback.

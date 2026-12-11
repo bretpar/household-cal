@@ -38,11 +38,10 @@ export const Route = createFileRoute("/api/public/ics/refresh")({
               },
             });
             try {
-              const { isAppleNativeSignInConfigured, isAppleNativeSignInEnabled, retryAppleAuthorizations, retryAppleRevocations } = await import("@/lib/apple-auth.server");
+              const { isAppleNativeSignInConfigured, isAppleNativeSignInEnabled, retryAppleRevocations } = await import("@/lib/apple-auth.server");
               if (isAppleNativeSignInEnabled() && isAppleNativeSignInConfigured()) {
                 const c = await import("@/lib/google/crypto.server");
                 const deps = { encrypt: c.encryptConnectionKey, decrypt: c.decryptConnectionKey };
-                await retryAppleAuthorizations(supabaseAdmin as never, deps);
                 await retryAppleRevocations(supabaseAdmin as never, deps);
               }
             } catch (error) {
