@@ -120,20 +120,34 @@ export interface DeleteAccountOptions {
   readGoogleKey?: (familyId: string) => Promise<string | null>;
   /** Revokes a Google connection remotely, given its key. */
   revokeGoogle?: (connectionKey: string) => Promise<unknown>;
-  /** Revokes the user's Apple authorization; never blocks deletion (queues its own retry). */
-  revokeApple?: (userId: string) => Promise<void>;
+  /** Revokes Apple only for this committed attempt; unsavable retries stop final Auth deletion. */
+  revokeApple?: (userId: string, attemptId: string) => Promise<{ manual_revocation_required: boolean } | void>;
 }
 
 export type DeleteAccountResult =
-  | { ok: true; google_revoke_failures: number }
+  | { ok: true; google_revoke_failures: number; apple_manual_revocation_required?: boolean }
   | { ok: false; plans: HouseholdDeletionPlan[] }
-  | { ok: false; pending: true };
+  | { ok: false; pending: true; apple_manual_revocation_required?: boolean };
 
 const BAN = "876000h"; // ~100 years; the account is about to be deleted
 
-async function setJob(db: DeletionDb, userId: string, patch: Record<string, unknown>) {
-  const res = await db.from("account_deletion_jobs").upsert({ user_id: userId, ...patch }, { onConflict: "user_id" });
+async function setJob(db: DeletionDb, userId: string, patch: Record<string, unknown>, attemptId?: string) {
+  if (!attemptId) {
+    const res = await db.from("account_deletion_jobs").upsert({ user_id: userId, ...patch }, { onConflict: "user_id" });
+    if (res.error) throw new Error(`record deletion job: ${sanitize(res.error)}`);
+    return;
+  }
+  const res = await db.from("account_deletion_jobs").update(patch)
+    .eq("user_id", userId).eq("attempt_id", attemptId).select("user_id");
   if (res.error) throw new Error(`record deletion job: ${sanitize(res.error)}`);
+  if (!res.data?.length) throw new Error("Account deletion attempt changed; stopped the superseded attempt");
+}
+
+async function assertDeletionAttempt(db: DeletionDb, userId: string, attemptId: string): Promise<void> {
+  const res = await db.from("account_deletion_jobs").select("status, attempt_id").eq("user_id", userId).maybeSingle();
+  if (res.error || res.data?.status !== "data_removed" || res.data?.attempt_id !== attemptId) {
+    throw new Error("Account deletion attempt changed; stopped the superseded attempt");
+  }
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -398,11 +412,11 @@ export async function deleteAccount(
         rolled_back_at: new Date().toISOString(),
         lease_expires_at: null,
         sign_in_restored: false,
-      });
+      }, attemptId);
       throw new Error("Could not delete your account safely. Please try again later.");
     }
     // Persist Auth's exact response; scheduled recovery must never infer ownership from time windows.
-    await setJob(db, userId, { deletion_ban_expires_at: deletionBanExpiresAt });
+    await setJob(db, userId, { deletion_ban_expires_at: deletionBanExpiresAt }, attemptId);
   }
 
   const unblock = async (reason: string) => {
@@ -417,7 +431,7 @@ export async function deleteAccount(
         sign_in_restored_at: restoredBy ? now : null,
         restoration_reason: restoredBy ? sanitize(restoredBy) : null,
         ...extra,
-      });
+      }, attemptId);
     };
     if (priorBan) return rolledBack("preexisting_ban_preserved");
     // Lift only the ban this attempt applied (same check as scheduled recovery).
@@ -466,6 +480,7 @@ export async function deleteAccount(
       _email: email,
       _transfers: request.transfers ?? {},
       _delete_households: request.delete_households ?? [],
+      _attempt_id: attemptId,
     });
   } catch (error) {
     await unblock(String((error as Error)?.message ?? error));
@@ -484,12 +499,13 @@ export async function deleteAccount(
   if (options.cleanupPersonalGoogle) {
     try { failures += (await options.cleanupPersonalGoogle(userId, attemptId)) ?? 0; }
     catch (error) {
-      await setJob(db, userId, { last_error: sanitize(error) });
+      await setJob(db, userId, { last_error: sanitize(error) }, attemptId);
       return { ok: false, pending: true };
     }
   }
 
   if (options.revokeGoogle) {
+    await assertDeletionAttempt(db, userId, attemptId);
     for (const key of keys) {
       try {
         await withTimeout(Promise.resolve(options.revokeGoogle(key)), 8000);
@@ -501,24 +517,34 @@ export async function deleteAccount(
   }
   keys.length = 0;
 
+  let appleManual = false;
   if (options.revokeApple) {
-    try { await withTimeout(options.revokeApple(userId), 8000); }
-    catch (error) { console.error("[account-deletion] apple revoke failed", error); }
+    try {
+      await assertDeletionAttempt(db, userId, attemptId);
+      const apple = await withTimeout(options.revokeApple(userId, attemptId), 8000);
+      appleManual = apple?.manual_revocation_required ?? false;
+    } catch (error) {
+      // In particular, an unsavable revocation retry leaves the encrypted token
+      // intact. Do not let Auth deletion cascade away that only durable copy.
+      await setJob(db, userId, { status: "data_removed", last_error: sanitize(error), google_revoke_failures: failures }, attemptId);
+      return { ok: false, pending: true };
+    }
   }
 
+  await assertDeletionAttempt(db, userId, attemptId);
   const del = await db.auth.admin.deleteUser(userId);
   if (del.error && !isUserNotFound(del.error)) {
     await setJob(db, userId, {
       status: "data_removed",
       last_error: sanitize(del.error),
       google_revoke_failures: failures,
-    });
-    return { ok: false, pending: true };
+    }, attemptId);
+    return { ok: false, pending: true, ...(appleManual ? { apple_manual_revocation_required: true } : {}) };
   }
   await setJob(db, userId, {
     status: "completed", last_error: null, google_revoke_failures: failures, completed_at: new Date().toISOString(),
-  });
-  return { ok: true, google_revoke_failures: failures };
+  }, attemptId);
+  return { ok: true, google_revoke_failures: failures, ...(appleManual ? { apple_manual_revocation_required: true } : {}) };
 }
 
 /**
@@ -543,18 +569,19 @@ export async function retryPendingAccountDeletions(
   for (const job of (data ?? []) as RetryJob[]) {
     const attempts = job.attempts + 1;
     let failure: string | null = null;
+    let attemptId = job.attempt_id ?? null;
     try {
-      // Pre-0091 or interrupted jobs: finish personal cleanup bound to this committed attempt first.
-      const cleaned = job.personal_google_cleanup_finished && job.attempt_id && job.personal_google_cleanup_attempt_id === job.attempt_id;
-      if (!cleaned && options.cleanupPersonalGoogle) {
-        let attemptId = job.attempt_id ?? null;
-        if (!attemptId) {
-          const fresh = crypto.randomUUID();
-          const bound = await db.from("account_deletion_jobs").update({ attempt_id: fresh })
-            .eq("user_id", job.user_id).eq("status", "data_removed").is("attempt_id", null).select("user_id").maybeSingle();
-          if (bound.error || !bound.data) throw new Error("job state changed");
-          attemptId = fresh;
-        }
+      // Pre-0091 jobs need a durable attempt id before any further destructive step.
+      if (!attemptId) {
+        const fresh = crypto.randomUUID();
+        const bound = await db.from("account_deletion_jobs").update({ attempt_id: fresh })
+          .eq("user_id", job.user_id).eq("status", "data_removed").is("attempt_id", null).select("user_id").maybeSingle();
+        if (bound.error || !bound.data) throw new Error("job state changed");
+        attemptId = fresh;
+      }
+      const cleaned = job.personal_google_cleanup_finished && job.personal_google_cleanup_attempt_id === attemptId;
+      if (!cleaned) {
+        if (!options.cleanupPersonalGoogle) throw new Error("personal cleanup unavailable");
         await options.cleanupPersonalGoogle(job.user_id, attemptId);
       }
       const rpc = await db.rpc("delete_account_data", {
@@ -562,22 +589,24 @@ export async function retryPendingAccountDeletions(
         _email: null,
         _transfers: {},
         _delete_households: [],
+        _attempt_id: attemptId,
       });
       if (rpc.error || rpc.data?.ok !== true) {
         failure = `cleanup: ${sanitize(rpc.error ?? rpc.data?.reason ?? "not ok")}`;
       } else {
         const recheck = await db
           .from("account_deletion_jobs")
-          .select("status")
+          .select("status, attempt_id")
           .eq("user_id", job.user_id)
           .maybeSingle();
-        if (recheck.error || recheck.data?.status !== "data_removed") {
+        if (recheck.error || recheck.data?.status !== "data_removed" || recheck.data?.attempt_id !== attemptId) {
           failure = "job state changed";
         } else {
           if (options.revokeApple) {
-            try { await withTimeout(options.revokeApple(job.user_id), 8000); }
-            catch (error) { console.error("[account-deletion] apple revoke failed", error); }
+            // An unsavable Apple retry must stop Auth deletion so its token survives.
+            await withTimeout(options.revokeApple(job.user_id, attemptId), 8000);
           }
+          await assertDeletionAttempt(db, job.user_id, attemptId);
           const del = await db.auth.admin.deleteUser(job.user_id);
           if (del.error && !isUserNotFound(del.error)) failure = `auth: ${sanitize(del.error)}`;
         }
@@ -585,13 +614,17 @@ export async function retryPendingAccountDeletions(
     } catch (e) {
       failure = sanitize(e);
     }
+    if (!attemptId) continue;
     const status = failure === null ? "completed" : attempts >= MAX_ATTEMPTS ? "failed" : "data_removed";
     const update = await db
       .from("account_deletion_jobs")
       .update({ status, attempts, last_error: failure, ...(status === "completed" ? { completed_at: new Date().toISOString() } : {}) })
       .eq("user_id", job.user_id)
-      .eq("status", "data_removed");
+      .eq("status", "data_removed")
+      .eq("attempt_id", attemptId)
+      .select("user_id");
     if (update.error) throw new Error(`record deletion retry: ${sanitize(update.error)}`);
+    if (!update.data?.length) continue;
     if (failure === null) completed += 1;
     else if (status === "failed") exhausted += 1;
   }
@@ -603,7 +636,11 @@ export async function retryPendingAccountDeletions(
  * problem is fixed. Never restores access: the job goes back to "data_removed"
  * and deletion is retried immediately.
  */
-export async function requeueFailedAccountDeletion(db: DeletionDb, userId: string) {
+export async function requeueFailedAccountDeletion(
+  db: DeletionDb,
+  userId: string,
+  options: Pick<DeleteAccountOptions, "cleanupPersonalGoogle" | "revokeApple"> = {},
+) {
   const prior = await db
     .from("account_deletion_jobs")
     .select("status, attempts, last_error, requeue_count")
@@ -627,5 +664,5 @@ export async function requeueFailedAccountDeletion(db: DeletionDb, userId: strin
     .select("user_id");
   if (error) throw new Error(`requeue: ${sanitize(error)}`);
   if (!data?.length) return { requeued: false as const };
-  return { requeued: true as const, ...(await retryPendingAccountDeletions(db)) };
+  return { requeued: true as const, ...(await retryPendingAccountDeletions(db, options)) };
 }

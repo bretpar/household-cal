@@ -40,10 +40,13 @@ export function AccountDeletion() {
           delete_households: Object.keys(confirmDelete).filter((k) => confirmDelete[k]),
         },
       });
+      const appleNote = "apple_manual_revocation_required" in result && result.apple_manual_revocation_required
+        ? " To finish disconnecting Apple, open iPhone Settings → your name → Sign in with Apple → Our Family Calendar → Stop Using Apple ID."
+        : "";
       if (!result.ok && "pending" in result) {
         await supabase.auth.signOut({ scope: "local" });
         queryClient.clear();
-        toast.success("Your account data has been removed. Final deletion will finish shortly. Google calendar copies we could not remove may need manual deletion in Google Calendar.");
+        toast.success(`Your account data has been removed. Final deletion will finish shortly. Google calendar copies we could not remove may need manual deletion in Google Calendar.${appleNote}`, { ...(appleNote ? { duration: 15000 } : {}) });
         navigate({ to: "/auth" });
         return;
       }
@@ -54,9 +57,9 @@ export function AccountDeletion() {
       }
       await supabase.auth.signOut({ scope: "local" });
       queryClient.clear();
-      toast.success(result.google_revoke_failures > 0
+      toast.success((result.google_revoke_failures > 0
         ? "Your account has been deleted. Some Google calendar copies may remain; remove them directly in Google Calendar."
-        : "Your account has been deleted.");
+        : "Your account has been deleted.") + appleNote, { ...(appleNote ? { duration: 15000 } : {}) });
       navigate({ to: "/auth" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not delete your account");
@@ -90,6 +93,10 @@ export function AccountDeletion() {
         <p className="mt-1 text-xs text-muted-foreground">
           You don't need to reconnect Google to delete your account. We'll try to remove your personal
           Google shifts when access is available. Copies we can't remove must be deleted directly in Google Calendar.
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          If you used Sign in with Apple and we can't revoke access automatically, open iPhone Settings →
+          your name → Sign in with Apple → Our Family Calendar → Stop Using Apple ID after deletion.
         </p>
       </div>
 

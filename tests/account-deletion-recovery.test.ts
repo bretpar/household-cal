@@ -24,7 +24,7 @@ function fake(opts: {
 } = {}) {
   const jobs: Row[] = opts.jobs ?? [];
   const users = opts.users ?? {};
-  const calls = { unban: 0, ban: 0, rpc: [] as string[] };
+  const calls = { unban: 0, ban: 0, deleteUser: 0, rpc: [] as string[] };
   const table = (name: string) => {
     const filters: [string, string, any][] = [];
     let patch: Row | null = null;
@@ -63,7 +63,14 @@ function fake(opts: {
     from: table,
     rpc: async (fn, args) => {
       calls.rpc.push(fn);
-      if (fn !== "restore_account_deletion_ban") return opts.rpc ? opts.rpc(fn) : { data: null, error: null };
+      if (fn !== "restore_account_deletion_ban") {
+        const result = opts.rpc ? opts.rpc(fn) : { data: null, error: null };
+        if (fn === "delete_account_data" && result.data?.ok) {
+          const job = jobs.find((j) => j.user_id === args["_user_id"] && j.attempt_id === args["_attempt_id"]);
+          if (job) job.status = "data_removed";
+        }
+        return result;
+      }
       opts.beforeRestore?.();
       const id = String(args["_user_id"]);
       const job = jobs.find((j) => j.user_id === id);
@@ -84,7 +91,7 @@ function fake(opts: {
           else { calls.ban++; users[id]!.banned_until = new Date(Date.now() + BAN_MS).toISOString(); }
           return { data: { user: { banned_until: users[id]!.banned_until } }, error: null };
         },
-        deleteUser: async () => ({ error: null }),
+        deleteUser: async () => { calls.deleteUser += 1; return { error: null }; },
       },
     },
   };
@@ -376,13 +383,59 @@ describe("account deletion audit trail", () => {
     expect(cleanup).toHaveBeenCalledWith("u", f.jobs[0]!.attempt_id);
   });
 
+  it("a superseded immediate attempt cannot delete Auth or finalize the replacement job", async () => {
+    const jobs: Row[] = [];
+    const f = fake({
+      jobs,
+      users: { u: { banned_until: null } },
+      rpc: (fn) => {
+        if (fn === "delete_account_data" && jobs[0]) jobs[0].attempt_id = "replacement-attempt";
+        return { data: { ok: true }, error: null };
+      },
+    });
+    await expect(deleteAccount(f.db, "u", {})).rejects.toThrow("superseded attempt");
+    expect(f.calls.deleteUser).toBe(0);
+    expect(f.jobs[0]).toMatchObject({ status: "pending", attempt_id: "replacement-attempt" });
+  });
+
+  it("a superseded retry cannot delete Auth or complete the replacement job", async () => {
+    const jobs: Row[] = [{ user_id: "u", status: "data_removed", attempts: 0, attempt_id: "old-attempt", personal_google_cleanup_finished: true, personal_google_cleanup_attempt_id: "old-attempt" }];
+    const f = fake({
+      jobs,
+      users: { u: { banned_until: future(BAN_MS) } },
+      rpc: (fn) => {
+        if (fn === "delete_account_data" && jobs[0]) jobs[0].attempt_id = "replacement-attempt";
+        return { data: { ok: true }, error: null };
+      },
+    });
+    expect(await retryPendingAccountDeletions(f.db)).toEqual({ retried: 1, completed: 0, exhausted: 0 });
+    expect(f.calls.deleteUser).toBe(0);
+    expect(f.jobs[0]).toMatchObject({ status: "data_removed", attempts: 0, attempt_id: "replacement-attempt" });
+  });
+
+  it("returns Apple's manual-revocation fallback after otherwise successful deletion", async () => {
+    const f = fake({ users: { u: { banned_until: null } }, rpc: () => ({ data: { ok: true }, error: null }) });
+    expect(await deleteAccount(f.db, "u", {}, { revokeApple: async () => ({ manual_revocation_required: true }) }))
+      .toMatchObject({ ok: true, apple_manual_revocation_required: true });
+  });
+
+  it("does not delete Auth when Apple's retryable credential could not be queued", async () => {
+    const f = fake({ users: { u: { banned_until: null } }, rpc: () => ({ data: { ok: true }, error: null }) });
+    expect(await deleteAccount(f.db, "u", {}, { revokeApple: async () => { throw new Error("queue unavailable"); } }))
+      .toEqual({ ok: false, pending: true });
+    expect(f.calls.deleteUser).toBe(0);
+    expect(f.jobs[0]).toMatchObject({ status: "data_removed", last_error: "queue unavailable" });
+  });
+
   it("requeue preserves prior exhaustion context", async () => {
     const f = fake({
       jobs: [{ user_id: "u", status: "failed", attempts: 50, last_error: "auth: boom", requeue_count: 0 }],
       users: {},
       rpc: () => ({ data: { ok: false, reason: "x" }, error: null }),
     });
-    await requeueFailedAccountDeletion(f.db, "u");
+    const cleanup = vi.fn(async () => 0);
+    await requeueFailedAccountDeletion(f.db, "u", { cleanupPersonalGoogle: cleanup });
+    expect(cleanup).toHaveBeenCalledWith("u", f.jobs[0]!.attempt_id);
     expect(f.jobs[0]).toMatchObject({ attempts_before_requeue: 50, error_before_requeue: "auth: boom", requeue_count: 1 });
     expect(f.jobs[0]!.last_requeued_at).toEqual(expect.any(String));
   });
@@ -472,7 +525,7 @@ describe("account deletion job persistence", () => {
       users: { u: { banned_until: null } },
       rpc: () => ({ data: { ok: false, reason: "refused" }, error: null }),
       jobWriteError: (operation, patch) =>
-        operation === "upsert" && patch["status"] === "rolled_back" ? "rollback write unavailable" : null,
+        operation === "update" && patch["status"] === "rolled_back" ? "rollback write unavailable" : null,
     });
 
     await expect(deleteAccount(f.db, "u", {})).rejects.toThrow("record deletion job: rollback write unavailable");
@@ -487,11 +540,11 @@ describe("account deletion job persistence", () => {
       users: { u: { banned_until: null } },
       rpc: () => ({ data: { ok: true }, error: null }),
       jobWriteError: (operation, patch) =>
-        operation === "upsert" && patch["status"] === "completed" ? "completion write unavailable" : null,
+        operation === "update" && patch["status"] === "completed" ? "completion write unavailable" : null,
     });
 
     await expect(deleteAccount(f.db, "u", {})).rejects.toThrow("record deletion job: completion write unavailable");
-    expect(f.jobs[0]).toMatchObject({ status: "pending" });
+    expect(f.jobs[0]).toMatchObject({ status: "data_removed" });
   });
 
   it("surfaces a scheduled recovery status update failure without changing a preexisting ban", async () => {
@@ -553,7 +606,7 @@ describe("account deletion job persistence", () => {
 
   it("surfaces a scheduled completion update failure", async () => {
     const f = fake({
-      jobs: [{ user_id: "u", status: "data_removed", attempts: 0 }],
+      jobs: [{ user_id: "u", status: "data_removed", attempts: 0, attempt_id: "attempt-a", personal_google_cleanup_finished: true, personal_google_cleanup_attempt_id: "attempt-a" }],
       users: { u: { banned_until: future(BAN_MS) } },
       rpc: () => ({ data: { ok: true }, error: null }),
       jobWriteError: (operation, patch) =>

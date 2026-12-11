@@ -105,3 +105,9 @@
 - [x] Preserve precise ban ownership and atomically restore deletion bans.
 - [x] Complete disconnected-caregiver deletion with bounded remote cleanup and clear copy warnings.
 - [x] Run focused regressions and compilation; commit without publication or browser QA.
+
+## App Store release blockers
+- [x] Reuse Delete Account on the separate connected-caregiver Settings route.
+- [x] Fence deletion cleanup, retries and finalization to the committed attempt.
+- [x] Durable Apple authorization-code storage, revocation retries and manual fallback.
+- [x] Validate production Apple gate configuration without enabling it; run focused checks and commit.

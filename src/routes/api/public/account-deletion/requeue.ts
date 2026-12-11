@@ -22,7 +22,15 @@ export const Route = createFileRoute("/api/public/account-deletion/requeue")({
         );
         // Stuck "pending" jobs: rolled back only if abandoned and nothing was removed.
         const stale = await recoverStalePendingDeletions(supabaseAdmin as never, parsed.data.user_id);
-        const result = await requeueFailedAccountDeletion(supabaseAdmin as never, parsed.data.user_id);
+        const result = await requeueFailedAccountDeletion(supabaseAdmin as never, parsed.data.user_id, {
+          cleanupPersonalGoogle: async (userId, attemptId) =>
+            (await import("@/lib/caregiver-account-cleanup.server")).cleanupCaregiverGoogleForDeletion(userId, attemptId),
+          revokeApple: async (userId, attemptId) => {
+            const { revokeAppleForDeletion } = await import("@/lib/apple-auth.server");
+            const c = await import("@/lib/google/crypto.server");
+            return revokeAppleForDeletion(supabaseAdmin as never, userId, attemptId, { encrypt: c.encryptConnectionKey, decrypt: c.decryptConnectionKey });
+          },
+        });
         return Response.json({ ...result, stale });
       },
     },

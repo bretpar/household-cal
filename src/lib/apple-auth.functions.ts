@@ -5,9 +5,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 /** Native Apple sign-in is offered only when the server gate is on and credentials exist. */
 export const getAppleSignInAvailability = createServerFn({ method: "GET" }).handler(async () => {
-  const { isAppleNativeSignInEnabled } = await import("@/lib/apple-auth.server");
-  const configured = Boolean(process.env["APPLE_TEAM_ID"] && process.env["APPLE_KEY_ID"] && process.env["APPLE_PRIVATE_KEY"]);
-  return { enabled: isAppleNativeSignInEnabled() && configured };
+  const { isAppleNativeSignInConfigured, isAppleNativeSignInEnabled } = await import("@/lib/apple-auth.server");
+  return { enabled: isAppleNativeSignInEnabled() && isAppleNativeSignInConfigured() };
 });
 
 export const saveAppleAuthorization = createServerFn({ method: "POST" })

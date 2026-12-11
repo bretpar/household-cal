@@ -1,8 +1,11 @@
 /**
- * Native Sign in with Apple: server-side authorization-code exchange, encrypted refresh-token
- * storage bound to the verified Apple identity, and token revocation at account deletion.
- * Secrets: APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (PEM .p8 contents), APPLE_CLIENT_ID
- * (defaults to the iOS bundle id). Gate: APPLE_NATIVE_SIGNIN_ENABLED === "true".
+ * Native Sign in with Apple: durable authorization-code exchange, encrypted
+ * refresh-token storage bound to the verified Apple identity, and revocation
+ * at account deletion. No credential is discarded when its retry cannot be saved.
+ *
+ * Secrets: APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (PEM .p8 contents),
+ * APPLE_CLIENT_ID (defaults to the iOS bundle id), APP_USER_CONNECTION_KEY_SECRET.
+ * Gate: APPLE_NATIVE_SIGNIN_ENABLED === "true".
  */
 import { createSign } from "node:crypto";
 
@@ -10,9 +13,21 @@ export const APPLE_BUNDLE_ID = "com.ourfamilycalendar.app";
 const APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token";
 const APPLE_REVOKE_URL = "https://appleid.apple.com/auth/revoke";
 export const MAX_REVOKE_ATTEMPTS = 10;
+const MAX_AUTHORIZATION_ATTEMPTS = 5;
+const AUTHORIZATION_CODE_TTL_MS = 10 * 60 * 1000;
 
 export function isAppleNativeSignInEnabled(): boolean {
   return process.env["APPLE_NATIVE_SIGNIN_ENABLED"] === "true";
+}
+
+export function isAppleNativeSignInConfigured(): boolean {
+  return Boolean(
+    process.env["APPLE_TEAM_ID"] &&
+    process.env["APPLE_KEY_ID"] &&
+    process.env["APPLE_PRIVATE_KEY"] &&
+    process.env["APP_USER_CONNECTION_KEY_SECRET"] &&
+    clientId() === APPLE_BUNDLE_ID
+  );
 }
 
 function clientId(): string {
@@ -55,6 +70,7 @@ export type AppleDb = {
 };
 
 export type AppleDeps = { fetch?: Fetch; encrypt: (s: string) => string; decrypt: (s: string) => string };
+export type AppleRevocationResult = { manual_revocation_required: boolean };
 
 /** Apple subject (sub) of the user's linked Apple identity, or null. */
 export async function appleSubjectOf(db: AppleDb, userId: string): Promise<string | null> {
@@ -65,35 +81,106 @@ export async function appleSubjectOf(db: AppleDb, userId: string): Promise<strin
   return typeof sub === "string" && sub ? sub : null;
 }
 
-/**
- * Exchanges Apple's one-time authorization code and stores the refresh token encrypted,
- * only when Apple's returned identity matches the caller's linked Apple identity.
- */
-export async function storeAppleAuthorization(db: AppleDb, userId: string, code: string, deps: AppleDeps): Promise<{ stored: boolean }> {
-  const expected = await appleSubjectOf(db, userId);
-  if (!expected) return { stored: false };
-  const doFetch = deps.fetch ?? (fetch as unknown as Fetch);
-  const res = await doFetch(APPLE_TOKEN_URL, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: form({ client_id: clientId(), client_secret: appleClientSecret(), code, grant_type: "authorization_code" }),
-  });
-  if (!res.ok) return { stored: false };
+async function recordAuthorizationFailure(db: AppleDb, userId: string, attempts: number, message: string): Promise<void> {
+  await db.from("apple_authorization_codes").update({
+    attempts: attempts + 1,
+    last_error: message.slice(0, 120),
+    updated_at: new Date().toISOString(),
+  }).eq("user_id", userId);
+}
+
+/** Exchanges the durable code. A refresh token is saved before the code is removed. */
+async function exchangeStoredAppleAuthorization(db: AppleDb, userId: string, deps: AppleDeps): Promise<boolean> {
+  const stored = await db.from("apple_authorization_codes").select("apple_sub, encrypted_code, expires_at, attempts").eq("user_id", userId).maybeSingle();
+  if (stored.error) throw new Error("Could not read Apple authorization");
+  const row = stored.data as { apple_sub: string; encrypted_code: string; expires_at: string; attempts: number } | null;
+  if (!row) return false;
+  if (Date.parse(row.expires_at) <= Date.now() || row.attempts >= MAX_AUTHORIZATION_ATTEMPTS) return false;
+
+  // A previous attempt may have saved the refresh token but failed to remove the code.
+  const existing = await db.from("apple_auth_tokens").select("user_id").eq("user_id", userId).maybeSingle();
+  if (existing.error) throw new Error("Could not check Apple authorization");
+  if (existing.data) {
+    await db.from("apple_authorization_codes").delete().eq("user_id", userId);
+    return true;
+  }
+
+  let res: Awaited<ReturnType<Fetch>>;
+  try {
+    res = await (deps.fetch ?? (fetch as unknown as Fetch))(APPLE_TOKEN_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form({ client_id: clientId(), client_secret: appleClientSecret(), code: deps.decrypt(row.encrypted_code), grant_type: "authorization_code" }),
+    });
+  } catch {
+    await recordAuthorizationFailure(db, userId, row.attempts, "exchange failed");
+    return false;
+  }
+  if (!res.ok) {
+    await recordAuthorizationFailure(db, userId, row.attempts, "exchange refused");
+    return false;
+  }
   const body = await res.json();
   const refresh = typeof body?.refresh_token === "string" ? body.refresh_token : null;
   const idToken = typeof body?.id_token === "string" ? body.id_token : null;
-  if (!refresh || !idToken) return { stored: false };
+  if (!refresh || !idToken) {
+    await recordAuthorizationFailure(db, userId, row.attempts, "token missing");
+    return false;
+  }
   // The id_token came straight from Apple over TLS in response to our signed request.
   const claims = decodeJwtPayload(idToken);
-  if (claims["sub"] !== expected || claims["aud"] !== clientId()) return { stored: false };
-  const { error } = await db.from("apple_auth_tokens").upsert({
+  if (claims["sub"] !== row.apple_sub || claims["aud"] !== clientId()) {
+    await recordAuthorizationFailure(db, userId, row.attempts, "identity mismatch");
+    return false;
+  }
+  const saved = await db.from("apple_auth_tokens").upsert({
     user_id: userId,
-    apple_sub: expected,
+    apple_sub: row.apple_sub,
     encrypted_refresh_token: deps.encrypt(refresh),
     updated_at: new Date().toISOString(),
   });
-  if (error) throw new Error("Could not save Apple authorization");
-  return { stored: true };
+  if (saved.error) {
+    await recordAuthorizationFailure(db, userId, row.attempts, "refresh token save failed");
+    throw new Error("Could not save Apple authorization");
+  }
+  await db.from("apple_authorization_codes").delete().eq("user_id", userId);
+  return true;
+}
+
+/** Saves the one-time code encrypted before contacting Apple, so exchange failures are retryable. */
+export async function storeAppleAuthorization(db: AppleDb, userId: string, code: string, deps: AppleDeps): Promise<{ stored: boolean }> {
+  const expected = await appleSubjectOf(db, userId);
+  if (!expected) return { stored: false };
+  const now = new Date();
+  const { error } = await db.from("apple_authorization_codes").upsert({
+    user_id: userId,
+    apple_sub: expected,
+    encrypted_code: deps.encrypt(code),
+    expires_at: new Date(now.getTime() + AUTHORIZATION_CODE_TTL_MS).toISOString(),
+    attempts: 0,
+    last_error: null,
+    updated_at: now.toISOString(),
+  });
+  if (error) throw new Error("Could not save Apple authorization code");
+  return { stored: await exchangeStoredAppleAuthorization(db, userId, deps) };
+}
+
+/** Bounded retry for codes saved before a temporary Apple or storage failure. */
+export async function retryAppleAuthorizations(db: AppleDb, deps: AppleDeps): Promise<{ stored: number; failed: number }> {
+  const { data, error } = await db.from("apple_authorization_codes").select("user_id")
+    .gt("expires_at", new Date().toISOString()).lt("attempts", MAX_AUTHORIZATION_ATTEMPTS).limit(10);
+  if (error || !data) return { stored: 0, failed: 0 };
+  let stored = 0;
+  let failed = 0;
+  for (const row of data as { user_id: string }[]) {
+    try {
+      if (await exchangeStoredAppleAuthorization(db, row.user_id, deps)) stored += 1;
+      else failed += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { stored, failed };
 }
 
 async function revokeAtApple(token: string, doFetch: Fetch): Promise<boolean> {
@@ -105,23 +192,43 @@ async function revokeAtApple(token: string, doFetch: Fetch): Promise<boolean> {
   return res.ok;
 }
 
+async function assertDeletionAttempt(db: AppleDb, userId: string, attemptId: string): Promise<void> {
+  const job = await db.from("account_deletion_jobs").select("status, attempt_id").eq("user_id", userId).maybeSingle();
+  if (job.error || job.data?.status !== "data_removed" || job.data?.attempt_id !== attemptId) {
+    throw new Error("Account deletion attempt is not committed");
+  }
+}
+
 /**
- * Called after the household deletion committed and before the auth user is removed.
- * Never blocks deletion: a missing token is a no-op; a failed revoke moves the encrypted
- * token into a user-independent retry queue that survives the account's removal.
+ * Runs only for the committed deletion attempt. If Apple refuses and the retry
+ * queue cannot save the encrypted credential, this throws and leaves the token
+ * intact so final Auth deletion cannot cascade away the only retryable copy.
  */
-export async function revokeAppleForDeletion(db: AppleDb, userId: string, deps: AppleDeps): Promise<void> {
+export async function revokeAppleForDeletion(db: AppleDb, userId: string, attemptId: string, deps: AppleDeps): Promise<AppleRevocationResult> {
+  await assertDeletionAttempt(db, userId, attemptId);
   const row = await db.from("apple_auth_tokens").select("encrypted_refresh_token").eq("user_id", userId).maybeSingle();
-  if (row.error || !row.data) return;
+  if (row.error) throw new Error("Could not read Apple authorization");
+  if (!row.data) {
+    // Apple documents manual revocation under iPhone Settings → Apple Account → Sign in with Apple.
+    return { manual_revocation_required: Boolean(await appleSubjectOf(db, userId)) };
+  }
   const encrypted = row.data.encrypted_refresh_token as string;
   let ok = false;
-  try { ok = await revokeAtApple(deps.decrypt(encrypted), deps.fetch ?? (fetch as unknown as Fetch)); }
-  catch { ok = false; }
-  if (!ok) {
-    const queued = await db.from("apple_token_revocations").insert({ encrypted_refresh_token: encrypted, attempts: 1, last_error: "revoke failed" });
-    if (queued.error) console.error("[apple] could not queue revocation");
+  try {
+    await assertDeletionAttempt(db, userId, attemptId);
+    ok = await revokeAtApple(deps.decrypt(encrypted), deps.fetch ?? (fetch as unknown as Fetch));
+  } catch (error) {
+    if (error instanceof Error && error.message === "Account deletion attempt is not committed") throw error;
+    ok = false;
   }
+  if (!ok) {
+    await assertDeletionAttempt(db, userId, attemptId);
+    const queued = await db.from("apple_token_revocations").insert({ encrypted_refresh_token: encrypted, attempts: 1, last_error: "revoke failed" });
+    if (queued.error) throw new Error("Could not save Apple revocation for retry");
+  }
+  await assertDeletionAttempt(db, userId, attemptId);
   await db.from("apple_auth_tokens").delete().eq("user_id", userId);
+  return { manual_revocation_required: false };
 }
 
 /** Scheduled retry of queued revocations; gives up after MAX_REVOKE_ATTEMPTS. */

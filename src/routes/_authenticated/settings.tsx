@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { AppBadgeToggle } from "@/components/TimesheetSettings";
 import { CaregiverOnly } from "@/components/CaregiverGate";
 import { ChangePasswordDialog } from "@/components/ChangePasswordDialog";
+import { AccountDeletion } from "@/components/AccountDeletion";
 
 import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
@@ -112,6 +113,7 @@ function CaregiverSettings() {
           <AccountVerificationStatus />
           <ChangePasswordDialog />
           <SignOutButton />
+          <AccountDeletion />
         </section>
 
       </div>

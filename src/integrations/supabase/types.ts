@@ -241,6 +241,40 @@ export type Database = {
         }
         Relationships: []
       }
+      apple_authorization_codes: {
+        Row: {
+          apple_sub: string
+          attempts: number
+          created_at: string
+          encrypted_code: string
+          expires_at: string
+          last_error: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          apple_sub: string
+          attempts?: number
+          created_at?: string
+          encrypted_code: string
+          expires_at: string
+          last_error?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          apple_sub?: string
+          attempts?: number
+          created_at?: string
+          encrypted_code?: string
+          expires_at?: string
+          last_error?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       apple_token_revocations: {
         Row: {
           attempts: number
@@ -3086,15 +3120,26 @@ export type Database = {
         }
         Returns: undefined
       }
-      delete_account_data: {
-        Args: {
-          _delete_households: string[]
-          _email: string
-          _transfers: Json
-          _user_id: string
-        }
-        Returns: Json
-      }
+      delete_account_data:
+        | {
+            Args: {
+              _delete_households: string[]
+              _email: string
+              _transfers: Json
+              _user_id: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: {
+              _attempt_id: string
+              _delete_households: string[]
+              _email: string
+              _transfers: Json
+              _user_id: string
+            }
+            Returns: Json
+          }
       delete_google_inbound_event: {
         Args: { _event: string; _family: string }
         Returns: undefined

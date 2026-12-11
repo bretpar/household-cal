@@ -35,7 +35,11 @@ export async function startNativeAppleSignIn(): Promise<"signed_in" | "canceled"
     const { data } = await supabase.auth.getUser();
     if (!data.user?.user_metadata?.["full_name"]) await supabase.auth.updateUser({ data: { full_name: fullName } }).catch(() => undefined);
   }
-  // Best effort: deletion must still work if this is unavailable.
-  if (result.authorizationCode) await saveAppleAuthorization({ data: { code: result.authorizationCode } }).catch(() => undefined);
+  // The server encrypts and saves the code before exchange. Retry the same code once
+  // without turning a successful Apple sign-in into a sign-in failure.
+  if (result.authorizationCode) {
+    const first = await saveAppleAuthorization({ data: { code: result.authorizationCode } }).catch(() => undefined);
+    if (!first?.stored) await saveAppleAuthorization({ data: { code: result.authorizationCode } }).catch(() => undefined);
+  }
   return "signed_in";
 }
