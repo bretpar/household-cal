@@ -56,12 +56,12 @@ export function subtract(a: Interval[], b: Interval[]): Interval[] {
   return rest;
 }
 
-type Span = { date: string; endDate: string; start: string; end: string; allDay: boolean };
+type Span = { date: string; endDate: string; start: string; end: string; allDay: boolean; endsAtMidnight?: boolean };
 /** Clip a (possibly multi-day) timed span to one household date. All-day spans are excluded. */
 function onDate(s: Span, date: string): Interval | null {
   if (s.allDay || s.date > date || s.endDate < date) return null;
   const a = s.date === date ? toMin(s.start) : MIN_DAY;
-  const b = s.endDate === date ? (s.end === "23:59" && s.date !== s.endDate ? MAX_DAY : toMin(s.end)) : MAX_DAY;
+  const b = s.endDate === date ? (s.endsAtMidnight ? MAX_DAY : s.end === "23:59" && s.date !== s.endDate ? MAX_DAY : toMin(s.end)) : MAX_DAY;
   return b > a ? [a, b] : null;
 }
 

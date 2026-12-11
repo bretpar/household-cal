@@ -158,6 +158,8 @@ export interface ExistingShift {
   allDay: boolean; assignment: Assignment; startAt: string; endDate: string;
   splitFromEventId: string | null; splitFromDate: string | null;
   recurring?: boolean;
+  /** Timed shift ending exactly at household midnight after endDate (end is "00:00"). */
+  endsAtMidnight?: boolean;
 }
 export type Lineage = Record<string, { split_from_event_id: string | null; split_from_date: string | null }>;
 
@@ -186,6 +188,7 @@ export function existingMonthShifts(events: CalendarEvent[], month: string, time
       assignment: e.shift_assignment ?? { kind: "none" as const }, startAt: start.toISOString(), endDate,
       splitFromEventId: link?.split_from_event_id ?? null, splitFromDate: link?.split_from_date ?? null,
       recurring: !!e.recurrence_rule || !!link?.split_from_event_id,
+      endsAtMidnight: !e.all_day && end.getTime() > start.getTime() && formatInTimeZone(end, timeZone, "HH:mm:ss.SSS") === "00:00:00.000",
     }];
   });
 }

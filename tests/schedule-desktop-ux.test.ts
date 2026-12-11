@@ -64,4 +64,19 @@ describe("parent work-hour summaries", () => {
     expect(parentWorkDays("2026-11", "America/Los_Angeles", settings, [event("work", true)], {})["2026-11-03"]?.[0])
       .toMatchObject({ intervals: [], manualReview: true });
   });
+  it("keeps shifts ending exactly at household midnight on their last day only", () => {
+    const at = (id: string, start: string, end: string) => ({ ...event("work"), id, start_at: start, end_at: end }) as CalendarEvent;
+    const days = parentWorkDays("2027-01", "America/Los_Angeles", settings, [
+      at("a", "2027-01-23T22:00:00Z", "2027-01-24T08:00:00Z"), // Jan 23 2p–midnight
+      at("b", "2027-01-31T22:00:00Z", "2027-02-01T08:00:00Z"), // month-end 2p–midnight
+      at("c", "2027-01-26T06:00:00Z", "2027-01-27T08:01:00Z"), // overnight ending 12:01a
+    ], {});
+    const iv = (d: string) => days[d]?.[0]?.intervals;
+    expect(iv("2027-01-23")).toEqual([[840, 1440]]);
+    expect(iv("2027-01-24")).toEqual([]);
+    expect(iv("2027-01-31")).toEqual([[840, 1440]]);
+    expect(iv("2027-01-25")).toEqual([[1320, 1440]]);
+    expect(iv("2027-01-26")).toEqual([[0, 1440]]);
+    expect(iv("2027-01-27")).toEqual([[0, 1]]);
+  });
 });
