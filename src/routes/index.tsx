@@ -26,6 +26,7 @@ import { LegalFooter } from "@/components/LegalFooter";
 import { initAnalytics, trackEvent } from "@/lib/analytics";
 import { getSessionStatus, hasCachedSession, isAuthReturn, peekSessionStatus } from "@/lib/session-hint";
 import { isNativeApp } from "@/lib/native-auth";
+import { prefetchAppleAvailability } from "@/lib/apple-availability";
 import { withTimeout } from "@/lib/with-timeout";
 
 const SITE_URL = "https://ourfamilycalendar.com";
@@ -217,6 +218,8 @@ function LandingPage() {
 
   useEffect(() => {
     initAnalytics();
+    // Native welcome: warm the server-gated Apple availability for the sign-in screen.
+    if (isNativeApp()) void prefetchAppleAvailability();
     // No stored session: skip the loader and show the page straight away
     // (the server can't read storage, so it always renders the loader first).
     if (!isNativeApp() && !hasCachedSession() && !isAuthReturn() && peekSessionStatus() !== true) {

@@ -14,7 +14,7 @@ import { isNativeApp, startNativeGoogleSignIn } from "@/lib/native-auth";
 import { sanitizeReturnPath } from "@/lib/return-path";
 import { PasswordRevealToggle } from "@/components/PasswordRevealToggle";
 import { StartupSplash } from "@/components/StartupSplash";
-import { getAppleSignInAvailability } from "@/lib/apple-auth.functions";
+import { peekAppleAvailability, prefetchAppleAvailability } from "@/lib/apple-availability";
 import appleSignInLogo from "@/assets/apple-sign-in-logo.svg.asset.json";
 
 const authPageClassName =
@@ -207,10 +207,12 @@ function AuthPage() {
   };
 
 
-  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [appleAvailable, setAppleAvailable] = useState(peekAppleAvailability);
   useEffect(() => {
     if (!isNativeApp()) return;
-    getAppleSignInAvailability().then((r) => setAppleAvailable(r.enabled), () => setAppleAvailable(false));
+    let live = true;
+    void prefetchAppleAvailability().then((enabled) => { if (live) setAppleAvailable(enabled); });
+    return () => { live = false; };
   }, []);
   const appleSignIn = async () => {
     setBusy(true);
@@ -468,14 +470,14 @@ function AuthPage() {
 
         {appleAvailable && stage !== "google" ? (
           <Button
-            className="mt-3 h-11 w-full rounded-full bg-white font-bold text-black hover:bg-white"
+            className="mt-3 h-11 w-full gap-0 overflow-hidden rounded-full border-black bg-white px-0 font-sans text-[19px] font-medium leading-none text-black hover:bg-white hover:text-black"
             disabled={busy}
             onClick={appleSignIn}
             type="button"
             variant="outline"
           >
-            <img alt="" className="h-11 w-auto" src={appleSignInLogo.url} />
-            Continue with Apple
+            <img alt="" aria-hidden="true" className="block h-full w-auto shrink-0" src={appleSignInLogo.url} />
+            <span className="pr-[8%]">Continue with Apple</span>
           </Button>
         ) : null}
 
