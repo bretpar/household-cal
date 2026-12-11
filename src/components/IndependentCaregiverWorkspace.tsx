@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
-import { getConnectedCaregiverCalendar, listMyFamilies } from "@/lib/my-families.functions";
+import { getConnectedCaregiverCalendar, listMyFamilies, type ConnectedHouseholdCalendar } from "@/lib/my-families.functions";
 import { Link, Navigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { CancelledError, useQuery } from "@tanstack/react-query";
@@ -43,6 +43,8 @@ import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-g
 import { rangeFenceFor, invalidateFencedRanges } from "@/lib/caregiver-range-fence";
 import { shouldRedirectToCaregiverOnboarding } from "@/lib/caregiver-onboarding-cache";
 import { reportAccessLoss } from "@/lib/access-loss";
+import { deleteNativeCalendarScope, type NativeCalendarCacheScope } from "@/lib/native-calendar-cache";
+import { nativeCalendarSnapshotId, persistNativeCalendarSlice, restoreNativeCalendarSlice } from "@/lib/native-calendar-slices";
 import { useAppResume } from "@/lib/use-app-resume";
 import { connectedFamilyColor, saveConnectedFamilyColor } from "@/lib/caregiver-family-colors";
 import { ContactScheduleFields, type ContactScheduleDraft } from "./ContactScheduleFields";
@@ -68,6 +70,57 @@ export type CaregiverTab = "today" | "calendar" | "timesheets" | "settings";
 type ShiftForm = { original: WorkShift | null; client_id: string; start: string; end: string; notes: string; startOccurrence?: string | undefined; endOccurrence?: string | undefined; weekdays: string[]; until: string; scope: "only" | "future" };
 const recurrenceDays = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 const recurrenceDayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+type PrivateCalendarSnapshot = {
+  invited: boolean;
+  workspace: { user_id: string; timezone: string; onboarding_finished_at: string | null };
+  clients: CaregiverClient[];
+  shifts: WorkShift[];
+  series: { id: string; weekdays: string[]; until_date: string | null }[];
+};
+
+const privateNativeScope = (userId: string, timezone: string): NativeCalendarCacheScope => ({
+  userId, familyId: `caregiver-private:${userId}`, role: "caregiver", accessScope: `private-v1:${timezone}`,
+});
+const connectedNativeScope = (userId: string, signature: string): NativeCalendarCacheScope => ({
+  userId, familyId: "caregiver-connected", role: "viewer", accessScope: signature,
+});
+
+function privateDisplaySnapshot(result: PrivateCalendarSnapshot): Record<string, unknown> {
+  return {
+    invited: result.invited,
+    workspace: {
+      user_id: result.workspace.user_id,
+      timezone: result.workspace.timezone,
+      onboarding_finished_at: result.workspace.onboarding_finished_at,
+    },
+    // Calendar presentation only: no contact email, pay schedule or Timesheet rows.
+    clients: result.clients.map(c => ({ id: c.id, name: c.name, color: c.color, archived: c.archived })),
+    shifts: result.shifts,
+    series: result.series,
+  };
+}
+
+function connectedDisplaySnapshot(result: { households: ConnectedHouseholdCalendar[]; permission_signature: string }): Record<string, unknown> {
+  return {
+    permission_signature: result.permission_signature,
+    households: result.households.map(h => ({
+      family_id: h.family_id, name: h.name, timezone: h.timezone,
+      calendar_editable: h.calendar_editable, events: h.events,
+      members: h.members, member_count: h.member_count,
+    })),
+  };
+}
+
+function validPrivateSnapshot(data: Record<string, unknown>, userId: string, timezone: string): boolean {
+  const workspace = data["workspace"] as { user_id?: unknown; timezone?: unknown } | undefined;
+  return workspace?.user_id === userId && workspace.timezone === timezone &&
+    Array.isArray(data["clients"]) && Array.isArray(data["shifts"]) && Array.isArray(data["series"]);
+}
+
+function validConnectedSnapshot(data: Record<string, unknown>, signature: string): boolean {
+  return data["permission_signature"] === signature && Array.isArray(data["households"]);
+}
 
 
 /** Wall-clock duration between two "YYYY-MM-DDTHH:mm" values; null when incomplete or not after start. */
@@ -171,6 +224,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const accessFence = useRef({ user: identity.data, generation: 0, signature: null as string | null, requested: 0, accepted: 0 });
   if (accessFence.current.user !== identity.data) accessFence.current = { user: identity.data, generation: 0, signature: null, requested: 0, accepted: 0 };
   const [fenceGeneration, setFenceGeneration] = useState(0);
+  const privateNativeVerified = useRef<{ user: string; zone: string; generation: number } | null>(null);
   // Edit/delete/sync fence shared by both range caches and the four-month warm loop.
   const rangeFence = rangeFenceFor(queryClient);
   // Keyed by verified user + range; each household is server-scoped to the caller's own membership.
@@ -178,6 +232,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const fence = accessFence.current;
       const generation = fence.generation;
+      const rangeGeneration = rangeFence.current();
       const request = ++fence.requested;
       const result = await rangeFence.run(() => loadConnected({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }));
       // Check before touching the signature: cancelled/older requests cannot roll access back,
@@ -191,15 +246,45 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       const changed = (fence.signature !== null && fence.signature !== result.permission_signature)
         || queryClient.getQueriesData<{ permission_signature: string }>({ queryKey: ["caregiver-connected", fence.user] })
           .some(([, cachedRange]) => cachedRange !== undefined && cachedRange.permission_signature !== result.permission_signature);
+      const previousSignature = fence.signature;
       fence.signature = result.permission_signature;
       if (changed) {
+        if (fence.user && previousSignature) void deleteNativeCalendarScope(connectedNativeScope(fence.user, previousSignature));
         setFenceGeneration(++fence.generation);
         throw new CancelledError({ revert: true });
       }
-      return { ...result, permissionGeneration: generation };
+      const output = { ...result, permissionGeneration: generation };
+      if (fence.user) {
+        const userId = fence.user;
+        const signature = result.permission_signature;
+        void persistNativeCalendarSlice({
+          scope: connectedNativeScope(userId, signature),
+          snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
+          data: connectedDisplaySnapshot(output),
+          isCurrent: () => accessFence.current === fence && fence.generation === generation &&
+            fence.signature === signature && rangeFence.current() === rangeGeneration &&
+            getVerifiedMembership()?.userId === userId,
+        });
+      }
+      return output;
     }, staleTime: 60_000, gcTime: 5 * 60_000 });
   const workOptions = (r: { from: Date; to: Date }) => ({ queryKey: ["caregiver-work", identity.data, r.from.toISOString(), r.to.toISOString()] as const,
-    queryFn: ({ signal }: { signal: AbortSignal }) => rangeFence.run(() => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal })), staleTime: 60_000, gcTime: 5 * 60_000 });
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const userId = identity.data;
+      const zone = timezone;
+      if (!userId || !zone) throw new Error("Caregiver workspace is unavailable");
+      const rangeGeneration = rangeFence.current();
+      const result = await rangeFence.run(() => load({ data: { from: r.from.toISOString(), to: r.to.toISOString() }, signal }));
+      privateNativeVerified.current = { user: userId, zone, generation: rangeGeneration };
+      void persistNativeCalendarSlice({
+        scope: privateNativeScope(userId, zone),
+        snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
+        data: privateDisplaySnapshot(result as PrivateCalendarSnapshot),
+        isCurrent: () => accessFence.current.user === userId && rangeFence.current() === rangeGeneration &&
+          queryClient.getQueryData(["caregiver-zone", userId]) === zone && getVerifiedMembership()?.userId === userId,
+      });
+      return result;
+    }, staleTime: 60_000, gcTime: 5 * 60_000 });
   // Reuse a fresh wider Calendar window rather than fetching an overlapping Today window.
   // Both halves must be current, caller-scoped and in the current permission generation.
   if (tab === "today" && identity.data) {
@@ -235,6 +320,63 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     // Keep the scroller/editor mounted while its bounded window advances, but
     // never carry another account's cached rows into the next identity.
     placeholderData: (previous, previousQuery) => sameUser(previousQuery) ? previous : undefined });
+
+  // Persistent slices are stale display accelerators, never setup/authorization evidence.
+  // Connected rows additionally wait for this session's fresh range-independent signature.
+  useEffect(() => {
+    const userId = identity.data;
+    const zone = timezone;
+    if (!userId || !zone || (tab !== "today" && tab !== "calendar")) return;
+    const rangeGeneration = rangeFence.current();
+    const accessGeneration = accessFence.current.generation;
+    const currentBase = () => accessFence.current.user === userId && rangeFence.current() === rangeGeneration &&
+      queryClient.getQueryData(["caregiver-zone", userId]) === zone && getVerifiedMembership()?.userId === userId;
+    const verifiedPrivate = privateNativeVerified.current;
+    if (rangeGeneration === 0 || (verifiedPrivate?.user === userId && verifiedPrivate.zone === zone && verifiedPrivate.generation === rangeGeneration)) {
+      void restoreNativeCalendarSlice({
+        queryClient, queryKey: workOptions({ from, to }).queryKey,
+        scope: privateNativeScope(userId, zone),
+        snapshotId: nativeCalendarSnapshotId(from.toISOString(), to.toISOString()),
+        isCurrent: currentBase,
+        validate: data => validPrivateSnapshot(data, userId, zone),
+      });
+    }
+    const signature = accessFence.current.signature;
+    if (signature) {
+      void restoreNativeCalendarSlice({
+        queryClient, queryKey: connectedOptions({ from, to }).queryKey,
+        scope: connectedNativeScope(userId, signature),
+        snapshotId: nativeCalendarSnapshotId(from.toISOString(), to.toISOString()),
+        isCurrent: () => currentBase() && accessFence.current.generation === accessGeneration && accessFence.current.signature === signature,
+        validate: data => validConnectedSnapshot(data, signature),
+        revive: data => ({
+          ...data,
+          permissionGeneration: accessGeneration,
+          households: (data["households"] as Omit<ConnectedHouseholdCalendar, "timesheets_active">[])
+            .map(h => ({ ...h, timesheets_active: false })),
+        }),
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryClient, identity.data, timezone, tab, rangeKey, fenceGeneration, connected.data?.permission_signature]);
+
+  // Every edit/sync/access invalidation retires the corresponding persistent scope.
+  useEffect(() => queryClient.getQueryCache().subscribe(e => {
+    if (e.type !== "updated" || e.action.type !== "invalidate") return;
+    const userId = identity.data;
+    const [root, keyUser] = e.query.queryKey;
+    if (!userId || keyUser !== userId) return;
+    if (root === "caregiver-work" && timezone) {
+      privateNativeVerified.current = null;
+      void deleteNativeCalendarScope(privateNativeScope(userId, timezone));
+    }
+    if (root === "caregiver-connected" && accessFence.current.signature) {
+      const signature = accessFence.current.signature;
+      accessFence.current.signature = null;
+      void deleteNativeCalendarScope(connectedNativeScope(userId, signature));
+    }
+  }), [queryClient, identity.data, timezone]);
+
   const householdsSig = families.data?.households.filter(h => h.caregiver && h.role === "viewer").map(h => h.family_id).sort().join(",") ?? null;
   const lastAccess = useRef<{ user: string | undefined; households: string } | null>(null);
   const membershipChanged = householdsSig !== null && lastAccess.current !== null && lastAccess.current.user === identity.data && lastAccess.current.households !== householdsSig;
@@ -249,6 +391,8 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
     if (householdsSig === null) return;
     const previous = lastAccess.current;
     if (membershipChanged && previous && identity.data) {
+      if (accessFence.current.signature) void deleteNativeCalendarScope(connectedNativeScope(identity.data, accessFence.current.signature));
+      accessFence.current.signature = null;
       const current = new Set(householdsSig ? householdsSig.split(",") : []);
       for (const familyId of previous.households.split(",")) {
         if (familyId && !current.has(familyId)) reportAccessLoss({ kind: "household", userId: identity.data, familyId });
@@ -285,6 +429,35 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       for (const step of [0, -1, 1, 2]) {
         if (stopped || rangeFence.current() !== startGen) return;
         const r = calendarRangeFor(addMonths(rangeAnchor, step));
+        const userId = identity.data;
+        const zone = timezone;
+        const signature = accessFence.current.signature;
+        if (!userId || !zone || !signature) return;
+        const accessGeneration = accessFence.current.generation;
+        const currentBase = () => !stopped && accessFence.current.user === userId && rangeFence.current() === startGen &&
+          accessFence.current.generation === accessGeneration && accessFence.current.signature === signature &&
+          queryClient.getQueryData(["caregiver-zone", userId]) === zone && getVerifiedMembership()?.userId === userId;
+        const verifiedPrivate = privateNativeVerified.current;
+        const privateAllowed = startGen === 0 || (verifiedPrivate?.user === userId && verifiedPrivate.zone === zone && verifiedPrivate.generation === startGen);
+        await Promise.all([
+          privateAllowed ? restoreNativeCalendarSlice({
+            queryClient, queryKey: workOptions(r).queryKey, scope: privateNativeScope(userId, zone),
+            snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
+            isCurrent: currentBase, validate: data => validPrivateSnapshot(data, userId, zone),
+          }) : Promise.resolve(null),
+          restoreNativeCalendarSlice({
+            queryClient, queryKey: connectedOptions(r).queryKey, scope: connectedNativeScope(userId, signature),
+            snapshotId: nativeCalendarSnapshotId(r.from.toISOString(), r.to.toISOString()),
+            isCurrent: currentBase, validate: data => validConnectedSnapshot(data, signature),
+            revive: data => ({
+              ...data,
+              permissionGeneration: accessGeneration,
+              households: (data["households"] as Omit<ConnectedHouseholdCalendar, "timesheets_active">[])
+                .map(h => ({ ...h, timesheets_active: false })),
+            }),
+          }),
+        ]);
+        if (!currentBase()) return;
         await Promise.all([queryClient.prefetchQuery(connectedOptions(r)), queryClient.prefetchQuery(workOptions(r))]);
       }
     })();

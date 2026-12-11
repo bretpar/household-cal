@@ -195,7 +195,7 @@ public class CalendarCachePlugin: CAPPlugin, CAPBridgedPlugin {
         try validate(userId, max: 128, allowEmpty: false)
         try validate(familyId, max: 256, allowEmpty: false)
         try validate(role, max: 64, allowEmpty: true)
-        try validate(accessScope, max: 512, allowEmpty: false)
+        try validate(accessScope, max: 16_384, allowEmpty: false)
         return Scope(userId: userId, familyId: familyId, role: role, accessScope: accessScope)
     }
 

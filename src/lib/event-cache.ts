@@ -1,4 +1,5 @@
 import type { FamilyBundle } from "@/lib/calendar-ops";
+import { isNativeApp } from "@/lib/native-auth";
 
 /**
  * Persisted copy of the Today window (today -2 .. +3, device-local dates) so a
@@ -34,7 +35,8 @@ export function isCacheableRole(role: string | null): boolean {
 
 function storage(): Storage | null {
   try {
-    return typeof window === "undefined" ? null : window.localStorage;
+    // Native family data uses only the encrypted CalendarCache bridge.
+    return typeof window === "undefined" || isNativeApp() ? null : window.localStorage;
   } catch {
     return null;
   }

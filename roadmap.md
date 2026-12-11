@@ -99,6 +99,7 @@
 
 ## Native calendar cache
 - [x] Add Phase 3A encrypted, scoped iOS calendar snapshot storage and access-loss cleanup.
+- [x] Connect owner and caregiver four-month caches to verified, fenced native snapshots.
 
 ## Account deletion corrections
 - [x] Preserve precise ban ownership and atomically restore deletion bans.

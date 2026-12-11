@@ -1,5 +1,7 @@
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
-import { readEventCache, writeEventCache, type EventCacheScope } from "@/lib/event-cache";
+import { isCacheableRole, readEventCache, writeEventCache, type EventCacheScope } from "@/lib/event-cache";
+import { deleteNativeCalendarScope, type NativeCalendarCacheScope } from "@/lib/native-calendar-cache";
+import { nativeCalendarSnapshotId, persistNativeCalendarSlice, restoreNativeCalendarSlice } from "@/lib/native-calendar-slices";
 import { useAppResume } from "@/lib/use-app-resume";
 import { withTimeout } from "@/lib/with-timeout";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -13,7 +15,7 @@ import {
   updateEventFn,
 } from "@/lib/calendar.functions";
 import { refreshHouseholdCalendar } from "@/lib/google.functions";
-import type { EventInput, RecurrenceScope } from "@/lib/calendar-ops";
+import type { EventInput, FamilyBundle, RecurrenceScope } from "@/lib/calendar-ops";
 import { clipboardFromOccurrence, type EventClipboard } from "@/lib/event-clipboard";
 import {
   appearanceForEvent,
@@ -180,6 +182,31 @@ function currentScope(): EventCacheScope | null {
 const sameScope = (a: EventCacheScope | null, b: EventCacheScope | null) =>
   !!a && !!b && a.userId === b.userId && a.familyId === b.familyId && a.role === b.role;
 
+const ownerNativeScope = (scope: EventCacheScope): NativeCalendarCacheScope | null => isCacheableRole(scope.role)
+  ? { ...scope, accessScope: "household-v1" }
+  : null;
+
+function ownerDisplaySnapshot(bundle: FamilyBundle): Record<string, unknown> {
+  return {
+    family: bundle.family,
+    members: bundle.members.map(member => ({
+      id: member.id, family_id: member.family_id, name: member.name, initial: member.initial,
+      color: member.color, role: member.role, access: member.access, active: member.active,
+      sort_order: member.sort_order, removed_at: member.removed_at ?? null,
+    })),
+    sources: bundle.sources,
+    events: bundle.events,
+    activities: bundle.activities,
+    categories: bundle.categories,
+  };
+}
+
+function validOwnerSnapshot(data: Record<string, unknown>, scope: EventCacheScope): boolean {
+  const family = data["family"] as { id?: unknown; role?: unknown } | null;
+  return family?.id === scope.familyId && family.role === scope.role &&
+    ["members", "sources", "events", "activities", "categories"].every(key => Array.isArray(data[key]));
+}
+
 const CalendarContext = createContext<CalendarStore | null>(null);
 
 /** Reuse calendar rendering with an isolated personal store, never household queries. */
@@ -228,6 +255,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   // Bumped on every bundle invalidation (edit, delete, Google sync, resume);
   // a fetch that started before the bump can never become reusable data.
   const genRef = useRef(0);
+  // Generation zero is covered by the guard's online membership check. Later
+  // generations need a fresh bundle before native data can be restored again.
+  const nativeVerifiedGenRef = useRef(0);
   useEffect(
     () =>
       queryClient.getQueryCache().subscribe((e) => {
@@ -237,6 +267,11 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
           e.query.queryKey[0] === FAMILY_BUNDLE_KEY[0]
         ) {
           genRef.current += 1;
+          const invalidatedScope = currentScope();
+          if (invalidatedScope) {
+            const nativeScope = ownerNativeScope(invalidatedScope);
+            if (nativeScope) void deleteNativeCalendarScope(nativeScope);
+          }
         }
       }),
     [queryClient],
@@ -336,6 +371,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     if (startGen !== genRef.current) {
       throw new Error("Calendar data outdated");
     }
+    nativeVerifiedGenRef.current = startGen;
     const today = todayWindow();
     if (
       today.from === win.from &&
@@ -343,6 +379,15 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       (result.family?.role ?? null) === startScope?.role
     ) {
       writeEventCache(startScope!, win, result);
+    }
+    const nativeScope = startScope ? ownerNativeScope(startScope) : null;
+    if (nativeScope) {
+      void persistNativeCalendarSlice({
+        scope: nativeScope,
+        snapshotId: nativeCalendarSnapshotId(win.from, win.to),
+        data: ownerDisplaySnapshot(result),
+        isCurrent: () => startGen === genRef.current && sameScope(startScope, currentScope()),
+      });
     }
     return result;
   };
@@ -389,6 +434,26 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   });
   const cached = cachedRef.current?.key === queryKeyStr ? cachedRef.current : null;
 
+  // Native snapshots are display accelerators only: the guard has verified this
+  // user/household/role online, and updatedAt=1 forces an immediate quiet refresh.
+  useEffect(() => {
+    const nativeScope = scope ? ownerNativeScope(scope) : null;
+    if (!nativeScope || !scope) return;
+    let active = true;
+    const startGen = genRef.current;
+    if (!/^\/(today|calendar)(\/|$)/.test(window.location.pathname) ||
+      (startGen > 0 && nativeVerifiedGenRef.current !== startGen)) return () => { active = false; };
+    void restoreNativeCalendarSlice({
+      queryClient, queryKey, scope: nativeScope,
+      snapshotId: nativeCalendarSnapshotId(range.from, range.to),
+      isCurrent: () => active && startGen === genRef.current && sameScope(scope, currentScope()),
+      validate: data => validOwnerSnapshot(data, scope),
+    }).then(savedAt => {
+      if (savedAt !== null && active) cachedRef.current = { key: queryKeyStr, savedAt };
+    });
+    return () => { active = false; };
+  }, [queryClient, queryKeyStr, scopeKey]);
+
   // Rolling four-month coverage: once the displayed window (Today ±2 days
   // first) has real data, warm the current month, then previous and next two,
   // one request at a time. Covered or still-fresh months are skipped, and each
@@ -408,6 +473,19 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
         const win = monthWindow(anchor, step);
         if (findCovering(win)) continue;
         const key = [...FAMILY_BUNDLE_KEY, startScope, win.from, win.to];
+        const verifiedScope = currentScope();
+        const nativeScope = verifiedScope && scopeKey === `${verifiedScope.userId}:${verifiedScope.familyId}:${verifiedScope.role ?? ""}`
+          ? ownerNativeScope(verifiedScope)
+          : null;
+        if (nativeScope && verifiedScope && /^\/(today|calendar)(\/|$)/.test(window.location.pathname) &&
+          (startGen === 0 || nativeVerifiedGenRef.current === startGen)) {
+          await restoreNativeCalendarSlice({
+            queryClient, queryKey: key, scope: nativeScope,
+            snapshotId: nativeCalendarSnapshotId(win.from, win.to),
+            isCurrent: () => !stopped && scopeKeyRef.current === startScope && genRef.current === startGen && sameScope(verifiedScope, currentScope()),
+            validate: data => validOwnerSnapshot(data, verifiedScope),
+          });
+        }
         const state = queryClient.getQueryState(key);
         if (state?.status === "success" && !state.isInvalidated && Date.now() - state.dataUpdatedAt < BUNDLE_FRESH_MS) continue;
         try {
@@ -618,7 +696,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
 
       setVisibleRange,
 
-      cachedAt: cached && bundle.data && bundle.dataUpdatedAt === 0 ? cached.savedAt : null,
+      cachedAt: cached && bundle.data && bundle.dataUpdatedAt <= 1 ? cached.savedAt : null,
       refreshing: bundle.isFetching && !bundle.isLoading && !!bundle.data,
       refreshFailed: bundle.isError && !!bundle.data,
       loadingRange: bundle.isPlaceholderData && bundle.isFetching,

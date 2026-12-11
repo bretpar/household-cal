@@ -5,7 +5,7 @@ import { isNativeApp } from "@/lib/native-auth";
 /** Display snapshots expire like the existing Today cache; fresh server data remains authoritative. */
 export const NATIVE_CALENDAR_CACHE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_PAYLOAD_CHARS = 5_000_000;
-const FORBIDDEN_PAYLOAD_KEY = /token|secret|password|timesheet|paid_hours|paid_note|hourly_rate|rate_cents/i;
+const FORBIDDEN_PAYLOAD_KEY = /token|secret|password|timesheet_entries|timesheet_notifications|timesheet_frequency|timesheet_anchor|timesheet_emails_enabled|timesheets_enabled|paid_hours|paid_note|hourly_rate|rate_cents/i;
 
 export interface NativeCalendarCacheScope {
   userId: string;
@@ -35,7 +35,7 @@ function bridgeScope(scope: NativeCalendarCacheScope, snapshotId?: string): Snap
     !scope.userId || scope.userId.length > 128 ||
     !scope.familyId || scope.familyId.length > 256 ||
     (scope.role?.length ?? 0) > 64 ||
-    !scope.accessScope || scope.accessScope.length > 512 ||
+    !scope.accessScope || scope.accessScope.length > 16_384 ||
     (snapshotId !== undefined && (!snapshotId || snapshotId.length > 256))
   ) return null;
   const base = { ...scope, role: scope.role ?? "" };
