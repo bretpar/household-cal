@@ -591,7 +591,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         </>}
         {tab === "today" && <>
           <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading || connectedLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
-          <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !workspace.isError} loadError={workspace.isError} />
+          <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={(rangeLoading || (connectedLoading && shownEvents.length === 0)) && !workspace.isError} loadError={workspace.isError} />
           {logHours.length > 0 && <section aria-label="Log hours" className="space-y-2">
             <h2 className="text-sm font-semibold">Finished shifts</h2>
             <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">{logHours.map(item => <li key={item.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2">
