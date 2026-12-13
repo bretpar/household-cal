@@ -2,6 +2,7 @@ import UIKit
 import UserNotifications
 import Capacitor
 import WebKit
+import Network
 
 /// In-tree, badge-only plugin. No APNs, remote registration, banners or sounds:
 /// it only asks for `.badge` authorization and sets the absolute app icon count.
@@ -61,6 +62,14 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
     private var recoveryMessage: UILabel?
     private var retryButton: UIButton?
     private var retryURL: URL?
+    private let startupGrace: TimeInterval = 3
+    private var startupGraceCheck: DispatchWorkItem?
+    // Attempt rotated away by a document reload whose page may still report it.
+    private var handoffAttempt: String?
+    // One automatic reload per foreground activation; manual Retry is unbounded.
+    private var autoRetryAvailable = true
+    private var networkSatisfied = true
+    private let pathMonitor = NWPathMonitor()
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppBadgePlugin())
@@ -71,12 +80,24 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         webView?.configuration.userContentController.add(self, name: recoveryHandler)
         retryURL = bridge?.config.appStartServerURL
         armStartupWatchdog()
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.networkSatisfied = path.status == .satisfied
+                if self.networkSatisfied { self.attemptAutomaticRetry() }
+            }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "ofc.startup.path"))
     }
 
     private func armStartupWatchdog() {
         startupWatchdog?.cancel()
+        startupGraceCheck?.cancel()
+        startupGraceCheck = nil
         startupAttempt = UUID().uuidString
         awaitingStartup = true
+        armWatchdogTimer()
         let attempt = startupAttempt
         if let content = webView?.configuration.userContentController {
             // Preserve Capacitor and all unrelated scripts; replace only ours
@@ -88,7 +109,9 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
             \(recoveryScriptPrefix)
             window.__ofcNativeStartupAttempt = '\(attempt)';
             (() => {
-              const failed = () => window.webkit.messageHandlers.\(recoveryHandler).postMessage({attempt: '\(attempt)', status: 'failed'});
+              const post = status => window.webkit.messageHandlers.\(recoveryHandler).postMessage({attempt: window.__ofcNativeStartupAttempt || '\(attempt)', status});
+              const failed = () => post('failed');
+              post('started');
               window.addEventListener('error', event => {
                 if (event.target instanceof HTMLScriptElement && event.target.type === 'module') failed();
               }, true);
@@ -97,8 +120,15 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
             """
             content.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+    }
+
+    private func armWatchdogTimer() {
+        startupWatchdog?.cancel()
+        let attempt = startupAttempt
         let watchdog = DispatchWorkItem { [weak self] in
             guard let self = self, self.awaitingStartup, self.startupAttempt == attempt else { return }
+            // Suspended launches are re-timed on activation instead of failing.
+            guard UIApplication.shared.applicationState == .active else { return }
             self.showStartupRecovery()
         }
         startupWatchdog = watchdog
@@ -109,14 +139,41 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         guard message.name == recoveryHandler, message.frameInfo.isMainFrame,
               let url = message.frameInfo.request.url, isAppURL(url),
               let body = message.body as? [String: String],
-              body["attempt"] == startupAttempt, awaitingStartup else { return }
+              let attempt = body["attempt"] else { return }
+        let current = attempt == startupAttempt
+        if body["status"] == "started" {
+            // A new document for an attempt that already finished: WebView
+            // content-process restart or reload. Rotate the attempt and watchdog.
+            guard current, !awaitingStartup else { return }
+            handoffAttempt = attempt
+            armStartupWatchdog()
+            webView?.evaluateJavaScript("window.__ofcNativeStartupAttempt = '\(startupAttempt)';", completionHandler: nil)
+            return
+        }
+        guard current || attempt == handoffAttempt, awaitingStartup else { return }
         if body["status"] == "failed" {
-            showStartupRecovery()
+            // Grace period for transient offline / module-loading interruptions;
+            // a ready signal inside the window cancels it.
+            guard current, recoveryView == nil, startupGraceCheck == nil else { return }
+            let check = DispatchWorkItem { [weak self] in
+                guard let self = self else { return }
+                self.startupGraceCheck = nil
+                guard self.awaitingStartup, self.startupAttempt == attempt,
+                      UIApplication.shared.applicationState == .active else { return }
+                self.showStartupRecovery()
+            }
+            startupGraceCheck = check
+            DispatchQueue.main.asyncAfter(deadline: .now() + startupGrace, execute: check)
         } else if body["status"] == "ready" {
-            // Sent only after the existing painted-splash handoff succeeds.
+            // Sent only after the existing painted-splash handoff succeeds;
+            // accepted while recovery is visible for the same attempt.
             awaitingStartup = false
+            handoffAttempt = nil
+            autoRetryAvailable = true
             startupWatchdog?.cancel()
             startupWatchdog = nil
+            startupGraceCheck?.cancel()
+            startupGraceCheck = nil
             guard let recovery = recoveryView else { return }
             recoveryView = nil
             recoveryMessage = nil
@@ -135,9 +192,12 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
     }
 
     private func showStartupRecovery() {
-        awaitingStartup = false
+        // Keep awaitingStartup so a late ready from this attempt dismisses recovery.
         startupWatchdog?.cancel()
         startupWatchdog = nil
+        startupGraceCheck?.cancel()
+        startupGraceCheck = nil
+        defer { attemptAutomaticRetry() }
         if let url = webView?.url, isAppURL(url) { retryURL = url }
         webView?.stopLoading()
         if recoveryView == nil {
@@ -211,6 +271,19 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         }
         view.isUserInteractionEnabled = true
         UIAccessibility.post(notification: .screenChanged, argument: recoveryMessage)
+    }
+
+    @objc private func appDidBecomeActive() {
+        autoRetryAvailable = true
+        guard awaitingStartup else { return }
+        if recoveryView == nil { armWatchdogTimer() } else { attemptAutomaticRetry() }
+    }
+
+    private func attemptAutomaticRetry() {
+        guard autoRetryAvailable, recoveryView != nil, retryButton?.isEnabled == true,
+              networkSatisfied, UIApplication.shared.applicationState == .active else { return }
+        autoRetryAvailable = false
+        retryStartup()
     }
 
     @objc private func retryStartup() {
