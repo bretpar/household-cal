@@ -11,7 +11,7 @@ import {
 
 
 import { AccountDeletion } from "@/components/AccountDeletion";
-import { AccountVerificationStatus, VerifiedOnly, useIsGuestAccount } from "@/components/GuestAccess";
+import { AccountVerificationStatus, SectionPlaceholder, VerifiedOnly, prefetchAccountVerification, useIsGuestAccount } from "@/components/GuestAccess";
 import { AppShell } from "@/components/AppShell";
 import { ParentOnly } from "@/components/CaregiverGate";
 import { CalendarAppearanceSettings } from "@/components/CalendarAppearanceSettings";
@@ -62,6 +62,7 @@ export const Route = createFileRoute("/_authenticated/family")({
   beforeLoad: ({ search }) => {
     if (search.timesheet) throw redirect({ to: "/activities", search: { tab: "timesheets", timesheet: search.timesheet } });
   },
+  loader: ({ context }) => prefetchAccountVerification(context.queryClient),
   component: FamilyPageRoute,
 });
 
@@ -109,6 +110,7 @@ function FamilyPage() {
           <EventCategorySettings />
         </SettingsSection>
 
+        {guest === undefined ? <SectionPlaceholder /> : null}
         <VerifiedOnly><SettingsSection
           title="Notifications / Emails"
           description="Schedule helpful calendar summaries"
@@ -131,6 +133,7 @@ function FamilyPage() {
           <span className="min-w-0 flex-1"><span className="block font-bold">Caregivers</span><span className="block text-muted-foreground">Caregiver profiles, access, timesheets and childcare scheduling now live in Activities.</span></span>
         </Link> : null}
 
+        {isOwner && guest === undefined ? <SectionPlaceholder /> : null}
         {isOwner && guest === false ? (
           <SettingsSection
             title="Timesheets"

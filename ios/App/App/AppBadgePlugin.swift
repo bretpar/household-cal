@@ -70,6 +70,7 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
     private var autoRetryAvailable = true
     private var networkSatisfied = true
     private let pathMonitor = NWPathMonitor()
+    private var navigationProxy: StartupNavigationProxy?
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppBadgePlugin())
@@ -79,6 +80,13 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         // controls depend on HTML, the entry script, React, or network access.
         webView?.configuration.userContentController.add(self, name: recoveryHandler)
         retryURL = bridge?.config.appStartServerURL
+        // Observe WebKit failures without replacing Capacitor's delegate:
+        // every callback is forwarded to it first, unchanged.
+        if let webView = webView, let original = webView.navigationDelegate {
+            let proxy = StartupNavigationProxy(original: original, owner: self)
+            navigationProxy = proxy
+            webView.navigationDelegate = proxy
+        }
         armStartupWatchdog()
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         pathMonitor.pathUpdateHandler = { [weak self] path in
@@ -286,13 +294,69 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         retryStartup()
     }
 
+    /// WebKit content process died; Capacitor reloads the page itself.
+    fileprivate func contentProcessTerminated() {
+        if !awaitingStartup { handoffAttempt = startupAttempt }
+        armStartupWatchdog()
+    }
+
+    /// Main-frame document load failed (not a cancellation from our own reloads).
+    fileprivate func mainFrameNavigationFailed(_ error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+        if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return } // frame load interrupted by policy
+        if !awaitingStartup {
+            handoffAttempt = nil
+            armStartupWatchdog()
+        }
+        guard UIApplication.shared.applicationState == .active else { return }
+        showStartupRecovery()
+    }
+
     @objc private func retryStartup() {
         guard let url = retryURL, isAppURL(url), let webView = webView else { return }
         retryButton?.isEnabled = false
         recoveryMessage?.text = "Trying again…"
+        // The replaced document's readiness must never dismiss recovery.
+        handoffAttempt = nil
         // Keep recovery visible while retrying; a fresh painted handoff alone
         // removes it. Do not clear sessions, destinations, or private caches.
         armStartupWatchdog()
         webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: startupTimeout))
+    }
+}
+
+/// Forwards every navigation callback to Capacitor's handler and reports
+/// main-frame failures and content-process termination to startup recovery.
+private final class StartupNavigationProxy: NSObject, WKNavigationDelegate {
+    private weak var original: WKNavigationDelegate?
+    private weak var owner: AppBridgeViewController?
+
+    init(original: WKNavigationDelegate, owner: AppBridgeViewController) {
+        self.original = original
+        self.owner = owner
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        original?.responds(to: aSelector) == true ? original : super.forwardingTarget(for: aSelector)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        original?.webView?(webView, didFail: navigation, withError: error)
+        owner?.mainFrameNavigationFailed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        original?.webView?(webView, didFailProvisionalNavigation: navigation, withError: error)
+        owner?.mainFrameNavigationFailed(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        owner?.contentProcessTerminated()
+        original?.webViewWebContentProcessDidTerminate?(webView)
     }
 }

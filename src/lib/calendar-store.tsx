@@ -590,7 +590,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     const members = data?.members ?? [];
     const memberStyles = buildMemberStyles(members);
     const memberById = Object.fromEntries(members.map((m) => [m.id, m]));
-    const role = data?.family?.role ?? null;
+    // Until the bundle arrives, reuse the guard's server-verified role so
+    // role-dependent controls hold their place instead of appearing late.
+    const role = data?.family?.role ?? (data ? null : (scope?.role === "owner" || scope?.role === "editor" || scope?.role === "viewer" ? scope.role : null));
 
     return {
       loading: bundle.isPending && !bundle.isError,
@@ -702,7 +704,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       loadingRange: bundle.isPlaceholderData && bundle.isFetching,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bundle.data, bundle.isLoading, bundle.isPending, bundle.isError, bundle.isFetching, bundle.isPlaceholderData, bundle.dataUpdatedAt, cached, selectedMembers, effectiveCategory, active, copiedEvent, pasteDate]);
+  }, [bundle.data, bundle.isLoading, bundle.isPending, bundle.isError, bundle.isFetching, bundle.isPlaceholderData, bundle.dataUpdatedAt, scope?.role, cached, selectedMembers, effectiveCategory, active, copiedEvent, pasteDate]);
 
   return <CalendarContext.Provider value={value}>{children}</CalendarContext.Provider>;
 }

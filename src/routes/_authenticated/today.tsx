@@ -32,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/today")({
 });
 
 function TodayPage() {
-  const { visibleEvents, selectedMembers, canEdit, copiedEvent, startPaste, loading, loadError, setVisibleRange, cachedAt, refreshing, refreshFailed } =
+  const { visibleEvents, selectedMembers, canEdit, copiedEvent, startPaste, loading, loadError, setVisibleRange, cachedAt, refreshing, refreshFailed, loadingRange } =
     useCalendar();
   // Re-check the date every minute so the window rolls forward past midnight.
   const [dayStamp, setDayStamp] = useState(() => new Date().toDateString());
@@ -68,7 +68,8 @@ function TodayPage() {
           events={visibleEvents}
           selectedMembers={selectedMembers}
           days={3}
-          loading={loading}
+          // A placeholder window still loading must not read as "Nothing scheduled".
+          loading={loading || (loadingRange && visibleEvents.length === 0)}
           loadError={loadError}
           onPaste={canEdit && copiedEvent ? startPaste : undefined}
         />

@@ -9,7 +9,7 @@ import { AccountDeletion } from "@/components/AccountDeletion";
 
 import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
-import { AccountVerificationStatus } from "@/components/GuestAccess";
+import { AccountVerificationStatus, prefetchAccountVerification } from "@/components/GuestAccess";
 import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
 import { HelpGuides } from "@/components/HelpGuides";
 import { calendarIconComponent } from "@/lib/calendar-icons";
@@ -30,6 +30,7 @@ export const Route = createFileRoute("/_authenticated/settings")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
+  loader: ({ context }) => prefetchAccountVerification(context.queryClient),
   component: CaregiverSettingsRoute,
 });
 
@@ -106,7 +107,9 @@ function CaregiverSettings() {
         <section className="space-y-3" aria-label="Timesheet Settings">
           <h2 className="text-sm font-bold">Timesheets</h2>
           <TimesheetEmailPref />
-          {timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
+          {hasFeature("timesheets", { familyId: family?.id }) && !timesheets.loaded
+            ? <div className="min-h-14 animate-pulse rounded-2xl border border-border-soft bg-card" aria-hidden />
+            : timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
         </section>
 
         <section className="space-y-3 border-t border-border-soft pt-5" aria-label="Account">

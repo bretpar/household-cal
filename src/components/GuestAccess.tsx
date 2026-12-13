@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ShieldAlert } from "lucide-react";
 import * as React from "react";
@@ -63,9 +63,22 @@ export function GuestGetStarted({ disabled }: { disabled?: boolean }) {
   );
 }
 
+const ACCOUNT_VERIFICATION_KEY = ["account-verification"] as const;
+
+/** Browser-only warm-up from Settings loaders; restricted UI still waits for the answer. */
+export function prefetchAccountVerification(queryClient: QueryClient) {
+  if (typeof window === "undefined") return;
+  void queryClient.prefetchQuery({ queryKey: ACCOUNT_VERIFICATION_KEY, queryFn: () => getMyAccountVerification(), staleTime: 60_000 });
+}
+
 export function useAccountVerification() {
   const verification = useServerFn(getMyAccountVerification);
-  return useQuery({ queryKey: ["account-verification"], queryFn: () => verification(), staleTime: 60_000 });
+  return useQuery({ queryKey: ACCOUNT_VERIFICATION_KEY, queryFn: () => verification(), staleTime: 60_000 });
+}
+
+/** Holds a collapsed section's height while guest status resolves. */
+export function SectionPlaceholder() {
+  return <div className="min-h-16 animate-pulse rounded-2xl border border-border-soft bg-card" aria-hidden />;
 }
 
 /** True only once the server confirmed the account is verified; hides restricted UI meanwhile. */
