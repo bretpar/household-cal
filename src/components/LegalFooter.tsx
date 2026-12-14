@@ -23,6 +23,9 @@ export function LegalFooter() {
           <Link to="/best-shared-calendar-app" className="hover:text-foreground">
             Compare
           </Link>
+          <Link to="/about" className="hover:text-foreground">
+            About Us
+          </Link>
           <Link to="/privacy" className="hover:text-foreground">
             Privacy
           </Link>

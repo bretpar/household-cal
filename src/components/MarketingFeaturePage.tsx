@@ -100,9 +100,14 @@ export function MarketingFeaturePage(props: {
           <img src={logoAsset.url} alt="Our Family Calendar logo" className="h-9 w-9 shrink-0 rounded-xl object-contain sm:h-10 sm:w-10" />
           <span className="font-display text-sm font-bold sm:text-lg">Our Family Calendar</span>
         </Link>
-        <Button asChild className="h-11 shrink-0 rounded-full px-4 font-bold">
-          <Link to="/auth" search={{ mode: "signup" }}>Get started</Link>
-        </Button>
+        <nav className="flex shrink-0 items-center gap-1.5 sm:gap-2" aria-label="Site">
+          <Link to="/about" className="px-2 text-sm font-bold text-muted-foreground hover:text-foreground sm:px-3">
+            About Us
+          </Link>
+          <Button asChild className="h-11 shrink-0 rounded-full px-4 font-bold">
+            <Link to="/auth" search={{ mode: "signup" }}>Get started</Link>
+          </Button>
+        </nav>
       </header>
 
       <main>

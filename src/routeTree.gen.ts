@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuPairSchedulingRouteImport } from './routes/au-pair-scheduling'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BabysitterScheduleTemplateRouteImport } from './routes/babysitter-schedule-template'
@@ -66,6 +67,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuPairSchedulingRoute = AuPairSchedulingRouteImport.update({
@@ -328,6 +334,7 @@ const LovableEmailTransactionalPreviewRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/au-pair-scheduling': typeof AuPairSchedulingRoute
   '/auth': typeof AuthRoute
   '/babysitter-schedule-template': typeof BabysitterScheduleTemplateRoute
@@ -377,6 +384,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/au-pair-scheduling': typeof AuPairSchedulingRoute
   '/auth': typeof AuthRoute
   '/babysitter-schedule-template': typeof BabysitterScheduleTemplateRoute
@@ -428,6 +436,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/about': typeof AboutRoute
   '/au-pair-scheduling': typeof AuPairSchedulingRoute
   '/auth': typeof AuthRoute
   '/babysitter-schedule-template': typeof BabysitterScheduleTemplateRoute
@@ -480,6 +489,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
     | '/au-pair-scheduling'
     | '/auth'
     | '/babysitter-schedule-template'
@@ -529,6 +539,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
     | '/au-pair-scheduling'
     | '/auth'
     | '/babysitter-schedule-template'
@@ -579,6 +590,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authenticated'
+    | '/about'
     | '/au-pair-scheduling'
     | '/auth'
     | '/babysitter-schedule-template'
@@ -631,6 +643,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AboutRoute: typeof AboutRoute
   AuPairSchedulingRoute: typeof AuPairSchedulingRoute
   AuthRoute: typeof AuthRoute
   BabysitterScheduleTemplateRoute: typeof BabysitterScheduleTemplateRoute
@@ -678,6 +691,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/au-pair-scheduling': {
@@ -1072,6 +1092,7 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AboutRoute: AboutRoute,
   AuPairSchedulingRoute: AuPairSchedulingRoute,
   AuthRoute: AuthRoute,
   BabysitterScheduleTemplateRoute: BabysitterScheduleTemplateRoute,

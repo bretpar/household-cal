@@ -326,6 +326,9 @@ function LandingPage() {
           </span>
         </div>
         <nav className="flex shrink-0 items-center gap-1.5 sm:gap-2" aria-label="Account">
+          <Link to="/about" className="px-2 text-sm font-bold text-muted-foreground hover:text-foreground sm:px-3">
+            About Us
+          </Link>
           <Link to="/auth" search={{ mode: "signin" }}>
             <Button
               variant="ghost"
