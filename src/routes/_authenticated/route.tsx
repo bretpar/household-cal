@@ -192,8 +192,8 @@ function AuthenticatedLayout() {
     if (everReady || accessError) reverify();
   });
 
-  // An auth re-emit (e.g. Safari SIGNED_IN on foreground) clears the verified
-  // membership; re-verify instead of leaving the calendar disabled.
+  // Confirmed access loss clears verified membership; re-verify instead of
+  // leaving the calendar disabled. Same-user auth re-emits retain it in the guard.
   const membership = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
   useEffect(() => {
     if (everReady && !membership && !pathname.startsWith("/onboarding") && !pathname.startsWith("/caregiver")) reverify();

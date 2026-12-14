@@ -25,7 +25,7 @@ let hasMountedOnce = false;
  */
 const GUARD_TTL_MS = 5 * 60_000;
 let guardCache: { userId: string; family_id: string | null; caregiver?: boolean; at: number; user: unknown } | null = null;
-/** Membership verified by the last guard pass (cleared on any auth change). */
+/** Membership verified by the last guard pass (retained during same-user re-verification). */
 let verifiedMembership: { userId: string; family_id: string; role: string | null } | null = null;
 type VerifiedAccess = "household" | "connected" | "private" | null;
 let verifiedAccess: VerifiedAccess = null;
@@ -88,20 +88,27 @@ let guardInFlight: {
   gen: number;
   promise: ReturnType<typeof resolveGuardUncached>;
 } | null = null;
-/** Bumped on every auth identity change; results from older generations are discarded. */
+/** Bumped on every auth re-verification or identity change; older results are discarded. */
 let authGeneration = 0;
 let sessionLossGeneration = -1;
 // Keep late family re-verifications aligned with the shared sign-out button
 // and root listener. A cold signed-out deep link still goes through /auth.
 let nativeSignedOut = false;
 if (typeof window !== "undefined") {
-  supabase.auth.onAuthStateChange((event) => {
+  supabase.auth.onAuthStateChange((event, session) => {
     if (event !== "TOKEN_REFRESHED" && event !== "INITIAL_SESSION") {
+      const sameVerifiedUser = event === "SIGNED_IN" && session?.user.id != null && session.user.id === verifiedMembership?.userId;
       nativeSignedOut = event === "SIGNED_OUT" && isNativeApp();
       authGeneration++;
       guardCache = null;
       guardInFlight = null;
-      setVerifiedMembership(null);
+      if (sameVerifiedUser) {
+        // Foreground tab switches can repeat SIGNED_IN. Keep the verified scope
+        // mounted while stale results are invalidated and access is checked again.
+        void retryGuard(window.location.pathname).catch(() => {});
+      } else {
+        setVerifiedMembership(null);
+      }
     }
   });
 }

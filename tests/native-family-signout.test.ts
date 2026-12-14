@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   native: true,
-  listener: undefined as ((event: string) => void) | undefined,
+  listener: undefined as ((event: string, session: { user: { id: string } } | null) => void) | undefined,
   getUser: vi.fn(),
   getSession: vi.fn(),
   membership: vi.fn(),
@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
 vi.mock("../src/integrations/supabase/client", () => ({
   supabase: {
     auth: {
-      onAuthStateChange: (listener: (event: string) => void) => { state.listener = listener; },
+      onAuthStateChange: (listener: (event: string, session: { user: { id: string } } | null) => void) => { state.listener = listener; },
       getUser: () => state.getUser(),
       getSession: () => state.getSession(),
     },
@@ -26,15 +26,15 @@ vi.mock("../src/lib/onboarding-calendar-session", () => ({ hasCalendarSetup: () 
 async function guard() {
   return import("../src/lib/auth-guard");
 }
-function emit(event: string) {
+function emit(event: string, userId?: string) {
   if (!state.listener) throw new Error("Auth listener not registered");
-  state.listener(event);
+  state.listener(event, userId ? { user: { id: userId } } : null);
 }
 
 describe("native family sign-out guard navigation", () => {
   beforeEach(() => {
     vi.resetModules();
-    vi.stubGlobal("window", {});
+    vi.stubGlobal("window", { location: { pathname: "/today" } });
     state.native = true;
     state.listener = undefined;
     state.getUser.mockReset().mockResolvedValue({ data: { user: null }, error: null });
@@ -177,6 +177,32 @@ describe("native family sign-out guard navigation", () => {
       }
       unsubscribe();
     });
+  });
+
+  it("retains verified membership while a repeated same-user sign-in re-verifies", async () => {
+    const { resolveGuard, retryGuard, getVerifiedMembership } = await guard();
+    state.native = false;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    let finish: ((value: { family_id: string; role: string }) => void) | undefined;
+    state.membership.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    emit("SIGNED_IN", "owner");
+    expect(getVerifiedMembership()).toEqual({ userId: "owner", family_id: "family", role: "owner" });
+    const pending = resolveGuard("/today");
+    if (!finish) throw new Error("Same-user re-verification did not start");
+    expect(getVerifiedMembership()).toEqual({ userId: "owner", family_id: "family", role: "owner" });
+    finish({ family_id: "family", role: "owner" });
+    expect(await pending).toEqual({ user: { id: "owner" }, family_id: "family" });
+    expect(state.membership).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears verified membership immediately when the signed-in user changes", async () => {
+    const { retryGuard, getVerifiedMembership } = await guard();
+    state.native = false;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    emit("SIGNED_IN", "other");
+    expect(getVerifiedMembership()).toBeNull();
   });
 
   it("clears the welcome destination after signing back in", async () => {
