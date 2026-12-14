@@ -91,11 +91,23 @@ let guardInFlight: {
 /** Bumped on every auth re-verification or identity change; older results are discarded. */
 let authGeneration = 0;
 let sessionLossGeneration = -1;
+/** Every uncached check gets a sequence; only the newest committed check (or a later one) may write membership/cache. */
+let verificationSeq = 0;
+let committedSeq = 0;
+/** Last user reported by Supabase Auth events (undefined until the first event). */
+let sessionUserId: string | null | undefined;
+function canCommit(gen: number, seq: number, userId: string | null) {
+  if (gen !== authGeneration || seq < committedSeq) return false;
+  if (userId && typeof sessionUserId === "string" && sessionUserId !== userId) return false;
+  committedSeq = seq;
+  return true;
+}
 // Keep late family re-verifications aligned with the shared sign-out button
 // and root listener. A cold signed-out deep link still goes through /auth.
 let nativeSignedOut = false;
 if (typeof window !== "undefined") {
   supabase.auth.onAuthStateChange((event, session) => {
+    sessionUserId = session?.user.id ?? null;
     if (event !== "TOKEN_REFRESHED" && event !== "INITIAL_SESSION") {
       const sameVerifiedUser = event === "SIGNED_IN" && session?.user.id != null && session.user.id === verifiedMembership?.userId;
       nativeSignedOut = event === "SIGNED_OUT" && isNativeApp();
@@ -142,7 +154,8 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
   }
   // Share one in-flight check between beforeLoad and the mount effect.
   if (guardInFlight?.pathname === pathname && guardInFlight.gen === gen) return guardInFlight.promise;
-  const promise = resolveGuardUncached(pathname, gen);
+  const seq = ++verificationSeq;
+  const promise = resolveGuardUncached(pathname, gen, seq);
   guardInFlight = { pathname, gen, promise };
   try {
     const result = await promise;
@@ -153,6 +166,8 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
       if (sessionLossGeneration === gen && "redirectTo" in result && (result.redirectTo === "/auth" || result.redirectTo === "/")) return result;
       return resolveGuard(pathname);
     }
+    // A newer verification already committed its answer: never let this older one populate the cache.
+    if (seq < committedSeq) return resolveGuard(pathname);
     if ("family_id" in result && result.family_id && result.user) {
       guardCache = { userId: result.user.id, family_id: result.family_id, at: Date.now(), user: result.user };
     } else if ("independent_caregiver" in result && result.independent_caregiver && result.user && pathname.startsWith("/caregiver")) {
@@ -169,6 +184,7 @@ export async function resolveGuard(pathname: string): ReturnType<typeof resolveG
  * the next guard run starts fresh. Does not sign anyone out.
  */
 export function resetGuardForResume() {
+  authGeneration++;
   guardInFlight = null;
   guardCache = null;
 }
@@ -232,7 +248,7 @@ async function currentUser(): Promise<{ user: SessionUser | null; revoked: boole
   }
 }
 
-async function resolveGuardUncached(pathname: string, gen: number) {
+async function resolveGuardUncached(pathname: string, gen: number, seq: number) {
   // Run the sign-in and household checks in parallel: the server verifies the
   // caller's token itself, so a successful household answer already proves the
   // session is valid and the tabs don't wait for two sequential round-trips.
@@ -278,11 +294,11 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   // A household without a verified role is not confirmed access: use the
   // existing access-error/retry path rather than trusting family_id alone.
   if (resolved && resolved.family_id && !resolved.role) {
-    if (gen === authGeneration) confirmVerifiedMembership(null, null);
+    if (canCommit(gen, seq, user.id)) confirmVerifiedMembership(null, null);
     return { accessError: true as const };
   }
   if (resolved) {
-    if (gen !== authGeneration) return { user: data.user };
+    if (!canCommit(gen, seq, user.id)) return { user: data.user };
     const caregiver = resolved.unified_caregiver || resolved.independent_caregiver;
     const access: VerifiedAccess = caregiver
       ? resolved.unified_caregiver && resolved.family_id ? "connected" : "private"
@@ -327,6 +343,7 @@ async function resolveGuardUncached(pathname: string, gen: number) {
   // also fails, the state is genuinely unknown, so keep the user in-app
   // rather than bouncing an established household through onboarding on a
   // transient error.
+  let fallbackFailed = false;
   if (!onOnboarding) {
     const { data: memberships, error: membershipError } = await withTimeout(
       Promise.resolve(
@@ -338,18 +355,26 @@ async function resolveGuardUncached(pathname: string, gen: number) {
     if (!membershipError && (memberships?.length ?? 0) === 0) {
       // The caller-scoped read succeeded: this is confirmed membership loss,
       // not the transient failure path above.
-      if (gen === authGeneration) confirmVerifiedMembership(null, null);
+      if (canCommit(gen, seq, data.user.id)) confirmVerifiedMembership(null, null);
       return { redirectTo: "/onboarding" as const };
     }
+    fallbackFailed = !!membershipError;
   }
   // Household verification and its fallback both failed: report an explicit,
   // recoverable access error instead of an unverified user, so the shell can
   // show the access-error screen with a retry instead of loading forever.
+  // Definitive failure of the newest check: retained membership is no longer verified.
+  if (fallbackFailed && canCommit(gen, seq, data.user.id)) {
+    guardCache = null;
+    setVerifiedMembership(null);
+  }
   return { accessError: true as const };
 }
 
 /** Clears stale guard state and re-runs the full auth + household check. */
 export function retryGuard(pathname: string) {
+  // A fresh, independent check supersedes any pending one.
+  authGeneration++;
   guardCache = null;
   guardInFlight = null;
   // Keep the last verified membership on screen while the check runs: clearing

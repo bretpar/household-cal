@@ -213,4 +213,37 @@ describe("native family sign-out guard navigation", () => {
     expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
     expect(await retryGuard("/today")).toEqual({ redirectTo: "/auth" });
   });
+
+  it("never lets an older delayed success restore membership after a newer check finds none", async () => {
+    const { retryGuard, resolveGuard, getVerifiedMembership } = await guard();
+    state.native = false;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+    let releaseOld!: (v: unknown) => void;
+    state.membership.mockImplementationOnce(() => new Promise(r => { releaseOld = r; }));
+    const older = resolveGuard("/today");
+    await vi.waitFor(() => expect(releaseOld).toBeDefined());
+    state.membership.mockResolvedValue({ family_id: null, role: null });
+    expect(await retryGuard("/today")).toEqual({ redirectTo: "/onboarding" });
+    expect(getVerifiedMembership()).toBeNull();
+    releaseOld({ family_id: "family", role: "owner" });
+    expect(await older).toEqual({ redirectTo: "/onboarding" });
+    expect(getVerifiedMembership()).toBeNull();
+    expect(await resolveGuard("/today")).toEqual({ redirectTo: "/onboarding" });
+  });
+
+  it("clears retained membership when verification and its fallback both fail", async () => {
+    const { retryGuard, getVerifiedMembership } = await guard();
+    state.native = false;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" } } } });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    state.membership.mockRejectedValue(new Error("denied"));
+    state.getUser.mockResolvedValue({ data: { user: { id: "owner" } }, error: null });
+    state.membershipsRead.mockReturnValue({
+      select: () => ({ eq: () => ({ limit: async () => ({ data: null, error: new Error("read failed") }) }) }),
+    });
+    expect(await retryGuard("/today")).toEqual({ accessError: true });
+    expect(getVerifiedMembership()).toBeNull();
+    state.membership.mockResolvedValue({ family_id: "family", role: "owner" });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+  });
 });
