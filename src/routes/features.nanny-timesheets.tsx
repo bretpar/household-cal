@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import mobileDayAsset from "@/assets/landing-mobile-day.png.asset.json";
 import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/components/MarketingFeaturePage";
 import { Button } from "@/components/ui/button";
 
@@ -41,7 +40,7 @@ export const Route = createFileRoute("/features/nanny-timesheets")({
       title: TITLE,
       description: DESCRIPTION,
       crumb: "Nanny timesheets",
-      imageUrl: `${SITE_URL}${mobileDayAsset.url}`,
+      imageUrl: `${SITE_URL}/images/marketing/nanny-timesheet-parent-approval.webp`,
       faq: FAQ,
     }),
   component: NannyTimesheetsPage,
@@ -58,7 +57,7 @@ function NannyTimesheetsPage() {
           <Link to="/features/childcare-scheduling">Explore Childcare Scheduling</Link>
         </Button>
       }
-      image={{ src: mobileDayAsset.url, alt: "Our Family Calendar mobile Day view showing a babysitter shift alongside family activities" }}
+      image={{ src: "/images/marketing/nanny-timesheet-parent-approval.webp", alt: "Our Family Calendar nanny timesheet on a phone with scheduled and actual hours ready for parent approval", width: 390, height: 844 }}
       sectionsTitle="Why families track caregiver hours here"
       sections={SECTIONS}
       extra={

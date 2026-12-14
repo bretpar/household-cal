@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import heroMonthAsset from "@/assets/landing-hero-month-desktop.png.asset.json";
 import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/components/MarketingFeaturePage";
 
 const TITLE = "Shared Family Calendar App for Busy Families | Our Family Calendar";
@@ -34,7 +33,7 @@ export const Route = createFileRoute("/features/family-calendar")({
       title: TITLE,
       description: DESCRIPTION,
       crumb: "Shared family calendar",
-      imageUrl: `${SITE_URL}${heroMonthAsset.url}`,
+      imageUrl: `${SITE_URL}/images/marketing/family-calendar-day-view.webp`,
       faq: FAQ,
     }),
   component: FamilyCalendarPage,
@@ -46,7 +45,7 @@ function FamilyCalendarPage() {
       eyebrow="Shared family calendar"
       heading="One Shared Calendar for Your Whole Family"
       intro="School pickups, sports, appointments, work schedules and babysitting — Our Family Calendar puts your household's plans in one color-coded calendar everyone can see."
-      image={{ src: heroMonthAsset.url, alt: "Our Family Calendar Month view with color-coded events for each family member" }}
+      image={{ src: "/images/marketing/family-calendar-day-view.webp", alt: "Our Family Calendar Day view showing color-coded family activities and times on a shared family calendar", width: 1440, height: 900, mobile: { src: "/images/marketing/family-calendar-three-day-view.webp", width: 390, height: 844 } }}
       sectionsTitle="Everything your family schedule needs"
       sections={SECTIONS}
       extra={

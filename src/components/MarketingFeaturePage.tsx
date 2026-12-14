@@ -81,7 +81,7 @@ export function MarketingFeaturePage(props: {
   eyebrow: string;
   heading: string;
   intro: string;
-  image: { src: string; alt: string; width?: number; height?: number };
+  image: { src: string; alt: string; width?: number; height?: number; mobile?: { src: string; width: number; height: number } };
   sectionsTitle: string;
   sectionsIntro?: string;
   sections: FeatureSection[];
@@ -128,14 +128,21 @@ export function MarketingFeaturePage(props: {
         </section>
 
         <figure className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-          <img
-            src={props.image.src}
-            alt={props.image.alt}
-            width={props.image.width}
-            height={props.image.height}
-            className="mx-auto block h-auto max-h-[75vh] w-auto max-w-full rounded-3xl border border-border-soft shadow-lifted"
-            loading="eager"
-          />
+          <picture>
+            {props.image.mobile ? (
+              <source media="(max-width: 639px)" srcSet={props.image.mobile.src} width={props.image.mobile.width} height={props.image.mobile.height} />
+            ) : null}
+            <img
+              src={props.image.src}
+              alt={props.image.alt}
+              width={props.image.width}
+              height={props.image.height}
+              className="mx-auto block h-auto max-h-[80vh] w-auto max-w-full rounded-3xl border border-border-soft shadow-lifted"
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+            />
+          </picture>
         </figure>
 
         <section className="mx-auto max-w-4xl px-4 py-14 sm:px-6 sm:py-20 lg:px-8">

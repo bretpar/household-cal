@@ -1,6 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import mobileDayAsset from "@/assets/landing-mobile-day.png.asset.json";
 import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/components/MarketingFeaturePage";
 
 const TITLE = "Childcare Scheduling App for Families & Nannies | Our Family Calendar";
@@ -40,7 +39,7 @@ export const Route = createFileRoute("/features/childcare-scheduling")({
       title: TITLE,
       description: DESCRIPTION,
        crumb: "Nanny scheduling",
-      imageUrl: `${SITE_URL}${mobileDayAsset.url}`,
+      imageUrl: `${SITE_URL}/images/marketing/babysitter-shifts-shared-family-schedule.webp`,
       faq: FAQ,
     }),
   component: ChildcarePage,
@@ -52,7 +51,7 @@ function ChildcarePage() {
       eyebrow="Our Family Calendar · Childcare scheduling"
       heading="Childcare Scheduling for Families"
       intro="Plan your nanny's weekly shifts alongside school pickups, work and family activities. Share a view-only schedule with your nanny or babysitter, then track scheduled and actual hours with caregiver timesheets."
-      image={{ src: mobileDayAsset.url, alt: "Our Family Calendar mobile Day view showing activities and babysitter coverage" }}
+      image={{ src: "/images/marketing/babysitter-shifts-shared-family-schedule.webp", alt: "Our Family Calendar on a phone showing babysitter shifts alongside the shared family schedule", width: 390, height: 844 }}
       sectionsTitle="Plan and share your nanny's weekly schedule"
       sections={SECTIONS}
       extra={

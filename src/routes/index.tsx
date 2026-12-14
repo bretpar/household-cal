@@ -17,9 +17,7 @@ import {
 import { useEffect, useState } from "react";
 
 import logoAsset from "@/assets/logo.png.asset.json";
-import heroMonthAsset from "@/assets/landing-hero-month-desktop.png.asset.json";
 import scheduleBuilderAsset from "@/assets/babysitter-schedule-builder-monthly-desktop.webp.asset.json";
-import mobileDayAsset from "@/assets/landing-mobile-day.png.asset.json";
 import ogImageAsset from "@/assets/landing-og-image.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
@@ -388,12 +386,19 @@ function LandingPage() {
             </Link>
           </div>
           <figure className="min-w-0 overflow-hidden rounded-3xl border border-border-soft bg-card shadow-lifted">
-            <img
-              src={heroMonthAsset.url}
-              alt="Our Family Calendar desktop Month view showing a shared family schedule with color-coded events for each family member"
-              className="block h-auto w-full"
-              loading="eager"
-            />
+            <picture>
+              <source media="(max-width: 639px)" srcSet="/images/marketing/shared-family-calendar-month-mobile.webp" width={390} height={844} />
+              <img
+                src="/images/marketing/shared-family-calendar-month.webp"
+                alt="Our Family Calendar Month view showing a shared family schedule with color-coded events for each family member"
+                width={1440}
+                height={900}
+                className="mx-auto block h-auto max-h-[80vh] w-auto max-w-full sm:w-full sm:max-h-none"
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
+              />
+            </picture>
           </figure>
         </section>
 
@@ -605,14 +610,15 @@ function LandingPage() {
         <section className="border-y border-border-soft bg-surface">
           <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-12 lg:px-8">
             <div className="order-2 min-w-0 lg:order-1">
-              <div className="mx-auto w-fit rounded-[2.5rem] border border-border-soft bg-card p-2.5 shadow-lifted">
-                <img
-                  src={mobileDayAsset.url}
-                  alt="Our Family Calendar mobile Day view showing activities with times, family-member badges, and babysitter coverage"
-                  className="block h-auto w-64 rounded-[2rem] sm:w-72 lg:w-80"
-                  loading="lazy"
-                />
-              </div>
+              <img
+                src="/images/marketing/family-calendar-today-agenda.webp"
+                alt="Our Family Calendar Today agenda on a phone showing the day's activities, times, family members and babysitter coverage"
+                width={390}
+                height={844}
+                className="mx-auto block h-auto w-72 max-w-full rounded-3xl border border-border-soft shadow-lifted sm:w-80"
+                loading="lazy"
+                decoding="async"
+              />
             </div>
             <div className="order-1 min-w-0 lg:order-2">
               <h2 className="font-display text-3xl font-bold sm:text-4xl">
