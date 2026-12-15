@@ -128,11 +128,6 @@ function FamilyPage() {
           <VerifiedOnly><HouseholdAccess /></VerifiedOnly>
         </SettingsSection>
 
-        {isOwner && !guest ? <Link to="/activities" search={{ tab: "caregivers" }} className="flex items-center gap-3 rounded-2xl border border-border-soft bg-card p-4 text-sm shadow-soft hover:bg-secondary">
-          <Heart className="h-5 w-5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1"><span className="block font-bold">Caregivers</span><span className="block text-muted-foreground">Caregiver profiles, access, timesheets and childcare scheduling now live in Activities.</span></span>
-        </Link> : null}
-
         {isOwner && guest === undefined ? <SectionPlaceholder /> : null}
         {isOwner && guest === false ? (
           <SettingsSection
