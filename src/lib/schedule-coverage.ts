@@ -16,6 +16,12 @@ export function confirmedCoverageGaps(result: CoverageResult, settings: Coverage
   return Object.fromEntries(result.days.filter(d => !d.ignoredAllDay && (d.status === "missing" || d.status === "partial") && d.uncovered.length > 0).map(d => [d.date, d]));
 }
 
+/** Inline green checks use the same complete-data rule as the red warnings. */
+export function confirmedCoveredDays(result: CoverageResult, settings: CoverageSettings): Record<string, DayCoverage> {
+  if (settings.parents.some(p => !p.sourceId || p.health !== "ok")) return {};
+  return Object.fromEntries(result.days.filter(d => !d.ignoredAllDay && d.status === "covered").map(d => [d.date, d]));
+}
+
 /** Compact household-time label: 480 -> "8a", 450 -> "7:30a", 930 -> "3:30p". */
 export const compactWorkTime = (minutes: number) => {
   const hour = Math.floor(minutes / 60) % 24, minute = minutes % 60;
@@ -28,6 +34,14 @@ export const compactWorkTime = (minutes: number) => {
  * incomplete-data warnings stay inside Check Coverage.
  */
 export function workHourLines(day: ParentWorkDay): string[] {
-  if (day.intervals.length === 0) return [];
-  return [`${day.label} · ${day.intervals.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`).join(", ")}`];
+  const times = workHourTimes(day);
+  return times ? [`${day.label} · ${times}`] : [];
 }
+
+/** The times part of a work-hours line, "" when the calendar shows no work. */
+export function workHourTimes(day: ParentWorkDay): string {
+  return day.intervals.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`).join(", ");
+}
+
+/** "07:15" -> "7:15a", "17:00" -> "5p". */
+export const compactClock = (time: string) => compactWorkTime(Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5)));

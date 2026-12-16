@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, Undo2, Redo2, ListChecks } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, CheckCircle2, Undo2, Redo2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -15,7 +15,7 @@ import { getVerifiedMembership } from "@/lib/auth-guard";
 import { ScheduleReviewDialog } from "@/components/ScheduleReviewDialog";
 import { SmartCoverageDialog } from "@/components/SmartCoverageDialog";
 import { suggestionToShift, ignoreSuggestion, setNoCare, parentWorkDays } from "@/lib/smart-coverage";
-import { computeScheduleCoverage, confirmedCoverageGaps, compactWorkTime, workHourLines } from "@/lib/schedule-coverage";
+import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactWorkTime, compactClock, workHourTimes } from "@/lib/schedule-coverage";
 import { cn } from "@/lib/utils";
 import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
@@ -23,7 +23,7 @@ import { useScheduleDrag } from "@/hooks/use-schedule-drag";
 import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, resolveTemplatePreview, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
   editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, reconcilePublishedDraft, scheduleProposalTone, schedulePublicationStatus, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
 import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate, applyScheduleBulkChange } from "@/lib/schedule-builder.functions";
-import type { FamilyMember } from "@/lib/family-data";
+import { styleForColor, type FamilyMember } from "@/lib/family-data";
 import { createDraftHistory, reconcileDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange, sameDraft, type ScheduleDraftHistory } from "@/lib/schedule-draft-history";
 import { bulkCandidates, bulkCaregiverKey, previewBulkChange, type BulkOperation } from "@/lib/schedule-bulk";
 
@@ -176,12 +176,22 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const shownHours = historical ? publishedHours : hoursByCaregiver([...existing.filter(s => !draft.shifts.some(p => represents(p, s)) && !(draft.removals ?? []).filter(x => !data.appliedRemovals.includes(x.id)).some(p => represents(p, s))), ...draft.shifts], month);
   const fmtHours = (h: number) => String(Number(h.toFixed(2)));
   const workDays = useMemo(() => parentWorkDays(month, data.timeZone, data.coverage.settings, data.bundle.events, data.lineage), [data, month]);
-  const coverageGaps = useMemo(() => {
+  const { coverageGaps, coveredDays } = useMemo(() => {
     const settings = data.coverage.settings;
     const result = computeScheduleCoverage({ month, timeZone: data.timeZone, settings, draft, existing, lineage: data.lineage,
       workEvents: [data.bundle.events.filter(e => e.calendar_source_id === settings.parents[0].sourceId), data.bundle.events.filter(e => e.calendar_source_id === settings.parents[1].sourceId)] }, data.publishedEvents, data.appliedRemovals);
-    return confirmedCoverageGaps(result, settings, month);
+    return { coverageGaps: confirmedCoverageGaps(result, settings, month), coveredDays: confirmedCoveredDays(result, settings) };
   }, [data, month, draft, existing]);
+  // Hover opens the coverage note for mouse users only; taps use the normal click toggle.
+  const gapHoverTimer = useRef<number | null>(null);
+  const hoverCoverage = (date: string | null) => {
+    if (gapHoverTimer.current != null) { window.clearTimeout(gapHoverTimer.current); gapHoverTimer.current = null; }
+    if (date) setGapPopoverDate(date);
+    else gapHoverTimer.current = window.setTimeout(() => setGapPopoverDate(null), 200);
+  };
+  useEffect(() => () => { if (gapHoverTimer.current != null) window.clearTimeout(gapHoverTimer.current); }, []);
+  const parentBadge = (label: string) => styleForColor(data.bundle.members.find(m => m.name.trim().toLowerCase() === label.trim().toLowerCase())?.color).badge;
+  const spans = (list: [number, number][]) => list.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`).join(", ");
   const leave = (action: () => void) => { if (!savingRef.current && (!dirtyRef.current || window.confirm("Discard unsaved draft changes?"))) action(); };
   useEffect(() => { const guard = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); }; window.addEventListener("beforeunload", guard); return () => window.removeEventListener("beforeunload", guard); }, [dirty]);
   async function saveDraft(forReview = false): Promise<boolean> {
@@ -268,30 +278,40 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       {Array.from({ length: new Date(`${month}-01T12:00:00Z`).getUTCDay() }, (_, i) => <div key={`empty-${i}`} className="border-b border-r border-border bg-surface-muted/50" />)}
       {dates.map(date => <div key={date} onDragOver={event => { if (!isPast(date)) drag.over(event, date); }} onDrop={event => { if (!isPast(date)) drag.drop(event, date); }} className={cn("flex min-h-40 min-w-0 flex-col gap-1.5 border-b border-r border-border p-2", isPast(date) && "bg-surface-muted/40", drag.dropDate === date && "bg-accent ring-2 ring-inset ring-ring")}>
         <div className="flex items-center justify-between">{isPast(date) ? <><span className="px-2 text-sm text-muted-foreground">{Number(date.slice(8))}</span><LockKeyhole className="h-3 w-3 text-muted-foreground" aria-label="Past date, view only" /></> : <><Button variant="ghost" size="sm" className="h-7 px-2" aria-label={`Add Shift on ${date}`} onClick={() => setEditing(newShift(date))}>{Number(date.slice(8))}</Button><Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Add Shift on ${date}`} onClick={() => setEditing(newShift(date))}><Plus className="h-3 w-3" /></Button></>}</div>
-        {existing.filter(s => s.date <= date && s.endDate >= date && !(!historical && (draft.shifts.some(p => represents(p, s)) || pendingRemovals.some(p => represents(p, s))))).map(s => <article key={s.key} draggable={!isPast(s.date) && !s.allDay && s.date === s.endDate && s.start < s.end && !draft.shifts.some(p => represents(p, s))} onDragStart={event => { dragClickUntil.current = Infinity; drag.start(event, s.key); }} onDragEnd={() => { drag.end(); dragClickUntil.current = Date.now() + 250; }} className="rounded-md border border-member-sky bg-member-sky-soft p-2 text-member-sky-ink"><Button variant="ghost" draggable={false} disabled={draft.shifts.some(p => represents(p, s))}
-          className="h-auto w-full min-w-0 justify-start whitespace-normal p-0 text-left text-xs font-bold underline disabled:opacity-100" title={s.title} aria-label={`Edit ${s.title} on ${date}`}
-          onClick={() => { if (Date.now() >= dragClickUntil.current) editExisting(s); }}><span className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]">{s.title}</span></Button>
-          <p className="mt-1 break-words text-xs tabular-nums">{s.allDay ? "All day" : s.date !== s.endDate ? `${s.date.slice(5)} ${s.start} – ${s.endDate.slice(5)} ${s.end}` : `${s.start}–${s.end}`}</p>
-          <p className="mt-0.5 break-words text-[11px] italic">{assignmentLabel(s.assignment)}</p></article>)}
-        {draft.shifts.filter(s => s.date === date && !historical).sort((a, b) => a.start.localeCompare(b.start)).map(s => <article key={s.id} draggable={!isPast(s.date)} onDragStart={event => { dragClickUntil.current = Infinity; drag.start(event, s.id); }} onDragEnd={() => { drag.end(); dragClickUntil.current = Date.now() + 250; }} className={cn("rounded-md border p-1.5", proposalClass(s))}>
+        {existing.filter(s => s.date <= date && s.endDate >= date && !(!historical && (draft.shifts.some(p => represents(p, s)) || pendingRemovals.some(p => represents(p, s))))).map(s => <article key={s.key} draggable={!isPast(s.date) && !s.allDay && s.date === s.endDate && s.start < s.end && !draft.shifts.some(p => represents(p, s))} onDragStart={event => { dragClickUntil.current = Infinity; drag.start(event, s.key); }} onDragEnd={() => { drag.end(); dragClickUntil.current = Date.now() + 250; }} className="rounded-md border border-member-sky bg-member-sky-soft px-2 py-1.5 text-member-sky-ink"><Button variant="ghost" draggable={false} disabled={draft.shifts.some(p => represents(p, s))}
+          className="h-auto w-full min-w-0 justify-start whitespace-normal p-0 text-left text-xs font-bold disabled:opacity-100" title={s.title} aria-label={`Edit ${s.title} on ${date}`}
+          onClick={() => { if (Date.now() >= dragClickUntil.current) editExisting(s); }}><span className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]">{assignmentLabel(s.assignment)}</span></Button>
+          <p className="mt-0.5 break-words text-[11px] tabular-nums">{s.allDay ? "All day" : s.date !== s.endDate ? `${s.date.slice(5)} ${compactClock(s.start)} – ${s.endDate.slice(5)} ${compactClock(s.end)}` : `${compactClock(s.start)} – ${compactClock(s.end)}`}</p></article>)}
+        {draft.shifts.filter(s => s.date === date && !historical).sort((a, b) => a.start.localeCompare(b.start)).map(s => <article key={s.id} draggable={!isPast(s.date)} onDragStart={event => { dragClickUntil.current = Infinity; drag.start(event, s.id); }} onDragEnd={() => { drag.end(); dragClickUntil.current = Date.now() + 250; }} className={cn("rounded-md border px-2 py-1.5", proposalClass(s))}>
           <div className="flex items-start gap-1">
-            <Button variant="ghost" draggable={false} className="h-auto min-w-0 flex-1 items-start justify-start whitespace-normal px-1 py-0 text-left text-xs font-bold underline" title={s.title} aria-label={`Edit proposal ${s.title} on ${date}`} onClick={() => { if (Date.now() >= dragClickUntil.current) setEditing(s); }}><span className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]">{s.title}</span></Button>
+            <Button variant="ghost" draggable={false} className="h-auto min-w-0 flex-1 items-start justify-start whitespace-normal p-0 text-left text-xs font-bold" title={s.title} aria-label={`Edit proposal ${s.title} on ${date}`} onClick={() => { if (Date.now() >= dragClickUntil.current) setEditing(s); }}><span className="line-clamp-2 min-w-0 break-words [overflow-wrap:anywhere]">{assignmentLabel(s.assignment)}</span></Button>
           </div>
-          <p className="mt-1 break-words text-xs tabular-nums">{s.start}–{s.end}</p>
-          <p className="mt-0.5 break-words text-[11px] italic">{assignmentLabel(s.assignment)}</p>
+          <p className="mt-0.5 break-words text-[11px] tabular-nums">{compactClock(s.start)} – {compactClock(s.end)}</p>
           {isPast(s.date) && !proposalOrphaned(s, existing, data.publishedEvents) ? <div className="mt-1 space-y-1"><p className="text-xs font-semibold">Past date: not published</p><Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => { command({ kind: "remove", ids: [s.id] }); }}>Discard</Button></div> : null}{proposalOrphaned(s, existing, data.publishedEvents) ? <div className="mt-1 space-y-1"><p className="text-xs font-semibold">{orphanLabel[orphanStatus(s, existing, data.referenced, data.checkedEventIds, month, data.publishedEvents) ?? "unresolved"]}</p><div className="flex flex-wrap gap-1"><Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => { command({ kind: "remove", ids: [s.id] }); }}>Discard</Button>{orphanStatus(s, existing, data.referenced, data.checkedEventIds, month, data.publishedEvents) === "deleted" && <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => { const r = convertOrphanToNew(draftRef.current, s.id, existing, () => crypto.randomUUID()); modify(r.draft); setMessage(r.added ? "Converted to a new proposed shift. Save and refresh the review." : "Not added: it duplicates an existing shift or proposal."); }}>Convert to new</Button>}</div></div> : null}{proposalNeedsReview(s, existing, draft.shifts, data.publishedEvents) && <p className="mt-1 text-xs">Review: duplicate or overlapping shift</p>}
         </article>)}
-        <div className={cn("relative mt-auto space-y-0.5 rounded-sm px-1 pb-1 pt-4 text-[10px] leading-snug text-muted-foreground", coverageGaps[date] && "ring-1 ring-inset ring-destructive/50")}>
-          {coverageGaps[date] && <Popover open={gapPopoverDate === date} onOpenChange={open => setGapPopoverDate(open ? date : null)}><PopoverTrigger asChild><Button variant="ghost" aria-label={`Coverage gap on ${date}`} className="absolute left-1 top-0 h-4 gap-1 p-0 text-[10px] text-destructive"><AlertTriangle className="h-2.5 w-2.5" />Coverage gap</Button></PopoverTrigger>
-            <PopoverContent align="start" className="space-y-2 p-3 text-xs">
-              <p className="font-semibold">Coverage gap · {labelDate(date, { month: "short", day: "numeric" })}</p>
-              <p>Both parents are working, including configured buffers, without assigned childcare for the full interval.</p>
-              <p className="tabular-nums">Uncovered: {coverageGaps[date].uncovered.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`).join(", ")}</p>
-              {coverageGaps[date].unassignedOnly.length > 0 && <p>Unassigned shifts don't count as confirmed coverage.</p>}
-              <Button variant="outline" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => { setGapPopoverDate(null); setCoverageDate(date); setCoverageOpen(true); }}><ShieldCheck className="h-3 w-3" />Check Coverage for this day</Button>
-            </PopoverContent></Popover>}
-          {(workDays[date] ?? []).flatMap((p, i) => workHourLines(p).map((line, j) => <p key={`${i}-${j}`} className="min-w-0 break-words tabular-nums">{line}</p>))}
-        </div>
+        {(() => {
+          const rows = (workDays[date] ?? []).flatMap(p => { const times = workHourTimes(p); return times ? [{ label: p.label, times }] : []; });
+          const gap = coverageGaps[date], covered = coveredDays[date];
+          if (!rows.length && !gap && !covered) return null;
+          return <div className="mt-auto flex items-center gap-1.5 pt-1 text-[10px] leading-snug text-muted-foreground">
+            <div className="min-w-0 flex-1 space-y-1">
+              {rows.map((r, i) => <p key={i} className="flex min-w-0 items-start gap-1.5"><span title={r.label} aria-label={r.label} className={cn("flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold leading-none", parentBadge(r.label))}>{r.label.trim().charAt(0).toUpperCase()}</span><span className="min-w-0 break-words tabular-nums">{r.times}</span></p>)}
+            </div>
+            {(gap || covered) && <Popover open={gapPopoverDate === date} onOpenChange={open => setGapPopoverDate(open ? date : null)}><PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label={gap ? `Coverage gap on ${date}` : `Childcare covered on ${date}`} className="h-5 w-5 shrink-0 p-0"
+              onPointerEnter={event => { if (event.pointerType === "mouse") hoverCoverage(date); }} onPointerLeave={event => { if (event.pointerType === "mouse") hoverCoverage(null); }}>{gap ? <AlertTriangle className="h-3.5 w-3.5 text-destructive" /> : <CheckCircle2 className="h-3.5 w-3.5 text-success" />}</Button></PopoverTrigger>
+              <PopoverContent align="end" className="w-64 space-y-2 p-3 text-xs" onOpenAutoFocus={event => event.preventDefault()} onPointerEnter={event => { if (event.pointerType === "mouse") hoverCoverage(date); }} onPointerLeave={event => { if (event.pointerType === "mouse") hoverCoverage(null); }}>
+                {gap ? <>
+                  <p className="font-semibold">Coverage gap · {labelDate(date, { month: "short", day: "numeric" })}</p>
+                  <p className="tabular-nums">No childcare: {spans(gap.uncovered)}</p>
+                  {gap.unassignedOnly.length > 0 && <p>Unassigned shifts don't count as coverage.</p>}
+                  <Button variant="outline" size="sm" className="h-7 text-xs" disabled={busy} onClick={() => { setGapPopoverDate(null); setCoverageDate(date); setCoverageOpen(true); }}><ShieldCheck className="h-3 w-3" />Check Coverage for this day</Button>
+                </> : covered ? <>
+                  <p className="font-semibold">Childcare covered · {labelDate(date, { month: "short", day: "numeric" })}</p>
+                  <p className="tabular-nums">Needed {spans(covered.needed)}, fully covered.</p>
+                </> : null}
+              </PopoverContent></Popover>}
+          </div>;
+        })()}
       </div>)}
       {Array.from({ length: (7 - (new Date(`${month}-01T12:00:00Z`).getUTCDay() + dates.length) % 7) % 7 }, (_, i) => <div key={`trailing-${i}`} className="border-b border-r border-border bg-surface-muted/50" />)}
     </div>

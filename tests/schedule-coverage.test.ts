@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeScheduleCoverage, confirmedCoverageGaps } from "@/lib/schedule-coverage";
+import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactClock } from "@/lib/schedule-coverage";
 import type { CoverageInput } from "@/lib/smart-coverage";
 import type { CalendarEvent } from "@/lib/family-data";
 import type { ExistingShift, ProposedShift } from "@/lib/schedule-builder";
@@ -19,6 +19,18 @@ describe("confirmed inline schedule coverage gaps", () => {
   });
   it("fully covered days have no indicator", () => {
     const i = input(); i.existing = [existing]; expect(gaps(i)).toEqual({});
+  });
+  it("marks only fully covered days as covered, never days without a need", () => {
+    const i = input(); i.existing = [existing];
+    const covered = confirmedCoveredDays(computeScheduleCoverage(i), i.settings);
+    expect(Object.keys(covered)).toEqual([date]);
+    i.existing = [];
+    expect(confirmedCoveredDays(computeScheduleCoverage(i), i.settings)).toEqual({});
+    i.existing = [existing]; i.settings.parents[0].health = "stale";
+    expect(confirmedCoveredDays(computeScheduleCoverage(i), i.settings)).toEqual({});
+  });
+  it("formats shift times compactly", () => {
+    expect([compactClock("07:15"), compactClock("17:00"), compactClock("00:00")]).toEqual(["7:15a", "5p", "12a"]);
   });
   it("latest unpublished edit replaces its original coverage", () => {
     const i = input(); i.existing = [existing]; i.draft.shifts = [proposal];
