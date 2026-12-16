@@ -44,6 +44,9 @@ import {
   DEFAULT_PAY_SETTINGS,
   type PayFrequency,
   payPeriodHeading,
+  flaggedByScheduleConflict,
+  SCHEDULE_CONFLICT_NOTE,
+  SCHEDULE_CONFLICT_STATUS,
 } from "@/lib/timesheet-periods";
 import { localDateKey } from "@/lib/google/occurrence";
 import {
@@ -552,7 +555,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-semibold leading-snug">{sheet.caregiver_name}</span>
             <span className="mt-0.5 block text-[13px] tabular-nums text-muted-foreground">{fmtDate(sheet.period_start)} – {fmtDate(sheet.period_end)} · {actualRecorded ? `${actualLabel} actual${partialNote}` : `${formatDisplayHours(scheduled)} scheduled · Actual: Not recorded`}</span>
-            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[sheet.status] ?? STATUS_TONE["draft"]}`}>{OWNER_TIMESHEET_STATUS[sheet.status]}</span>
+            <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[sheet.status] ?? STATUS_TONE["draft"]}`}>{flaggedByScheduleConflict(sheet) ? SCHEDULE_CONFLICT_STATUS : OWNER_TIMESHEET_STATUS[sheet.status]}</span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
         </Button>
@@ -571,8 +574,8 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
       </button>
       )}
       {open ? (
-        <TimesheetReviewModal open onOpenChange={(o) => { if (!o && !mutation.isPending) { setOpen(false); setEditing(false); } }} title={sheet.caregiver_name} period={`${fmtDate(sheet.period_start)} – ${fmtDate(sheet.period_end)}`} status={OWNER_TIMESHEET_STATUS[sheet.status]}
-          note={sheet.status === "submitted" ? "Submitted by the caregiver. Review the hours, then approve or request a correction." : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress." : sheet.status === "needs_correction" ? "Waiting for the caregiver to correct and resubmit." : undefined}
+        <TimesheetReviewModal open onOpenChange={(o) => { if (!o && !mutation.isPending) { setOpen(false); setEditing(false); } }} title={sheet.caregiver_name} period={`${fmtDate(sheet.period_start)} – ${fmtDate(sheet.period_end)}`} status={flaggedByScheduleConflict(sheet) ? SCHEDULE_CONFLICT_STATUS : OWNER_TIMESHEET_STATUS[sheet.status]}
+          note={sheet.status === "submitted" ? "Submitted by the caregiver. Review the hours, then approve or request a correction." : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress." : flaggedByScheduleConflict(sheet) ? SCHEDULE_CONFLICT_NOTE : sheet.status === "needs_correction" ? "Waiting for the caregiver to correct and resubmit." : undefined}
           footer={editable && sheet.status === "submitted" ? <>
           {editable && sheet.status === "submitted" ? (
             <div className="space-y-2">

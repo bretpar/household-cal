@@ -40,6 +40,9 @@ import {
   localHours,
   addDaysKey,
   payPeriodHeading,
+  flaggedByScheduleConflict,
+  SCHEDULE_CONFLICT_NOTE,
+  SCHEDULE_CONFLICT_STATUS,
 } from "@/lib/timesheet-periods";
 import { MY_TIMESHEET_ACTIONS_KEY } from "@/components/TimesheetSettings";
 import {
@@ -181,9 +184,10 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
     onSuccess: () => { toast.success("Timesheet submitted"); void qc.invalidateQueries({ queryKey: ["my-timesheet"] }); void qc.invalidateQueries({ queryKey: MY_TIMESHEET_ACTIONS_KEY }); },
     onError: e => toast.error(e instanceof Error ? e.message : "Could not submit"),
   });
-  const label = !sheet ? "Review & submit timesheet" : sheet.status === "submitted" ? "Awaiting Review" : sheet.status === "needs_correction" ? "Resubmit Timesheet" : sheet.status === "approved" ? "Approved" : sheet.status === "closed" ? "Closed" : "Review & submit timesheet";
+  const label = !sheet ? "Review & submit timesheet" : sheet.status === "submitted" ? "Awaiting Review" : sheet.status === "needs_correction" && !flaggedByScheduleConflict(sheet) ? "Resubmit Timesheet" : sheet.status === "approved" ? "Approved" : sheet.status === "closed" ? "Closed" : "Review & submit timesheet";
   const explain = !sheet ? "" : sheet.upcoming ? "This pay period hasn't started yet."
     : sheet.status === "submitted" ? "Submitted. Awaiting the family's review."
+    : flaggedByScheduleConflict(sheet) ? SCHEDULE_CONFLICT_NOTE
     : sheet.status === "needs_correction" ? "The family asked for a correction. Review and resubmit."
     : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress."
     : sheet.status === "draft" ? "Ready to review and submit." : "";
@@ -209,12 +213,12 @@ const CARD_STATUS: Record<string, { label: string; tone: string }> = {
   closed: { label: "Closed", tone: "bg-surface-muted text-muted-foreground" },
 };
 
-function CaregiverCardList({ title, items, onOpen }: { title: string; items: { id: string; period_start: string; period_end: string; status: string; hours: number }[]; onOpen: (periodStart: string) => void }) {
+function CaregiverCardList({ title, items, onOpen }: { title: string; items: { id: string; period_start: string; period_end: string; status: string; submitted_at?: string | null; hours: number }[]; onOpen: (periodStart: string) => void }) {
   if (!items.length) return null;
   return <section className="space-y-2">
     <h2 className="px-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</h2>
     <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">
-      {items.map(t => { const st = CARD_STATUS[t.status] ?? { label: t.status, tone: "bg-secondary text-secondary-foreground" };
+      {items.map(t => { const st = flaggedByScheduleConflict(t) ? { label: SCHEDULE_CONFLICT_STATUS, tone: "bg-destructive/10 text-destructive" } : CARD_STATUS[t.status] ?? { label: t.status, tone: "bg-secondary text-secondary-foreground" };
         return <li key={t.id}><Button type="button" variant="ghost" onClick={() => onOpen(t.period_start)}
           className="grid h-auto min-h-[60px] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 whitespace-normal rounded-none px-4 py-3 text-left hover:bg-surface-muted">
           <span className="min-w-0">
@@ -283,8 +287,8 @@ function SheetBody({ sheet, statusRevalidated, preview, setPreview, now }: { she
       ) : null}
       {sheet.status === "needs_correction" ? (
         <div role="alert" className="rounded-2xl border-2 border-destructive bg-destructive/10 p-4 text-sm">
-          <p className="font-bold text-destructive">Correction requested</p>
-          {sheet.parent_note ? <p className="mt-1 whitespace-pre-wrap">{sheet.parent_note}</p> : null}
+          <p className="font-bold text-destructive">{flaggedByScheduleConflict(sheet) ? "Schedule conflict" : "Correction requested"}</p>
+          {flaggedByScheduleConflict(sheet) ? <p className="mt-1">{SCHEDULE_CONFLICT_NOTE}</p> : sheet.parent_note ? <p className="mt-1 whitespace-pre-wrap">{sheet.parent_note}</p> : null}
         </div>
       ) : null}
       <TimesheetConflicts

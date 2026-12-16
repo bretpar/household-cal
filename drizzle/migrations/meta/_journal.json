@@ -701,6 +701,13 @@
       "when": 1797455858259,
       "tag": "0099_preserve_timesheet_exclusions_and_restore_auto_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797457121134,
+      "tag": "0100_protect_paid_conflict_resolution",
+      "breakpoints": true
     }
   ]
 }

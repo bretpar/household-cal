@@ -63,7 +63,8 @@ export function TimesheetConflicts({
                   >
                     {moved ? "Keep as worked time" : "Count this shift"}
                   </Button>
-                  <Button
+                  {/* a shift with a payment or payment note can't be removed; the server enforces it too */}
+                  {Number(e.paid_hours ?? 0) > 0 || e.paid_note ? null : <Button
                     size="sm"
                     variant="ghost"
                     disabled={busy !== null}
@@ -74,7 +75,7 @@ export function TimesheetConflicts({
                     }}
                   >
                     {moved ? "Remove" : "Don't count"}
-                  </Button>
+                  </Button>}
                 </div>
               ) : null}
             </li>

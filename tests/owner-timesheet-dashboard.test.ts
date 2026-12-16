@@ -147,3 +147,13 @@ describe("paid summary", () => {
   });
 });
 
+
+describe("schedule-conflict wording", () => {
+  it("treats a never-submitted flagged sheet as a schedule conflict, not a family correction", async () => {
+    const { flaggedByScheduleConflict } = await import("@/lib/timesheet-periods");
+    expect(flaggedByScheduleConflict({ status: "needs_correction", submitted_at: null })).toBe(true);
+    expect(flaggedByScheduleConflict({ status: "needs_correction" })).toBe(true);
+    expect(flaggedByScheduleConflict({ status: "needs_correction", submitted_at: "2026-12-10T00:00:00Z" })).toBe(false);
+    expect(flaggedByScheduleConflict({ status: "draft", submitted_at: null })).toBe(false);
+  });
+});

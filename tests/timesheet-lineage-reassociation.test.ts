@@ -15,7 +15,9 @@ const find = (suffix: string) => readdirSync(dir).filter(f => f.endsWith(suffix)
 const migration = find("reassociate_timesheet_entries_by_lineage.sql");
 // Follow-up migration: exclusions follow lineage and automatic flags return to Draft.
 const followUp = find("preserve_timesheet_exclusions_and_restore_auto_flags.sql");
-const refreshSql = [migration, followUp].map(f => readFileSync(new URL(f ?? "missing.sql", dir), "utf8")).join("\n");
+// Payment protections for explicit conflict resolution.
+const paidResolution = find("protect_paid_conflict_resolution.sql");
+const refreshSql = [migration, followUp, paidResolution].map(f => readFileSync(new URL(f ?? "missing.sql", dir), "utf8")).join("\n");
 const schemaSql = readFileSync(new URL("./fixtures/timesheet-refresh-schema.sql", import.meta.url), "utf8");
 
 const TZ = "America/Los_Angeles";
@@ -325,5 +327,126 @@ describe("automatically flagged timesheets return to Draft", () => {
     await flag(h.original);
     await resolve(h, h.original, await caregiverLogin(h), "keep");
     expect(await status(h.sheet)).toBe("needs_correction");
+  });
+});
+
+describe("conflict resolution protects payments", () => {
+  const PAID = "Paid shifts can't be removed. Clear the payment first.";
+  const state = async (id: string) => (await db.query<{ is_manual: boolean; occurrence_key: string | null; paid_hours: string | null; paid_note: string | null; actual_time_confirmed: boolean;
+    schedule_conflict_at: string | null; schedule_conflict_reason: string | null; hours: string }>(
+    `select is_manual,occurrence_key,paid_hours::text,paid_note,actual_time_confirmed,schedule_conflict_at::text,schedule_conflict_reason,
+       (extract(epoch from (actual_end-actual_start))/3600)::text as hours from timesheet_entries where id=$1`, [id])).rows[0];
+  const sheetStatus = async (sheet: string) => (await db.query<{ status: string }>("select status from timesheets where id=$1", [sheet])).rows[0]!.status;
+  const login = async (h: { family: string }, role: string, member: string | null = null) => {
+    const user = randomUUID();
+    await db.query("insert into family_users(family_id,user_id,role,family_member_id) values ($1,$2,$3,$4)", [h.family, user, role, member]);
+    return user;
+  };
+  /** Flags the confirmed 9.5 h entry and records a payment on it. */
+  async function flagged(reason: string, paidHours: number | null, paidNote: string | null) {
+    const h = await household("needs_correction");
+    await db.query("update timesheet_entries set schedule_conflict_at=now(), schedule_conflict_reason=$2, paid_hours=$3, paid_note=$4 where id=$1", [h.original, reason, paidHours, paidNote]);
+    return h;
+  }
+  const resolve = (h: { family: string; sheet: string; original: string }, user: string, member: string | null, action: string) =>
+    db.query("select public.resolve_timesheet_conflict_atomic($1,$2,$3,$4,$5,$6)", [h.family, h.sheet, h.original, user, member, action]);
+
+  it.each([
+    ["a partial payment", 4, null],
+    ["a payment note only", null, "Venmo Friday"],
+    ["a partial payment with a note", 4, "Cash"],
+  ])("caregiver Remove is refused for a moved shift with %s", async (_label, hours, note) => {
+    const h = await flagged("moved", hours, note);
+    const caregiver = await login(h, "viewer", h.member);
+    await expect(resolve(h, caregiver, h.member, "discard")).rejects.toThrow(PAID);
+    expect(await state(h.original)).toMatchObject({ schedule_conflict_reason: "moved", paid_hours: hours === null ? null : String(hours), paid_note: note, actual_time_confirmed: true });
+    expect(await sheetStatus(h.sheet)).toBe("needs_correction");
+  });
+
+  it("owner Remove is refused for a paid moved shift on an owner-managed time card", async () => {
+    for (const [hours, note] of [[4, null], [9.5, null], [null, "Check #12"]] as const) {
+      const h = await flagged("moved", hours, note);
+      await expect(resolve(h, await login(h, "owner"), null, "discard")).rejects.toThrow(PAID);
+      expect(await state(h.original)).toMatchObject({ schedule_conflict_reason: "moved", paid_note: note });
+    }
+  });
+
+  it("owner Remove is refused for a fully paid moved shift on a sign-in caregiver's sheet", async () => {
+    const h = await flagged("moved", 9.5, "Paid in full");
+    await login(h, "viewer", h.member);
+    await expect(resolve(h, await login(h, "owner"), null, "discard")).rejects.toThrow(PAID);
+    expect(await state(h.original)).toMatchObject({ paid_hours: "9.5", paid_note: "Paid in full", schedule_conflict_reason: "moved" });
+  });
+
+  it("owner Don't count is refused for a paid duplicate and still works for an unpaid one", async () => {
+    const paid = await flagged("duplicate_of_finalized", 2, null);
+    await expect(resolve(paid, await login(paid, "owner"), null, "discard")).rejects.toThrow(PAID);
+    expect(await state(paid.original)).toMatchObject({ schedule_conflict_reason: "duplicate_of_finalized", paid_hours: "2" });
+    const unpaid = await flagged("duplicate_of_finalized", null, null);
+    await resolve(unpaid, await login(unpaid, "owner"), null, "discard");
+    expect(await state(unpaid.original)).toMatchObject({ schedule_conflict_reason: "excluded", schedule_conflict_at: null });
+  });
+
+  it("still removes an unpaid moved shift", async () => {
+    const h = await flagged("moved", null, null);
+    await resolve(h, await login(h, "viewer", h.member), h.member, "discard");
+    expect(await state(h.original)).toBeUndefined();
+  });
+
+  it("lets an owner keep a fully paid moved shift as worked time on a sign-in caregiver's sheet", async () => {
+    const h = await flagged("moved", 9.5, "Paid in full");
+    await login(h, "viewer", h.member);
+    await resolve(h, await login(h, "owner"), null, "keep");
+    expect(await state(h.original)).toMatchObject({
+      is_manual: true, occurrence_key: null, paid_hours: "9.5", paid_note: "Paid in full", actual_time_confirmed: true,
+      schedule_conflict_at: null, schedule_conflict_reason: null,
+    });
+    expect(Number((await state(h.original))!.hours)).toBe(9.5);
+    expect(countedHours(await entries(h.sheet))).toBe(9.5);
+    expect(await sheetStatus(h.sheet)).toBe("draft");
+  });
+
+  it("lets an owner keep a fully paid moved shift on an owner-managed time card", async () => {
+    const h = await flagged("moved", 9.5, null);
+    await resolve(h, await login(h, "owner"), null, "keep");
+    expect(await state(h.original)).toMatchObject({ is_manual: true, paid_hours: "9.5", schedule_conflict_at: null });
+  });
+
+  it("does not let the caregiver change a fully paid moved shift", async () => {
+    for (const action of ["keep", "discard"]) {
+      const h = await flagged("moved", 9.5, null);
+      const caregiver = await login(h, "viewer", h.member);
+      await expect(resolve(h, caregiver, h.member, action)).rejects.toThrow("Fully paid entries can't be changed by caregivers");
+      expect(await state(h.original)).toMatchObject({ is_manual: false, schedule_conflict_reason: "moved", paid_hours: "9.5" });
+    }
+  });
+
+  it("keeps existing permission limits", async () => {
+    // an owner still cannot resolve an unpaid or partly paid moved shift that belongs to a sign-in caregiver
+    for (const hours of [null, 4]) {
+      const h = await flagged("moved", hours, null);
+      await login(h, "viewer", h.member);
+      await expect(resolve(h, await login(h, "owner"), null, "keep")).rejects.toThrow("Timesheet not found");
+    }
+    // editors, other caregivers and strangers cannot keep a fully paid moved shift
+    const h = await flagged("moved", 9.5, null);
+    await login(h, "viewer", h.member);
+    await expect(resolve(h, await login(h, "editor"), null, "keep")).rejects.toThrow("Timesheet not found");
+    await expect(resolve(h, randomUUID(), null, "keep")).rejects.toThrow("Timesheet not found");
+    const other = randomUUID();
+    await db.query("insert into family_members(id,family_id,name) values ($1,$2,'Other')", [other, h.family]);
+    await expect(resolve(h, await login(h, "viewer", other), other, "keep")).rejects.toThrow("Timesheet not found");
+    // an owner of a different household cannot reach the sheet
+    const elsewhere = await household();
+    await expect(db.query("select public.resolve_timesheet_conflict_atomic($1,$2,$3,$4,$5,$6)",
+      [elsewhere.family, h.sheet, h.original, await login(elsewhere, "owner"), null, "keep"])).rejects.toThrow("Timesheet not found");
+    // a caregiver still cannot decide a duplicate
+    const dup = await flagged("duplicate_of_finalized", null, null);
+    await expect(resolve(dup, await login(dup, "viewer", dup.member), dup.member, "keep")).rejects.toThrow("A household owner needs to review this shift");
+    // timesheets switched off for the caregiver
+    const off = await flagged("moved", 9.5, null);
+    await db.query("update family_members set timesheets_enabled=false where id=$1", [off.member]);
+    await expect(resolve(off, await login(off, "owner"), null, "keep")).rejects.toThrow("Timesheet not found");
+    expect(await state(h.original)).toMatchObject({ schedule_conflict_reason: "moved", paid_hours: "9.5" });
   });
 });

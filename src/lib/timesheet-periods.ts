@@ -112,6 +112,15 @@ export const formatHoursLabel = (h: number) => {
 };
 
 export type TimesheetStatus = "draft" | "submitted" | "needs_correction" | "approved" | "closed";
+/**
+ * A "needs_correction" sheet that was never submitted was flagged by a schedule
+ * conflict, not by a parent: owner correction requests always follow a submission.
+ */
+export const flaggedByScheduleConflict = (sheet: { status: string; submitted_at?: string | null | undefined }) =>
+  sheet.status === "needs_correction" && !sheet.submitted_at;
+export const SCHEDULE_CONFLICT_STATUS = "Schedule conflict to review";
+export const SCHEDULE_CONFLICT_NOTE = "A shift changed on the calendar after time was entered. Review it before this timesheet is submitted.";
+
 export const STATUS_LABEL: Record<TimesheetStatus, string> = {
   draft: "Draft",
   submitted: "Submitted",
