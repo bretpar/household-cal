@@ -38,7 +38,6 @@ async function mintSession(refreshToken: string) {
 
 export async function startHandoff(challenge: string): Promise<{ requestId: string }> {
   const db = await admin();
-  await db.from("native_auth_handoffs").delete().lt("expires_at", new Date().toISOString());
   const { data, error } = await db
     .from("native_auth_handoffs")
     .insert({ challenge, expires_at: new Date(Date.now() + REQUEST_TTL_MS).toISOString() })
@@ -94,6 +93,9 @@ export async function completeHandoff(args: {
   // Rotate the browser's refresh token server-side; confirms it belongs to this user.
   const session = await mintSession(args.refreshToken);
   if (session.user.id !== args.userId) throw new Error("Session mismatch");
+
+  // Expired-handoff maintenance requires the authenticated, verified completion flow.
+  await db.from("native_auth_handoffs").delete().lt("expires_at", new Date().toISOString());
 
   const code = b64url(randomBytes(32));
   const { data: updated } = await db
