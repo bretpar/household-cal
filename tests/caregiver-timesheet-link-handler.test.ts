@@ -5,6 +5,9 @@ const mocks = vi.hoisted(() => ({ me: vi.fn(), ensure: vi.fn(), eq: vi.fn(), lin
 vi.mock("@tanstack/react-start", () => ({ createServerFn: () => {
   const chain = { middleware: () => chain, inputValidator: () => chain, handler: (handler: unknown) => handler };
   return chain;
+}, createMiddleware: () => {
+  const chain = { middleware: () => chain, server: () => chain };
+  return chain;
 } }));
 vi.mock("../src/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("../src/lib/timesheets.server", () => ({
@@ -43,6 +46,14 @@ describe("authorized caregiver email period handler", () => {
     mocks.linked = { id: "historical", status: "approved", period_start: "2026-11-03", period_end: "2026-11-16" };
     expect(await handler(input("2026-11-03"))).toMatchObject({ period_start: "2026-11-03", period_end: "2026-11-16" });
     expect(mocks.ensure).not.toHaveBeenCalled();
+  });
+  it("never labels a historical period current, even when its stored boundaries no longer match the schedule", async () => {
+    mocks.linked = { id: "historical", status: "approved", period_start: "2026-11-03", period_end: "2026-11-16" };
+    expect(await handler(input("2026-11-03"))).toMatchObject({ offset: 0, is_current: false });
+    expect(await handler(input("2026-11-02"))).toMatchObject({ offset: -3, is_current: false });
+  });
+  it("labels only the period containing today current", async () => {
+    expect(await handler(input("2026-11-23"))).toMatchObject({ period_start: "2026-11-23", period_end: "2026-11-29", offset: 0, is_current: true });
   });
   it("rejects an unavailable period without creating today's timesheet", async () => {
     await expect(handler(input("2026-11-03"))).rejects.toThrow("linked pay period");
