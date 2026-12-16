@@ -1,5 +1,16 @@
 import { sameIdentity, type ExistingShift } from "@/lib/schedule-builder";
+import type { CalendarSource, FamilyMember } from "@/lib/family-data";
 import { computeCoverage, type CoverageInput, type CoverageResult, type CoverageSettings, type DayCoverage, type ParentWorkDay } from "@/lib/smart-coverage";
+
+/** Resolve a work calendar's linked member, or its unique configured parent initial. */
+export function resolveParentMember(label: string, sourceId: string | null | undefined, sources: CalendarSource[], members: FamilyMember[]): FamilyMember | undefined {
+  const memberId = sources.find(s => s.id === sourceId)?.subscription_member_id;
+  const linked = members.find(m => m.id === memberId);
+  if (linked) return linked;
+  const initial = label.trim().charAt(0).toUpperCase();
+  const matches = members.filter(m => m.active && !m.removed_at && m.role === "parent" && m.initial.trim().toUpperCase() === initial);
+  return matches.length === 1 ? matches[0] : undefined;
+}
 
 /** Adapt the displayed private schedule to the existing coverage engine. */
 export function computeScheduleCoverage(input: CoverageInput, publishedEvents: Record<string, string> = {}, appliedRemovals: string[] = []): CoverageResult {
@@ -38,9 +49,14 @@ export function workHourLines(day: ParentWorkDay): string[] {
   return times ? [`${day.label} · ${times}`] : [];
 }
 
+/** Individual compact work-time ranges for stacked monthly-grid rows. */
+export function workHourTimeRanges(day: ParentWorkDay): string[] {
+  return day.intervals.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`);
+}
+
 /** The times part of a work-hours line, "" when the calendar shows no work. */
 export function workHourTimes(day: ParentWorkDay): string {
-  return day.intervals.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`).join(", ");
+  return workHourTimeRanges(day).join(", ");
 }
 
 /** "07:15" -> "7:15a", "17:00" -> "5p". */

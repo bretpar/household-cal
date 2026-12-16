@@ -15,7 +15,7 @@ import { getVerifiedMembership } from "@/lib/auth-guard";
 import { ScheduleReviewDialog } from "@/components/ScheduleReviewDialog";
 import { SmartCoverageDialog } from "@/components/SmartCoverageDialog";
 import { suggestionToShift, ignoreSuggestion, setNoCare, parentWorkDays } from "@/lib/smart-coverage";
-import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactWorkTime, compactClock, workHourTimes } from "@/lib/schedule-coverage";
+import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactWorkTime, compactClock, resolveParentMember, workHourTimeRanges } from "@/lib/schedule-coverage";
 import { cn } from "@/lib/utils";
 import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
@@ -190,10 +190,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
     else gapHoverTimer.current = window.setTimeout(() => setGapPopoverDate(null), 200);
   };
   useEffect(() => () => { if (gapHoverTimer.current != null) window.clearTimeout(gapHoverTimer.current); }, []);
-  const parentBadge = (sourceId: string | null | undefined) => {
-    const memberId = data.bundle.sources.find(s => s.id === sourceId)?.subscription_member_id;
-    return styleForColor(data.bundle.members.find(m => m.id === memberId)?.color).badge;
-  };
+  const parentMember = (label: string, sourceId: string | null | undefined) => resolveParentMember(label, sourceId, data.bundle.sources, data.bundle.members);
   const spans = (list: [number, number][]) => list.map(([a, b]) => `${compactWorkTime(a)}–${compactWorkTime(b)}`).join(", ");
   const leave = (action: () => void) => { if (!savingRef.current && (!dirtyRef.current || window.confirm("Discard unsaved draft changes?"))) action(); };
   useEffect(() => { const guard = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); }; window.addEventListener("beforeunload", guard); return () => window.removeEventListener("beforeunload", guard); }, [dirty]);
@@ -293,12 +290,15 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
           {isPast(s.date) && !proposalOrphaned(s, existing, data.publishedEvents) ? <div className="mt-1 space-y-1"><p className="text-xs font-semibold">Past date: not published</p><Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => { command({ kind: "remove", ids: [s.id] }); }}>Discard</Button></div> : null}{proposalOrphaned(s, existing, data.publishedEvents) ? <div className="mt-1 space-y-1"><p className="text-xs font-semibold">{orphanLabel[orphanStatus(s, existing, data.referenced, data.checkedEventIds, month, data.publishedEvents) ?? "unresolved"]}</p><div className="flex flex-wrap gap-1"><Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => { command({ kind: "remove", ids: [s.id] }); }}>Discard</Button>{orphanStatus(s, existing, data.referenced, data.checkedEventIds, month, data.publishedEvents) === "deleted" && <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => { const r = convertOrphanToNew(draftRef.current, s.id, existing, () => crypto.randomUUID()); modify(r.draft); setMessage(r.added ? "Converted to a new proposed shift. Save and refresh the review." : "Not added: it duplicates an existing shift or proposal."); }}>Convert to new</Button>}</div></div> : null}{proposalNeedsReview(s, existing, draft.shifts, data.publishedEvents) && <p className="mt-1 text-xs">Review: duplicate or overlapping shift</p>}
         </article>)}
         {(() => {
-          const rows = (workDays[date] ?? []).flatMap((p, parentIndex) => { const times = workHourTimes(p); return times ? [{ label: p.label, times, sourceId: data.coverage.settings.parents[parentIndex]?.sourceId }] : []; });
+          const rows = (workDays[date] ?? []).flatMap((p, parentIndex) => {
+            const times = workHourTimeRanges(p);
+            return times.length ? [{ label: p.label, times, member: parentMember(p.label, data.coverage.settings.parents[parentIndex]?.sourceId) }] : [];
+          });
           const gap = coverageGaps[date], covered = coveredDays[date];
           if (!rows.length && !gap && !covered) return null;
-          return <div className="flex items-center gap-1.5 text-[10px] leading-snug text-muted-foreground">
+          return <div className="flex items-center gap-1.5 text-[10px] text-foreground/80">
             <div className="min-w-0 flex-1 space-y-1">
-              {rows.map((r, i) => <p key={i} className="flex min-w-0 items-start gap-1.5"><span title={r.label} aria-label={r.label} className={cn("flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-bold leading-none", parentBadge(r.sourceId))}>{r.label.trim().charAt(0).toUpperCase()}</span><span className="min-w-0 break-words tabular-nums">{r.times}</span></p>)}
+              {rows.map((r, i) => <div key={i} className="flex min-w-0 items-center gap-1.5"><span title={r.label} aria-label={r.label} className={cn("flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-bold leading-none", styleForColor(r.member?.color).badge)}>{r.member?.initial || r.label.trim().charAt(0).toUpperCase()}</span><div className="min-w-0 flex-1 space-y-0.5 tabular-nums">{r.times.map((time, j) => <p key={j} className="break-words leading-[18px]">{time}</p>)}</div></div>)}
             </div>
             {(gap || covered) && <Popover open={gapPopoverDate === date} onOpenChange={open => setGapPopoverDate(open ? date : null)}><PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label={gap ? `Coverage gap on ${date}` : `Childcare covered on ${date}`} className="h-5 w-5 shrink-0 p-0"
               onPointerEnter={event => { if (event.pointerType === "mouse") hoverCoverage(date); }} onPointerLeave={event => { if (event.pointerType === "mouse") hoverCoverage(null); }}>{gap ? <AlertTriangle className="h-3.5 w-3.5 text-destructive" /> : <CheckCircle2 className="h-3.5 w-3.5 text-success" />}</Button></PopoverTrigger>

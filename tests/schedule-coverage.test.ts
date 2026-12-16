@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactClock } from "@/lib/schedule-coverage";
+import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactClock, resolveParentMember, workHourTimeRanges, workHourTimes } from "@/lib/schedule-coverage";
 import type { CoverageInput } from "@/lib/smart-coverage";
-import type { CalendarEvent } from "@/lib/family-data";
+import type { CalendarEvent, CalendarSource, FamilyMember } from "@/lib/family-data";
 import type { ExistingShift, ProposedShift } from "@/lib/schedule-builder";
 
 const date = "2026-11-02";
@@ -31,6 +31,11 @@ describe("confirmed inline schedule coverage gaps", () => {
   });
   it("formats shift times compactly", () => {
     expect([compactClock("07:15"), compactClock("17:00"), compactClock("00:00")]).toEqual(["7:15a", "5p", "12a"]);
+  });
+  it("keeps multiple parent work intervals separate for stacked rows", () => {
+    const day = { label: "Dad", intervals: [[480, 720], [840, 1020]] as [number, number][], unavailable: false, manualReview: false };
+    expect(workHourTimeRanges(day)).toEqual(["8a–12p", "2p–5p"]);
+    expect(workHourTimes(day)).toBe("8a–12p, 2p–5p");
   });
   it("latest unpublished edit replaces its original coverage", () => {
     const i = input(); i.existing = [existing]; i.draft.shifts = [proposal];
@@ -69,5 +74,26 @@ describe("confirmed inline schedule coverage gaps", () => {
     i.draft.shifts = [{ ...proposal, existing: undefined, assignment: { kind: "none" } }];
     const result = computeScheduleCoverage(i, { proposal: "replacement" });
     expect(result.days.find(d => d.date === date)?.uncovered).toEqual([[600, 900]]);
+  });
+});
+
+describe("parent work badge member resolution", () => {
+  const members = [
+    { id: "brendan", name: "Brendan", initial: "D", color: "teal", role: "parent", active: true },
+    { id: "megan", name: "Megan", initial: "M", color: "sage", role: "parent", active: true },
+  ] as FamilyMember[];
+  const sources = [
+    { id: "brendan-work", subscription_member_id: null },
+    { id: "megan-work", subscription_member_id: null },
+  ] as CalendarSource[];
+
+  it("uses the configured D/M parent initials when imported calendars have no member link", () => {
+    expect(resolveParentMember("Dad", "brendan-work", sources, members)?.color).toBe("teal");
+    expect(resolveParentMember("Mom", "megan-work", sources, members)?.color).toBe("sage");
+  });
+  it("prefers a stable calendar-member link and rejects ambiguous initials", () => {
+    const linked = [{ ...sources[0]!, subscription_member_id: "megan" }];
+    expect(resolveParentMember("Dad", "brendan-work", linked, members)?.id).toBe("megan");
+    expect(resolveParentMember("Dad", null, sources, [members[0]!, { ...members[1]!, initial: "D" }])).toBeUndefined();
   });
 });
