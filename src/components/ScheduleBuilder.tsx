@@ -21,7 +21,7 @@ import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
 import { useScheduleDrag } from "@/hooks/use-schedule-drag";
 import { monthDates, shiftMonth, monthlyTemplateFromDraft, previewTemplate, resolveTemplatePreview, appendProposals, proposalNeedsReview, proposalOrphaned, convertOrphanToNew, orphanStatus, orphanLabel, existingMonthShifts, draftSchema, templateSchema, canBuildSchedule,
-  editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, reconcilePublishedDraft, scheduleProposalTone, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
+  editSchedule, hoursByCaregiver, hoursSummaryLines, existingToProposal, deleteDraftShift, undoDraftRemoval, reconcilePublishedDraft, scheduleProposalTone, schedulePublicationStatus, sameIdentity, sameSlot, type ScheduleCommand, type Assignment, type ProposedShift, type ScheduleDraft, type ScheduleTemplate, type ExistingShift } from "@/lib/schedule-builder";
 import { loadScheduleWorkspace, saveScheduleDraft, saveScheduleTemplate, deleteScheduleTemplate, applyScheduleBulkChange } from "@/lib/schedule-builder.functions";
 import type { FamilyMember } from "@/lib/family-data";
 import { createDraftHistory, reconcileDraftHistory, recordDraftChange, replaceDraftHistory, undoDraftChange, redoDraftChange, sameDraft, type ScheduleDraftHistory } from "@/lib/schedule-draft-history";
@@ -244,7 +244,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
       <div className="flex items-center gap-3"><Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => leave(() => changeMonth(shiftMonth(month, -1)))}><ChevronLeft /></Button>
-        <div className="min-w-52 text-center"><h2 className="text-xl font-bold">{labelDate(`${month}-01`, { month: "long", year: "numeric" })}</h2><p className="text-xs text-muted-foreground">{data.timeZone} · Private draft{dirty ? " · Unsaved" : revision ? ` · Revision ${revision}` : ""}</p></div>
+        <div className="min-w-52 text-center"><h2 className="text-xl font-bold">{labelDate(`${month}-01`, { month: "long", year: "numeric" })}</h2><p className="text-xs text-muted-foreground">{schedulePublicationStatus(draft, existing, dirty || conflict, data.publishedEvents, data.appliedRemovals)}</p></div>
         <Button variant="ghost" size="icon" aria-label="Next month" onClick={() => leave(() => changeMonth(shiftMonth(month, 1)))}><ChevronRight /></Button></div>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" title="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button>

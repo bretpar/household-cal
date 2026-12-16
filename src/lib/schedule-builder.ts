@@ -274,6 +274,14 @@ export function scheduleProposalTone(shift: ProposedShift, existing: ExistingShi
   return shift.existing ? "modified" : "new";
 }
 
+/** Presentation only: saved drafts are not published until their shifts match the calendar. */
+export function schedulePublicationStatus(draft: ScheduleDraft, existing: ExistingShift[], dirty: boolean,
+  mappedEvents: Record<string, string> = {}, appliedRemovals: readonly string[] = []): "Draft" | "Published" {
+  if (dirty || (draft.removals ?? []).some(s => !appliedRemovals.includes(s.id))
+    || draft.shifts.some(s => scheduleProposalTone(s, existing, draft.shifts, mappedEvents) !== "existing")) return "Draft";
+  return existing.length > 0 || appliedRemovals.length > 0 ? "Published" : "Draft";
+}
+
 /** Clear only operations the authoritative publisher confirmed as applied.
  * Failed edits, additions and removals retain their exact draft identities. */
 export function reconcilePublishedDraft(draft: ScheduleDraft, appliedShiftIds: readonly string[]): ScheduleDraft {

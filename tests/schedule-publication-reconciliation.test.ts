@@ -3,6 +3,7 @@ import {
   existingToProposal,
   reconcilePublishedDraft,
   scheduleProposalTone,
+  schedulePublicationStatus,
   type ExistingShift,
   type ProposedShift,
   type ScheduleDraft,
@@ -26,6 +27,30 @@ const draft: ScheduleDraft = {
   shifts: [addition, modification], removals: [removal],
   coverage: { ignored: ["ignored-suggestion"], noCare: ["2026-12-18"] },
 };
+
+describe("monthly publication status", () => {
+  it("shows Draft for unsaved edits and saved unpublished changes", () => {
+    expect(schedulePublicationStatus({ shifts: [] }, [existing], true)).toBe("Draft");
+    expect(schedulePublicationStatus({ shifts: [addition] }, [existing], false)).toBe("Draft");
+    expect(schedulePublicationStatus({ shifts: [modification] }, [existing], false)).toBe("Draft");
+  });
+  it("shows Published for the current calendar and matching saved proposals", () => {
+    expect(schedulePublicationStatus({ shifts: [] }, [existing], false)).toBe("Published");
+    expect(schedulePublicationStatus({ shifts: [modification] }, [{ ...existing, end: "18:00" }], false)).toBe("Published");
+    const published = { ...existing, ...addition, endDate: addition.date, key: "replacement" };
+    expect(schedulePublicationStatus({ shifts: [addition] }, [published], false, { [addition.id]: eventId })).toBe("Published");
+  });
+  it("keeps partial publications, missing originals and later calendar edits in Draft", () => {
+    expect(schedulePublicationStatus({ shifts: [addition, modification] }, [{ ...existing, end: "18:00" }], false)).toBe("Draft");
+    expect(schedulePublicationStatus({ shifts: [modification] }, [], false)).toBe("Draft");
+    expect(schedulePublicationStatus({ shifts: [modification] }, [{ ...existing, end: "19:00" }], false)).toBe("Draft");
+  });
+  it("distinguishes pending removals from confirmed removals, including an empty published calendar", () => {
+    expect(schedulePublicationStatus({ shifts: [], removals: [removal] }, [existing], false)).toBe("Draft");
+    expect(schedulePublicationStatus({ shifts: [], removals: [removal] }, [], false, {}, [removal.id])).toBe("Published");
+    expect(schedulePublicationStatus({ shifts: [] }, [], false)).toBe("Draft");
+  });
+});
 
 describe("post-publication draft reconciliation", () => {
   it("clears every confirmed operation after a complete publication", () => {
