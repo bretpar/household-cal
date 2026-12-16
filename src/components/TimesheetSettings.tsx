@@ -482,10 +482,9 @@ function OwnerPeriodSummary({ initial, sheets, readOnly }: { initial: TimesheetV
   const index = periods.findIndex(t => t.id === sheet.id);
   const previous = periods[index - 1];
   const next = periods[index + 1];
-  const latest = periods[periods.length - 1];
   return <ReviewCard key={sheet.id} sheet={sheet} readOnly={readOnly} variant="featured"
     navigation={{ previous: () => { if (previous) setSelectedId(previous.id); }, next: () => { if (next) setSelectedId(next.id); }, previousDisabled: !previous, nextDisabled: !next,
-      current: latest && sheet.id !== latest.id ? () => setSelectedId(latest.id) : undefined }} />;
+      current: sheet.id !== initial.id ? () => setSelectedId(initial.id) : undefined }} />;
 }
 
 function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: { sheet: TimesheetView; readOnly?: boolean; variant?: "card" | "featured" | "row"; navigation?: { previous: () => void; next: () => void; previousDisabled: boolean; nextDisabled: boolean; current?: (() => void) | undefined } }) {

@@ -31,7 +31,9 @@ type DashboardSheet = { status: TimesheetStatus; is_current?: boolean };
 
 /** Display grouping only; server-provided statuses and permissions stay unchanged. */
 export function groupOwnerTimesheets<T extends DashboardSheet>(sheets: readonly T[]) {
-  const current = sheets.filter((sheet) => sheet.status === "draft" && !!sheet.is_current);
+  // The period containing today stays "current" while it is still editable, including after
+  // it is flagged for correction; ended and future periods never qualify (is_current is server-set).
+  const current = sheets.filter((sheet) => (sheet.status === "draft" || sheet.status === "needs_correction") && !!sheet.is_current);
   const history = sheets.filter((sheet) => sheet.status === "approved" || sheet.status === "closed");
   const open = sheets.filter((sheet) => !current.includes(sheet) && !history.includes(sheet));
   // Stable ordering preserves the existing period order within each priority.

@@ -61,7 +61,7 @@ export interface TimesheetView {
   owner_managed?: boolean;
   /** whole period falls before the caregiver's Timesheet start date: read-only, never actionable */
   before_start?: boolean;
-  /** Owner list only: draft whose period hasn't ended yet — view-only, no review actions */
+  /** The period contains today in the household time zone (never an ended or future period) */
   is_current?: boolean;
   /** Caregiver only: future pay period preview built from scheduled shifts; nothing is persisted */
   upcoming?: boolean;
@@ -132,7 +132,7 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }): Promise<TimesheetView & { offset: number; can_next: boolean }> => {
     const s = await import("@/lib/timesheets.server");
-    const { payPeriodFor, addDaysKey } = await import("@/lib/timesheet-periods");
+    const { payPeriodFor, addDaysKey, periodIsCurrent } = await import("@/lib/timesheet-periods");
     const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "read", data.family_id);
     const admin = await s.adminDb();
     const active = await s.householdTimesheetsOn(me.familyId);
@@ -159,7 +159,7 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
       if (linked && (resolved === null || payPeriodFor(settings, today, resolved).end !== linked.period_end)) {
         const startDate = await s.timesheetStartDate(admin, me.memberId);
         const frozen = linked.status === "closed" && linked.snapshot?.entries;
-        return { ...linked, offset: resolved ?? 0, can_next: false, read_only: !active,
+        return { ...linked, offset: resolved ?? 0, can_next: false, read_only: !active, is_current: periodIsCurrent(linked, today),
           time_zone: frozen ? linked.snapshot.time_zone ?? tz : tz,
           before_start: !!startDate && linked.period_end < startDate,
           entries: frozen ? linked.snapshot.entries : await s.loadEntries(admin, linked.id, tz) };
@@ -196,12 +196,12 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
       if (!old) {
         return {
           id: `none:${period.start}`, caregiver_name: "", period_start: period.start, period_end: period.end,
-          status: "draft", parent_note: null, submitted_at: null, time_zone: tz, offset, can_next, entries: [], read_only: true,
+          status: "draft", parent_note: null, submitted_at: null, time_zone: tz, offset, can_next, entries: [], read_only: true, is_current: periodIsCurrent({ period_start: period.start, period_end: period.end }, today),
         };
       }
       const snap = old.snapshot?.entries && old.status !== "draft" && old.status !== "needs_correction";
       return {
-        ...old, offset, can_next, read_only: true, time_zone: snap ? old.snapshot.time_zone ?? tz : tz,
+        ...old, offset, can_next, read_only: true, is_current: periodIsCurrent(old, today), time_zone: snap ? old.snapshot.time_zone ?? tz : tz,
         entries: snap ? old.snapshot.entries : await s.loadEntries(admin, old.id, tz),
       };
     }
@@ -210,7 +210,7 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
     const fresh = (await admin.from("timesheets").select("*").eq("id", sheet.id).single()).data;
     const closed = fresh.status === "closed" && fresh.snapshot?.entries;
     return {
-      ...fresh, offset, can_next, time_zone: closed ? fresh.snapshot.time_zone ?? timeZone : timeZone,
+      ...fresh, offset, can_next, is_current: periodIsCurrent(fresh, today), time_zone: closed ? fresh.snapshot.time_zone ?? timeZone : timeZone,
       before_start: !!startDate && fresh.period_end < startDate,
       entries: closed ? fresh.snapshot.entries : await s.loadEntries(admin, sheet.id, timeZone),
     };
@@ -441,6 +441,7 @@ export const listHouseholdTimesheets = createServerFn({ method: "GET" })
     await s.assertOwner(db, familyId, "read");
     const admin = await s.adminDb();
     const { timeZone } = await s.loadPaySettings(admin, familyId);
+    const { periodIsCurrent } = await import("@/lib/timesheet-periods");
     const today = s.todayKey(timeZone);
     const { data, error } = await admin
       .from("timesheets")
@@ -449,16 +450,17 @@ export const listHouseholdTimesheets = createServerFn({ method: "GET" })
       .order("period_start", { ascending: false })
       .limit(80);
     if (error) throw new Error(error.message);
-    // Ended drafts are listed so Owners can close obsolete periods; current/upcoming drafts are
-    // shown read-only. Pre-start periods stay hidden.
+    // Ended drafts are listed so Owners can close obsolete periods; the current draft is
+    // shown read-only. Pre-start periods and drafts for periods that haven't begun stay hidden.
     const rows = (data ?? []).filter((t: any) => {
       const start = t.family_members?.timesheet_start_date as string | null;
       if (t.status !== "draft") return true;
+      if (t.period_start > today) return false;
       return !start || t.period_end >= start;
     });
     // Review reads the submission snapshot; unfinished current drafts read saved entries (read-only, no sync).
     return Promise.all(rows.map(async ({ family_members: fm, ...t }: any) => {
-      const current = t.status === "draft" && t.period_end >= today;
+      const current = periodIsCurrent(t, today);
       // Editable sheets always read live entries; snapshots are only for finalized history.
       const editable = t.status === "draft" || t.status === "needs_correction";
       const entries = editable

@@ -79,3 +79,37 @@ describe("owner mixed recorded/unrecorded actual hours (History and Review)", ()
     expect(summary).toMatchObject({ total: 11, state: "full", label: "11 h" });
   });
 });
+
+describe("current pay period classification", () => {
+  const today = "2026-12-16";
+  const period = (period_start: string, period_end: string) => ({ period_start, period_end });
+
+  it("treats only the period containing today as current", async () => {
+    const { periodIsCurrent } = await import("@/lib/timesheet-periods");
+    expect(periodIsCurrent(period("2026-12-12", "2026-12-25"), today)).toBe(true);
+    expect(periodIsCurrent(period("2026-12-12", "2026-12-16"), today)).toBe(true);
+    expect(periodIsCurrent(period("2026-12-16", "2026-12-29"), today)).toBe(true);
+    // historical period: ended before today
+    expect(periodIsCurrent(period("2026-11-28", "2026-12-11"), today)).toBe(false);
+    // future draft: has not started yet
+    expect(periodIsCurrent(period("2026-12-26", "2027-01-08"), today)).toBe(false);
+  });
+
+  it("keeps the real current period featured when it is flagged for correction", () => {
+    const grouped = groupOwnerTimesheets([sheet("current", "needs_correction", true), sheet("past", "needs_correction")]);
+    expect(grouped.current.map((item) => item.id)).toEqual(["current"]);
+    expect(grouped.open.map((item) => item.id)).toEqual(["past"]);
+  });
+
+  it("never features a future or historical draft as the current period", () => {
+    const grouped = groupOwnerTimesheets([sheet("future", "draft", false), sheet("current", "draft", true), sheet("old", "draft", false)]);
+    expect(grouped.current.map((item) => item.id)).toEqual(["current"]);
+  });
+
+  it("does not feature a finalized sheet for the current period as an editable current card", () => {
+    const grouped = groupOwnerTimesheets([sheet("submitted-now", "submitted", true), sheet("approved-now", "approved", true)]);
+    expect(grouped.current).toEqual([]);
+    expect(grouped.open.map((item) => item.id)).toEqual(["submitted-now"]);
+    expect(grouped.history.map((item) => item.id)).toEqual(["approved-now"]);
+  });
+});

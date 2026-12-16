@@ -91,6 +91,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7",
+    "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^9.32.0",
     "@lovable.dev/vite-tanstack-config": "2.28.0",
     "@types/node": "^26.2.0",

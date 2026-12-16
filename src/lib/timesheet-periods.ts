@@ -63,6 +63,11 @@ export function payPeriodFor(s: PaySettings, todayKey: string, offset = 0): PayP
     : { start: toKey(Date.UTC(y, m, cut + 1)), end: toKey(Date.UTC(y, m, lastDay(y, m))) };
 }
 
+/** Only the period containing today (household-local date keys) is current: not ended ones, not future ones. */
+export function periodIsCurrent(period: { period_start: string; period_end: string }, todayKey: string): boolean {
+  return period.period_start <= todayKey && period.period_end >= todayKey;
+}
+
 export function eachDateKey(p: PayPeriod): string[] {
   const out: string[] = [];
   for (let k = p.start; k <= p.end; k = addDaysKey(k, 1)) out.push(k);
