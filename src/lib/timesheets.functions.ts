@@ -41,6 +41,28 @@ export function countsTowardTotals(e: Pick<TimesheetEntry, "schedule_conflict_at
   return e.schedule_conflict_reason === "suspected_duplicate" || !e.schedule_conflict_at;
 }
 
+/**
+ * Paid-hours summary. "Already paid" and "Remaining unpaid" use only the entries that count
+ * toward the actual-hours total; payments recorded on shifts with an unresolved schedule
+ * conflict are reported separately so they are neither lost nor subtracted from counted hours.
+ */
+export function paidSummaryTotals(
+  entries: readonly Pick<TimesheetEntry, "paid_hours" | "schedule_conflict_at" | "schedule_conflict_reason">[],
+  total: number,
+) {
+  const hours = (list: typeof entries) => list.reduce((n, e) => n + (e.paid_hours != null ? Number(e.paid_hours) : 0), 0);
+  const counted = entries.filter(countsTowardTotals);
+  const conflicted = entries.filter((e) => !!e.schedule_conflict_at && !countsTowardTotals(e));
+  const paid = hours(counted);
+  const conflictPaid = hours(conflicted);
+  return {
+    show: counted.some((e) => e.paid_hours != null) || conflictPaid > 0,
+    paid,
+    remaining: Math.max(0, total - paid),
+    conflictPaid,
+  };
+}
+
 /** Fully paid entries are read-only to caregivers; partial and zero payments stay editable. */
 export function timesheetEntryFullyPaid(entry: Pick<TimesheetEntry, "paid_hours" | "actual_start" | "actual_end">): boolean {
   const paid = Number(entry.paid_hours ?? 0);

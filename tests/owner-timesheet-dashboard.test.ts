@@ -113,3 +113,37 @@ describe("current pay period classification", () => {
     expect(grouped.history.map((item) => item.id)).toEqual(["approved-now"]);
   });
 });
+
+describe("pay period headings", () => {
+  it("labels only the period containing today as current", async () => {
+    const { payPeriodHeading } = await import("@/lib/timesheet-periods");
+    expect(payPeriodHeading({ is_current: true })).toBe("Current pay period");
+    expect(payPeriodHeading({ is_current: false })).toBe("Past pay period");
+    expect(payPeriodHeading({})).toBe("Past pay period");
+    expect(payPeriodHeading({ is_current: false, upcoming: true })).toBe("Upcoming pay period");
+  });
+});
+
+describe("paid summary", () => {
+  const entry = (paid_hours: number | null, schedule_conflict_reason: string | null = null, flagged = false) =>
+    ({ paid_hours, schedule_conflict_reason, schedule_conflict_at: flagged ? "2026-12-16T01:58:29Z" : null });
+
+  it("subtracts only payments on entries that count toward actual hours", async () => {
+    const { paidSummaryTotals } = await import("@/lib/timesheets.functions");
+    // Counted: 10 h worked with 4 h paid. A moved (uncounted) entry carries 9.5 h paid.
+    const summary = paidSummaryTotals([entry(4), entry(null), entry(9.5, "moved", true)], 10);
+    expect(summary).toEqual({ show: true, paid: 4, remaining: 6, conflictPaid: 9.5 });
+  });
+
+  it("discloses a conflict payment even when no counted entry is paid", async () => {
+    const { paidSummaryTotals } = await import("@/lib/timesheets.functions");
+    expect(paidSummaryTotals([entry(null), entry(3, "duplicate_of_finalized", true)], 8)).toEqual({ show: true, paid: 0, remaining: 8, conflictPaid: 3 });
+  });
+
+  it("keeps suspected duplicates counted and ignores removed shifts", async () => {
+    const { paidSummaryTotals } = await import("@/lib/timesheets.functions");
+    expect(paidSummaryTotals([entry(2, "suspected_duplicate", true), entry(5, "excluded")], 8)).toEqual({ show: true, paid: 2, remaining: 6, conflictPaid: 0 });
+    expect(paidSummaryTotals([entry(null), entry(null, "moved", true)], 8).show).toBe(false);
+  });
+});
+

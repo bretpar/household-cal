@@ -39,6 +39,7 @@ import {
   hoursBetween,
   localHours,
   addDaysKey,
+  payPeriodHeading,
 } from "@/lib/timesheet-periods";
 import { MY_TIMESHEET_ACTIONS_KEY } from "@/components/TimesheetSettings";
 import {
@@ -187,9 +188,9 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
     : sheet.status === "draft" && sheet.is_current ? "This pay period is still in progress."
     : sheet.status === "draft" ? "Ready to review and submit." : "";
   return <>
-    <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={!sheet?.is_current ? current : undefined} loading={!sheet}>
+    <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={!sheet?.is_current ? current : undefined} heading={sheet ? payPeriodHeading(sheet) : undefined} loading={!sheet}>
       <dl className="grid grid-cols-2 gap-2"><SummaryStat label="Scheduled hours" value={formatHoursLabel(scheduled)} /><SummaryStat label="Timesheet hours" value={formatHoursLabel(total)} /></dl>
-      <PaidSummary entries={entries} total={total} className="text-xs text-primary-foreground/80" />
+      <PaidSummary entries={sheet?.entries ?? []} total={total} className="text-xs text-primary-foreground/80" />
       <Button className={summaryAction} disabled={!sheet} onClick={() => setReviewing(true)}>Review Timesheet</Button>
     </TimesheetSummaryCard>
     {sheet && <TimesheetReviewModal open={reviewing} onOpenChange={o => { if (!o && !mutation.isPending) setReviewing(false); }} title={familyName} period={compactPeriod(sheet.period_start, sheet.period_end)}

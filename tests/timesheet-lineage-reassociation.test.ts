@@ -11,8 +11,11 @@ import { countedNotificationEntries } from "@/lib/timesheet-notify.server";
 // one-off event, leaving the confirmed entry flagged "moved" (not counted)
 // beside a new unconfirmed entry (counted).
 const dir = new URL("../drizzle/migrations/", import.meta.url);
-const migration = readdirSync(dir).filter(f => f.endsWith("reassociate_timesheet_entries_by_lineage.sql")).sort().pop();
-const refreshSql = readFileSync(new URL(migration ?? "missing.sql", dir), "utf8");
+const find = (suffix: string) => readdirSync(dir).filter(f => f.endsWith(suffix)).sort().pop();
+const migration = find("reassociate_timesheet_entries_by_lineage.sql");
+// Follow-up migration: exclusions follow lineage and automatic flags return to Draft.
+const followUp = find("preserve_timesheet_exclusions_and_restore_auto_flags.sql");
+const refreshSql = [migration, followUp].map(f => readFileSync(new URL(f ?? "missing.sql", dir), "utf8")).join("\n");
 const schemaSql = readFileSync(new URL("./fixtures/timesheet-refresh-schema.sql", import.meta.url), "utf8");
 
 const TZ = "America/Los_Angeles";
@@ -168,5 +171,159 @@ describe("refresh_timesheet_atomic lineage reassociation", () => {
     const rows = await entries(h.sheet);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: h.original, event_id: h.master, occurrence_key: `${h.master}:${DAY}`, schedule_conflict_reason: null });
+  });
+});
+
+describe("explicit exclusions across replacement lineage", () => {
+  const exclude = (id: string) => db.query(
+    "update timesheet_entries set schedule_conflict_reason='excluded', schedule_conflict_at=null, note=null, actual_time_confirmed=false, actual_start=scheduled_start, actual_end=scheduled_end where id=$1", [id]);
+  const NEXT = "2026-12-16T15:15:00Z", NEXT_END = "2026-12-17T01:15:00Z";
+
+  it("ships the follow-up migration", () => { expect(followUp).toBeTruthy(); });
+
+  it("keeps a removed shift excluded when its event is replaced on the same date", async () => {
+    const h = await household();
+    await exclude(h.original);
+    const next = await replacement(h.master, NEXT);
+    await refresh(h, [shift(next, DAY, NEXT, NEXT_END)]);
+    const rows = await entries(h.sheet);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: h.original, event_id: next, occurrence_key: `${next}:${DAY}`, schedule_conflict_reason: "excluded", schedule_conflict_at: null,
+      scheduled_start: NEXT, actual_start: NEXT, actual_time_confirmed: false });
+    expect(countedHours(rows)).toBe(0);
+    // a later refresh keeps it excluded and does not regenerate the shift
+    await refresh(h, [shift(next, DAY, NEXT, NEXT_END)]);
+    expect((await entries(h.sheet)).map(r => [r.id, r.schedule_conflict_reason])).toEqual([[h.original, "excluded"]]);
+    expect((await db.query<{ status: string }>("select status from timesheets where id=$1", [h.sheet])).rows[0]!.status).toBe("draft");
+  });
+
+  it("removes an untouched row that already brought the excluded shift back", async () => {
+    const h = await household();
+    await exclude(h.original);
+    const next = await replacement(h.master, NEXT);
+    await db.query(
+      `insert into timesheet_entries(timesheet_id,family_id,event_id,occurrence_key,work_date,scheduled_start,scheduled_end,actual_start,actual_end)
+       values ($1,$2,$3,$4,$5,$6,$7,$6,$7)`,
+      [h.sheet, h.family, next, `${next}:${DAY}`, DAY, NEXT, NEXT_END]);
+    expect(countedHours(await entries(h.sheet))).toBe(10); // the defect: the removed shift counted again
+    await refresh(h, [shift(next, DAY, NEXT, NEXT_END)]);
+    const rows = await entries(h.sheet);
+    expect(rows.map(r => [r.id, r.schedule_conflict_reason])).toEqual([[h.original, "excluded"]]);
+    expect(countedHours(rows)).toBe(0);
+  });
+
+  it("does not carry an exclusion to a different date or to an ambiguous replacement", async () => {
+    const moved = await household();
+    await exclude(moved.original);
+    const other = await replacement(moved.master, "2026-12-17T16:00:00Z");
+    await refresh(moved, [shift(other, "2026-12-17", "2026-12-17T16:00:00Z", "2026-12-18T01:00:00Z")]);
+    const movedRows = await entries(moved.sheet);
+    expect(movedRows.find(r => r.id === moved.original)).toMatchObject({ event_id: moved.master, work_date: DAY, schedule_conflict_reason: "excluded" });
+    expect(movedRows.find(r => r.id !== moved.original)).toMatchObject({ event_id: other, schedule_conflict_reason: null });
+
+    const two = await household();
+    await exclude(two.original);
+    const morning = await replacement(two.master, "2026-12-16T15:00:00Z");
+    const evening = await replacement(two.master, "2026-12-16T23:00:00Z");
+    await refresh(two, [shift(morning, DAY, "2026-12-16T15:00:00Z", "2026-12-16T20:00:00Z"), shift(evening, DAY, "2026-12-16T23:00:00Z", "2026-12-17T03:00:00Z")]);
+    const twoRows = await entries(two.sheet);
+    expect(twoRows).toHaveLength(3);
+    expect(twoRows.find(r => r.id === two.original)).toMatchObject({ event_id: two.master, schedule_conflict_reason: "excluded" });
+  });
+
+  it("leaves an exclusion on a finalized sheet untouched", async () => {
+    const h = await household();
+    await exclude(h.original);
+    await db.query("update timesheets set status='approved' where id=$1", [h.sheet]);
+    const next = await replacement(h.master, NEXT);
+    await refresh(h, [shift(next, DAY, NEXT, NEXT_END)]);
+    expect(await entries(h.sheet)).toMatchObject([{ id: h.original, event_id: h.master, schedule_conflict_reason: "excluded" }]);
+  });
+});
+
+describe("automatically flagged timesheets return to Draft", () => {
+  const status = async (sheet: string) => (await db.query<{ status: string }>("select status from timesheets where id=$1", [sheet])).rows[0]!.status;
+  const flag = (id: string) => db.query("update timesheet_entries set schedule_conflict_at=now(), schedule_conflict_reason='moved' where id=$1", [id]);
+  const NEXT = "2026-12-16T15:15:00Z", NEXT_END = "2026-12-17T01:15:00Z";
+  /** Sign-in caregiver linked to the member, as resolve_timesheet_conflict_atomic requires. */
+  async function caregiverLogin(h: { family: string; member: string }) {
+    const user = randomUUID();
+    await db.query("insert into family_users(family_id,user_id,role,family_member_id) values ($1,$2,'viewer',$3)", [h.family, user, h.member]);
+    return user;
+  }
+  const resolve = (h: { family: string; member: string; sheet: string }, entry: string, user: string, action: string) =>
+    db.query("select public.resolve_timesheet_conflict_atomic($1,$2,$3,$4,$5,$6)", [h.family, h.sheet, entry, user, h.member, action]);
+  const parentCorrection = (sheet: string, note: string | null) => db.query(
+    `update timesheets set status='needs_correction', submitted_at=now(), snapshot='{"entries":[]}'::jsonb, reviewed_at=now(), reviewed_by=$2, parent_note=$3 where id=$1`,
+    [sheet, randomUUID(), note]);
+
+  it("restores Draft after reconciliation clears the only automatic flag", async () => {
+    const h = await household("needs_correction");
+    await flag(h.original);
+    const id = await replacement(h.master, NEXT);
+    await refresh(h, [shift(id, DAY, NEXT, NEXT_END)]);
+    expect((await entries(h.sheet)).every(r => !r.schedule_conflict_at)).toBe(true);
+    expect(await status(h.sheet)).toBe("draft");
+  });
+
+  it("stays flagged while any conflict remains", async () => {
+    const h = await household("needs_correction");
+    await flag(h.original);
+    // a second confirmed shift whose event disappeared with no replacement
+    const gone = randomUUID();
+    await db.query("insert into events(id,start_at) values ($1,'2026-12-15T16:00:00Z')", [gone]);
+    await db.query(
+      `insert into timesheet_entries(timesheet_id,family_id,event_id,occurrence_key,work_date,scheduled_start,scheduled_end,actual_start,actual_end,actual_time_confirmed)
+       values ($1,$2,$3,$4,'2026-12-15','2026-12-15T16:00:00Z','2026-12-16T00:00:00Z','2026-12-15T16:00:00Z','2026-12-16T00:00:00Z',true)`,
+      [h.sheet, h.family, gone, `${gone}:2026-12-15`]);
+    const id = await replacement(h.master, NEXT);
+    await refresh(h, [shift(id, DAY, NEXT, NEXT_END)]);
+    expect(await status(h.sheet)).toBe("needs_correction");
+  });
+
+  it.each([
+    ["with a note", "Please fix Tuesday"],
+    ["without a note", null],
+  ])("preserves a genuine parent correction request %s", async (_label, note) => {
+    const h = await household();
+    await parentCorrection(h.sheet, note);
+    await flag(h.original);
+    const id = await replacement(h.master, NEXT);
+    await refresh(h, [shift(id, DAY, NEXT, NEXT_END)]);
+    expect((await entries(h.sheet)).every(r => !r.schedule_conflict_at)).toBe(true);
+    expect(await status(h.sheet)).toBe("needs_correction");
+  });
+
+  it.each([
+    ["submission", "submitted_at=now()"],
+    ["review", "reviewed_at=now()"],
+    ["reviewer", `reviewed_by='${randomUUID()}'`],
+    ["parent note", "parent_note='Fix'"],
+    ["snapshot", `snapshot='{}'::jsonb`],
+    ["submission snapshot", `submitted_snapshot='{}'::jsonb`],
+  ])("does not restore a sheet that carries a %s", async (_label, set) => {
+    const h = await household("needs_correction");
+    await db.query(`update timesheets set ${set} where id=$1`, [h.sheet]);
+    await flag(h.original);
+    const id = await replacement(h.master, NEXT);
+    await refresh(h, [shift(id, DAY, NEXT, NEXT_END)]);
+    expect(await status(h.sheet)).toBe("needs_correction");
+  });
+
+  it("restores Draft after the caregiver explicitly resolves the last flag", async () => {
+    for (const action of ["keep", "discard"]) {
+      const h = await household("needs_correction");
+      await flag(h.original);
+      await resolve(h, h.original, await caregiverLogin(h), action);
+      expect(await status(h.sheet)).toBe("draft");
+    }
+  });
+
+  it("keeps a parent correction request after explicit resolution", async () => {
+    const h = await household();
+    await parentCorrection(h.sheet, null);
+    await flag(h.original);
+    await resolve(h, h.original, await caregiverLogin(h), "keep");
+    expect(await status(h.sheet)).toBe("needs_correction");
   });
 });

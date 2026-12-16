@@ -43,6 +43,7 @@ import {
   payPeriodFor,
   DEFAULT_PAY_SETTINGS,
   type PayFrequency,
+  payPeriodHeading,
 } from "@/lib/timesheet-periods";
 import { localDateKey } from "@/lib/google/occurrence";
 import {
@@ -287,7 +288,6 @@ export function OwnerTimesheets({ readOnly = false }: { readOnly?: boolean }) {
           <>
             {current.length ? (
               <section className="space-y-3">
-                <SectionTitle title={current.length > 1 ? "Current pay periods" : "Current pay period"} />
                 <div className={current.length > 1 ? "grid gap-3 md:grid-cols-2" : "space-y-3"}>
                   {current.map((t) => <OwnerPeriodSummary key={t.id} initial={t} sheets={data ?? []} readOnly={readOnly} />)}
                 </div>
@@ -482,9 +482,13 @@ function OwnerPeriodSummary({ initial, sheets, readOnly }: { initial: TimesheetV
   const index = periods.findIndex(t => t.id === sheet.id);
   const previous = periods[index - 1];
   const next = periods[index + 1];
-  return <ReviewCard key={sheet.id} sheet={sheet} readOnly={readOnly} variant="featured"
-    navigation={{ previous: () => { if (previous) setSelectedId(previous.id); }, next: () => { if (next) setSelectedId(next.id); }, previousDisabled: !previous, nextDisabled: !next,
-      current: sheet.id !== initial.id ? () => setSelectedId(initial.id) : undefined }} />;
+  // The heading follows the period being shown, so a past period is never labelled current.
+  return <div className="space-y-3">
+    <SectionTitle title={payPeriodHeading(sheet)} />
+    <ReviewCard key={sheet.id} sheet={sheet} readOnly={readOnly} variant="featured"
+      navigation={{ previous: () => { if (previous) setSelectedId(previous.id); }, next: () => { if (next) setSelectedId(next.id); }, previousDisabled: !previous, nextDisabled: !next,
+        current: sheet.id !== initial.id ? () => setSelectedId(initial.id) : undefined }} />
+  </div>;
 }
 
 function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: { sheet: TimesheetView; readOnly?: boolean; variant?: "card" | "featured" | "row"; navigation?: { previous: () => void; next: () => void; previousDisabled: boolean; nextDisabled: boolean; current?: (() => void) | undefined } }) {
@@ -809,7 +813,7 @@ function OwnerManagedCard({ memberId, name, attention }: { memberId: string; nam
                 className="h-8 rounded-full px-3 text-xs"
                 onClick={() => setOffset(0)}
               >
-                Current Pay Period
+                Go to current period
               </Button>
             </div>
           ) : null}

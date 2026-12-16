@@ -3395,6 +3395,10 @@ export type Database = {
         }
         Returns: string
       }
+      restore_auto_flagged_timesheet: {
+        Args: { _sheet: string }
+        Returns: boolean
+      }
       save_caregiver_google_oauth: {
         Args: {
           _attempt: string

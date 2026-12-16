@@ -9,7 +9,7 @@ CREATE TABLE public.family_users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 CREATE TABLE public.events (id uuid PRIMARY KEY, start_at timestamptz, recurrence_rule text, recurrence_until date, excluded_dates date[] DEFAULT '{}',
   split_from_event_id uuid, split_from_date date, created_at timestamptz DEFAULT now());
 CREATE TABLE public.timesheets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), family_id uuid, family_member_id uuid, caregiver_name text,
-  period_start date, period_end date, status text NOT NULL DEFAULT 'draft', submitted_at timestamptz, reviewed_at timestamptz, closed_at timestamptz, updated_at timestamptz DEFAULT now());
+  period_start date, period_end date, status text NOT NULL DEFAULT 'draft', submitted_at timestamptz, reviewed_at timestamptz, closed_at timestamptz, reviewed_by uuid, parent_note text, snapshot jsonb, submitted_snapshot jsonb, updated_at timestamptz DEFAULT now());
 CREATE TABLE public.timesheet_entries (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), timesheet_id uuid REFERENCES public.timesheets(id) ON DELETE CASCADE,
   family_id uuid, event_id uuid REFERENCES public.events(id) ON DELETE SET NULL, occurrence_key text, work_date date, scheduled_title text,
   scheduled_start timestamptz, scheduled_end timestamptz, actual_start timestamptz, actual_end timestamptz, is_manual boolean NOT NULL DEFAULT false,

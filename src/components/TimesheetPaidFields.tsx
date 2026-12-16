@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { paidSummaryTotals } from "@/lib/timesheets.functions";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,14 +69,15 @@ export function TimesheetPaidFields({ id, state, maxHours }: { id: string; state
 }
 
 /** Summary lines shown only when any paid hours exist. */
-export function PaidSummary({ entries, total, className }: { entries: { paid_hours?: number | null }[]; total: number; className?: string }) {
-  const paid = entries.reduce((n, e) => n + (e.paid_hours != null ? Number(e.paid_hours) : 0), 0);
-  if (!entries.some((e) => e.paid_hours != null)) return null;
+export function PaidSummary({ entries, total, className }: { entries: Parameters<typeof paidSummaryTotals>[0]; total: number; className?: string }) {
+  const { show, paid, remaining, conflictPaid } = paidSummaryTotals(entries, total);
+  if (!show) return null;
   const fmt = (h: number) => `${Math.round(h * 100) / 100} h`;
   return (
     <div className={className ?? "text-xs text-muted-foreground"}>
       <p>Already paid · {fmt(paid)}</p>
-      <p>Remaining unpaid hours · {fmt(Math.max(0, total - paid))}</p>
+      <p>Remaining unpaid hours · {fmt(remaining)}</p>
+      {conflictPaid > 0 ? <p>Paid on shifts with unresolved conflicts · {fmt(conflictPaid)} (not counted above)</p> : null}
     </div>
   );
 }

@@ -15,9 +15,9 @@ export function compactPeriod(start: string, end: string) {
   return `${date(start, true)}–${date(end, start.slice(0, 7) !== end.slice(0, 7))}`;
 }
 
-export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyChange, period, previous, previousDisabled, next, nextDisabled, current, loading, children }: {
+export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyChange, period, previous, previousDisabled, next, nextDisabled, current, heading, loading, children }: {
   familyName: string; families?: { id: string; name: string }[]; familyId?: string; onFamilyChange?: (id: string) => void;
-  period: string; previous: () => void; previousDisabled?: boolean; next: () => void; nextDisabled?: boolean; current?: (() => void) | undefined; loading?: boolean; children: ReactNode;
+  period: string; previous: () => void; previousDisabled?: boolean; next: () => void; nextDisabled?: boolean; current?: (() => void) | undefined; heading?: string | undefined; loading?: boolean; children: ReactNode;
 }) {
   return <div className="bg-summary space-y-2.5 overflow-hidden rounded-3xl p-3.5 text-primary-foreground sm:p-6" aria-busy={loading}>
     <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
@@ -33,7 +33,8 @@ export function TimesheetSummaryCard({ familyName, families, familyId, onFamilyC
           <span className="text-xs font-semibold tabular-nums sm:text-sm">{period || "Loading…"}</span>
           <Button variant="ghost" size="icon" className="size-11 hover:bg-primary-foreground/15 hover:text-primary-foreground" aria-label="Next period" onClick={next} disabled={nextDisabled}><ChevronRight className="size-4" /></Button>
         </div>
-        {current && <Button variant="ghost" size="sm" onClick={current} className="h-7 px-2 text-xs text-primary-foreground/80 hover:bg-primary-foreground/15 hover:text-primary-foreground">Current period</Button>}
+        {heading && <p className="px-2 text-[11px] font-medium text-primary-foreground/80">{heading}</p>}
+        {current && <Button variant="ghost" size="sm" onClick={current} className="h-7 px-2 text-xs text-primary-foreground/80 hover:bg-primary-foreground/15 hover:text-primary-foreground">Go to current period</Button>}
       </div>
     </header>
     {loading ? <div role="status" className="flex min-h-24 items-center justify-center gap-2 text-sm"><span className="size-2 animate-pulse rounded-full bg-primary-foreground motion-reduce:animate-none" />Loading timesheet…</div> : children}

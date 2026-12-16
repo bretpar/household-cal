@@ -68,6 +68,11 @@ export function periodIsCurrent(period: { period_start: string; period_end: stri
   return period.period_start <= todayKey && period.period_end >= todayKey;
 }
 
+/** Heading for the pay period being shown; only the period containing today is "Current". */
+export function payPeriodHeading(period: { is_current?: boolean | undefined; upcoming?: boolean | undefined }): string {
+  return period.is_current ? "Current pay period" : period.upcoming ? "Upcoming pay period" : "Past pay period";
+}
+
 export function eachDateKey(p: PayPeriod): string[] {
   const out: string[] = [];
   for (let k = p.start; k <= p.end; k = addDaysKey(k, 1)) out.push(k);

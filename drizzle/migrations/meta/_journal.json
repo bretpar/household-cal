@@ -694,6 +694,13 @@
       "when": 1797453521561,
       "tag": "0098_reassociate_timesheet_entries_by_lineage",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1797455858259,
+      "tag": "0099_preserve_timesheet_exclusions_and_restore_auto_flags",
+      "breakpoints": true
     }
   ]
 }
