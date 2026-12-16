@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactClock, resolveParentMember, workHourTimeRanges, workHourTimes } from "@/lib/schedule-coverage";
+import { computeScheduleCoverage, confirmedCoverageGaps, coverageSummary, confirmedCoveredDays, compactClock, resolveParentMember, workHourTimeRanges, workHourTimes } from "@/lib/schedule-coverage";
 import type { CoverageInput } from "@/lib/smart-coverage";
 import type { CalendarEvent, CalendarSource, FamilyMember } from "@/lib/family-data";
 import type { ExistingShift, ProposedShift } from "@/lib/schedule-builder";
@@ -95,5 +95,23 @@ describe("parent work badge member resolution", () => {
     const linked = [{ ...sources[0]!, subscription_member_id: "megan" }];
     expect(resolveParentMember("Dad", "brendan-work", linked, members)?.id).toBe("megan");
     expect(resolveParentMember("Dad", null, sources, [members[0]!, { ...members[1]!, initial: "D" }])).toBeUndefined();
+  });
+});
+describe("toolbar coverage summary", () => {
+  it("counts days with coverage gaps", () => {
+    const i = input();
+    expect(coverageSummary(computeScheduleCoverage(i), i.settings)).toEqual({ kind: "gaps", days: Object.keys(gaps(i)).length });
+  });
+  it("reports all covered only when every needed day is covered", () => {
+    const i = input(); i.workEvents = [[event("d", "dad", "10:00", "15:00")], [event("m", "mom", "10:00", "15:00")]]; i.existing = [existing];
+    expect(coverageSummary(computeScheduleCoverage(i), i.settings)).toEqual({ kind: "covered" });
+  });
+  it("is not checked when work calendar data is incomplete", () => {
+    const i = input(); i.settings.parents[1].health = "stale";
+    expect(coverageSummary(computeScheduleCoverage(i), i.settings)).toEqual({ kind: "unchecked" });
+  });
+  it("is not checked when an all-day work event needs review", () => {
+    const i = input(); i.workEvents = [[event("d", "dad", "00:00", "23:59", true)], []];
+    expect(coverageSummary(computeScheduleCoverage(i), i.settings)).toEqual({ kind: "unchecked" });
   });
 });

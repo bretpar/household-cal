@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, CheckCircle2, Undo2, Redo2, ListChecks } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Save, Trash2, LockKeyhole, ShieldCheck, AlertTriangle, CheckCircle2, Undo2, Redo2, ListChecks, ArrowRight, ChevronDown, Wrench, CircleDashed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -10,12 +10,14 @@ import { groupCaregivers } from "@/lib/caregiver-groups";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCalendar } from "@/lib/calendar-store";
 import { getVerifiedMembership } from "@/lib/auth-guard";
 import { ScheduleReviewDialog } from "@/components/ScheduleReviewDialog";
 import { SmartCoverageDialog } from "@/components/SmartCoverageDialog";
 import { suggestionToShift, ignoreSuggestion, setNoCare, parentWorkDays } from "@/lib/smart-coverage";
-import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, compactWorkTime, compactClock, resolveParentMember, workHourTimeRanges } from "@/lib/schedule-coverage";
+import { computeScheduleCoverage, confirmedCoverageGaps, confirmedCoveredDays, coverageSummary, compactWorkTime, compactClock, resolveParentMember, workHourTimeRanges } from "@/lib/schedule-coverage";
 import { cn } from "@/lib/utils";
 import { clampSameDayEnd, endAfterStartChange } from "@/lib/event-duration";
 import { workInputInstant, workInput } from "@/lib/caregiver-timezone";
@@ -176,11 +178,11 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const shownHours = historical ? publishedHours : hoursByCaregiver([...existing.filter(s => !draft.shifts.some(p => represents(p, s)) && !(draft.removals ?? []).filter(x => !data.appliedRemovals.includes(x.id)).some(p => represents(p, s))), ...draft.shifts], month);
   const fmtHours = (h: number) => String(Number(h.toFixed(2)));
   const workDays = useMemo(() => parentWorkDays(month, data.timeZone, data.coverage.settings, data.bundle.events, data.lineage), [data, month]);
-  const { coverageGaps, coveredDays } = useMemo(() => {
+  const { coverageGaps, coveredDays, coverageStatus } = useMemo(() => {
     const settings = data.coverage.settings;
     const result = computeScheduleCoverage({ month, timeZone: data.timeZone, settings, draft, existing, lineage: data.lineage,
       workEvents: [data.bundle.events.filter(e => e.calendar_source_id === settings.parents[0].sourceId), data.bundle.events.filter(e => e.calendar_source_id === settings.parents[1].sourceId)] }, data.publishedEvents, data.appliedRemovals);
-    return { coverageGaps: confirmedCoverageGaps(result, settings, month), coveredDays: confirmedCoveredDays(result, settings) };
+    return { coverageGaps: confirmedCoverageGaps(result, settings, month), coveredDays: confirmedCoveredDays(result, settings), coverageStatus: coverageSummary(result, settings) };
   }, [data, month, draft, existing]);
   // Hover opens the coverage note for mouse users only; taps use the normal click toggle.
   const gapHoverTimer = useRef<number | null>(null);
@@ -256,21 +258,37 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       <div className="flex items-center gap-3"><Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => leave(() => changeMonth(shiftMonth(month, -1)))}><ChevronLeft /></Button>
         <div className="min-w-52 text-center"><h2 className="text-xl font-bold">{labelDate(`${month}-01`, { month: "long", year: "numeric" })}</h2><p className="text-xs text-muted-foreground">{schedulePublicationStatus(draft, existing, dirty || conflict, data.publishedEvents, data.appliedRemovals)}</p></div>
         <Button variant="ghost" size="icon" aria-label="Next month" onClick={() => leave(() => changeMonth(shiftMonth(month, 1)))}><ChevronRight /></Button></div>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" title="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button>
-        <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Redo draft change" title="Redo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.future.length === 0} onClick={() => travelHistory("redo")}><Redo2 className="h-4 w-4" /></Button>
-        {canBuildSchedule(role) && <Button variant="outline" disabled={busy || conflict || historical} onClick={() => setBulkOpen(true)}><ListChecks className="h-4 w-4" />Bulk Edit</Button>}
-        <Button variant="outline" disabled={busy} onClick={() => {
-          if (window.confirm("Clear this draft? Unpublished draft changes will be discarded. Published calendar events will remain unchanged.")) {
-            setEditing(null);
-            setHighlightedShiftId(null);
-            modify({ shifts: [] });
-          }
-        }}>Clear Draft</Button>
-        <Button variant="outline" disabled={busy} onClick={() => setTemplateOpen(true)}>Add from Template</Button>
-        <Button disabled={busy || conflict || (!dirty && revision > 0)} onClick={() => void saveDraft()}><Save className="h-4 w-4" />Save Draft</Button></div>
+      <TooltipProvider delayDuration={300}><div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1">
+          <Tooltip><TooltipTrigger asChild><span><Button variant="outline" size="icon" className="h-9 w-9" aria-label="Undo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.past.length === 0} onClick={() => travelHistory("undo")}><Undo2 className="h-4 w-4" /></Button></span></TooltipTrigger><TooltipContent>Undo</TooltipContent></Tooltip>
+          <Tooltip><TooltipTrigger asChild><span><Button variant="outline" size="icon" className="h-9 w-9" aria-label="Redo draft change" disabled={busy || conflict || reviewOpen || !!editing || templateOpen || coverageOpen || bulkOpen || history.future.length === 0} onClick={() => travelHistory("redo")}><Redo2 className="h-4 w-4" /></Button></span></TooltipTrigger><TooltipContent>Redo</TooltipContent></Tooltip>
+        </div>
+        <DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" className="h-9"><Wrench className="h-4 w-4" />Schedule Tools<ChevronDown className="h-4 w-4 opacity-60" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem disabled={busy} onSelect={() => setTemplateOpen(true)}><Plus className="h-4 w-4" />Add from Template</DropdownMenuItem>
+            {canBuildSchedule(role) && <DropdownMenuItem disabled={busy || conflict || historical} onSelect={() => setBulkOpen(true)}><ListChecks className="h-4 w-4" />Bulk Edit</DropdownMenuItem>}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={busy} className="text-destructive focus:bg-destructive/10 focus:text-destructive" onSelect={() => {
+              if (window.confirm("Clear this draft? Unpublished draft changes will be discarded. Published calendar events will remain unchanged.")) {
+                setEditing(null);
+                setHighlightedShiftId(null);
+                modify({ shifts: [] });
+              }
+            }}><Trash2 className="h-4 w-4" />Clear Draft</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="outline" className="h-9" disabled={busy || conflict || (!dirty && revision > 0)} onClick={() => void saveDraft()}><Save className="h-4 w-4" />Save Draft</Button>
+        <Button className="h-9" disabled={busy} onClick={() => void openReview()}>Review Schedule<ArrowRight className="h-4 w-4" /></Button></div></TooltipProvider>
     </div>
-    <div className="flex flex-wrap items-center justify-between gap-3 text-xs"><div className="flex gap-4"><span className="text-member-sky-ink">● Existing</span><span className="text-member-sage-ink">● New</span><span className="text-member-amber-ink">● Modified</span></div><div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => { setCoverageDate(null); setCoverageOpen(true); }}><ShieldCheck className="h-4 w-4" />Check Coverage</Button><Button variant="outline" disabled={busy} onClick={() => void openReview()}><LockKeyhole className="h-4 w-4" />Review Schedule</Button></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-border px-2.5 py-1">
+        <span role="status" className="flex min-w-0 items-center gap-1.5 font-medium">{coverageStatus.kind === "covered" ? <><CheckCircle2 className="h-4 w-4 shrink-0 text-success" />All childcare needs covered</>
+          : coverageStatus.kind === "gaps" ? <><AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />{coverageStatus.days} {coverageStatus.days === 1 ? "day" : "days"} with coverage gaps</>
+          : <><CircleDashed className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="text-muted-foreground">Coverage not yet checked</span></>}</span>
+        <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={busy} onClick={() => { setCoverageDate(null); setCoverageOpen(true); }}><ShieldCheck className="h-3.5 w-3.5" />{coverageStatus.kind === "unchecked" ? "Check Coverage" : "View Coverage"}</Button>
+      </div>
+      <div className="flex gap-4"><span className="text-member-sky-ink">● Existing</span><span className="text-member-sage-ink">● New</span><span className="text-member-amber-ink">● Modified</span></div>
+    </div>
     {message && <div role="status" className="flex items-center gap-3 text-sm"><p>{message}</p>{conflict && <Button variant="outline" disabled={busy} onClick={() => void reloadSaved()}>Reload saved draft</Button>}</div>}
     {!data.bundle.family?.babysitter_calendar_source_id && <p className="text-sm text-muted-foreground">No Babysitter calendar is selected. Drafts can still be saved.</p>}
     <div className="grid grid-cols-7 border-l border-t border-border">

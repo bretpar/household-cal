@@ -27,6 +27,20 @@ export function confirmedCoverageGaps(result: CoverageResult, settings: Coverage
   return Object.fromEntries(result.days.filter(d => !d.ignoredAllDay && (d.status === "missing" || d.status === "partial") && d.uncovered.length > 0).map(d => [d.date, d]));
 }
 
+export type CoverageSummary = { kind: "unchecked" } | { kind: "gaps"; days: number } | { kind: "covered" };
+
+/**
+ * Toolbar coverage status from the same result and complete-data rule as the
+ * month cells. Days needing review (all-day work) never count as covered.
+ */
+export function coverageSummary(result: CoverageResult, settings: CoverageSettings): CoverageSummary {
+  if (!settings.parents.length || settings.parents.some(p => !p.sourceId || p.health !== "ok")) return { kind: "unchecked" };
+  const days = Object.keys(confirmedCoverageGaps(result, settings)).length;
+  if (days > 0) return { kind: "gaps", days };
+  if (result.days.some(d => d.ignoredAllDay || d.status === "review")) return { kind: "unchecked" };
+  return { kind: "covered" };
+}
+
 /** Inline green checks use the same complete-data rule as the red warnings. */
 export function confirmedCoveredDays(result: CoverageResult, settings: CoverageSettings): Record<string, DayCoverage> {
   if (settings.parents.some(p => !p.sourceId || p.health !== "ok")) return {};
