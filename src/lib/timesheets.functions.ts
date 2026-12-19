@@ -325,12 +325,14 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
     const end = workedEnd(start, s.zonedInstant(data.work_date, data.end, timeZone), data.no_work);
     const note = data.note?.trim() || null;
     const leave = leavePatch(data);
-    const paid = paidPatch(data, start, end, (leave.sick ?? 0) + (leave.pto ?? 0));
+    if (data.paid_hours !== undefined || data.paid_note !== undefined) {
+      throw new Error("Only household owners can change payments");
+    }
     // Locked RPC: household advisory lock + parent row lock before any entry write.
     const { error } = await admin.rpc("save_timesheet_entry_atomic", {
       _family: me.familyId, _sheet: sheet.id, _entry: data.entry_id, _actor: context.userId, _member: me.memberId,
       _work_date: data.work_date, _start: start.toISOString(), _end: end.toISOString(),
-      _note: note, _paid_hours: paid.paid_hours, _paid_note: paid.paid_note,
+      _note: note, _paid_hours: null, _paid_note: null,
       _sick_hours: leave.sick, _pto_hours: leave.pto,
     });
     if (error) throw new Error(error.message);

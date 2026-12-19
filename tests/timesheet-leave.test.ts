@@ -9,7 +9,7 @@ import { caregiverLeavePatch, caregiverPaymentPatch } from "@/lib/caregiver-paym
 // Sick Time / PTO: stored apart from worked hours, per-caregiver on/off, payable = worked + leave.
 const dir = new URL("../drizzle/migrations/", import.meta.url);
 const find = (suffix: string) => readdirSync(dir).filter(f => f.endsWith(suffix)).sort().pop();
-const sql = ["reassociate_timesheet_entries_by_lineage.sql", "preserve_timesheet_exclusions_and_restore_auto_flags.sql", "protect_paid_conflict_resolution.sql", "timesheet_sick_time_and_pto.sql", "protect_paid_manual_entry_deletion.sql"]
+const sql = ["reassociate_timesheet_entries_by_lineage.sql", "preserve_timesheet_exclusions_and_restore_auto_flags.sql", "protect_paid_conflict_resolution.sql", "timesheet_sick_time_and_pto.sql", "protect_paid_manual_entry_deletion.sql", "owner_only_timesheet_payments.sql"]
   .map(f => readFileSync(new URL(find(f) ?? "missing.sql", dir), "utf8")).join("\n");
 const schemaSql = readFileSync(new URL("./fixtures/timesheet-refresh-schema.sql", import.meta.url), "utf8");
 
@@ -106,23 +106,53 @@ describe("Sick Time and PTO on timesheet entries", () => {
     expect(await row(h.entry)).toMatchObject({ sick: 3 });
   });
 
-  it("caps paid hours at payable hours and treats payable as fully paid", async () => {
+  it("caps owner-recorded payments at payable hours and keeps fully paid caregiver locks", async () => {
+    const managed = await household({ sick: true }, false);
+    await expect(ownerSave(managed, { paid: 10 })).rejects.toThrow("Paid hours can't exceed hours worked");
+    await expect(ownerSave(managed, { sick: 2, paid: 12 })).rejects.toThrow("Paid hours can't exceed payable hours");
+    await ownerSave(managed, { sick: 2, paid: 11.5 });
+    expect(await row(managed.entry)).toMatchObject({ sick: 2, paid: 11.5 });
     const h = await household({ sick: true });
-    await expect(save(h, { paid: 10 })).rejects.toThrow("Paid hours can't exceed hours worked");
-    await expect(save(h, { sick: 2, paid: 12 })).rejects.toThrow("Paid hours can't exceed payable hours");
-    // partially paid against payable hours (9.5 worked + 2 sick): still editable
-    await save(h, { sick: 2, paid: 9.5 });
-    await save(h, { sick: 2, paid: 11.5 });
-    // now fully paid: caregiver edits and deletes are refused
-    await expect(save(h, { sick: 1, paid: 10.5 })).rejects.toThrow("Fully paid entries can't be changed by caregivers");
+    await save(h, { sick: 2 });
+    await db.query("update timesheet_entries set paid_hours=11.5 where id=$1", [h.entry]);
+    await expect(save(h, { sick: 3 })).rejects.toThrow("Fully paid entries can't be changed by caregivers");
     await expect(db.query("delete from timesheet_entries where id=$1", [h.entry])).rejects.toThrow("Fully paid entries can't be changed by caregivers");
     expect(await row(h.entry)).toMatchObject({ sick: 2, paid: 11.5 });
   });
 
   it("protects a fully paid full-day leave", async () => {
     const h = await household({ pto: true });
-    await save(h, { end: S, pto: 8, paid: 8 });
-    await expect(save(h, { end: S, pto: 4, paid: 4 })).rejects.toThrow("Fully paid entries can't be changed by caregivers");
+    await save(h, { end: S, pto: 8 });
+    await db.query("update timesheet_entries set paid_hours=8 where id=$1", [h.entry]);
+    await expect(save(h, { end: S, pto: 9 })).rejects.toThrow("Fully paid entries can't be changed by caregivers");
+  });
+
+  it("rejects caregiver payment amounts and notes on existing and new shifts", async () => {
+    const h = await household({ sick: true });
+    for (const entry of [h.entry, null]) {
+      await expect(save(h, { entry, paid: 1 })).rejects.toThrow("Only household owners can change payments");
+      await expect(save(h, { entry, paid: 0 })).rejects.toThrow("Only household owners can change payments");
+      await expect(save(h, { entry, paidNote: "cash" })).rejects.toThrow("Only household owners can change payments");
+    }
+    expect(await row(h.entry)).toMatchObject({ paid: null, sick: 0 });
+    expect((await db.query("select id from timesheet_entries where timesheet_id=$1", [h.sheet])).rows).toHaveLength(1);
+  });
+
+  it("preserves partial payments and notes during caregiver work and leave edits", async () => {
+    const h = await household({ sick: true, pto: true });
+    await db.query("update timesheet_entries set paid_hours=4, paid_note='Owner payment' where id=$1", [h.entry]);
+    await save(h, { sick: 2, pto: 1 });
+    expect(await row(h.entry)).toMatchObject({ paid: 4, worked: 9.5, sick: 2, pto: 1 });
+    expect((await db.query<{ note: string }>("select paid_note as note from timesheet_entries where id=$1", [h.entry])).rows[0]!.note).toBe("Owner payment");
+    await expect(save(h, { end: S, sick: 1 })).rejects.toThrow("Paid hours can't exceed payable hours");
+    expect(await row(h.entry)).toMatchObject({ paid: 4, sick: 2, pto: 1 });
+  });
+
+  it("preserves payment-note-only entries when caregiver payment args are null", async () => {
+    const h = await household();
+    await db.query("update timesheet_entries set paid_note='Owner reference' where id=$1", [h.entry]);
+    await save(h);
+    expect((await db.query<{ note: string }>("select paid_note as note from timesheet_entries where id=$1", [h.entry])).rows[0]!.note).toBe("Owner reference");
   });
 
   it("refuses caregiver deletion with any Sick Time payment but still deletes unpaid leave", async () => {
@@ -131,12 +161,14 @@ describe("Sick Time and PTO on timesheet entries", () => {
     const manualId = async (payment: string) => (await db.query<{ id: string }>(
       `select id from timesheet_entries where timesheet_id=$1 and is_manual and ${payment}`, [h.sheet])).rows[0]!.id;
 
-    await save(h, { entry: null, end: S, sick: 8, paid: 4 });
+    await save(h, { entry: null, end: S, sick: 8 });
+    await db.query("update timesheet_entries set paid_hours=4 where timesheet_id=$1 and is_manual", [h.sheet]);
     const partial = await manualId("paid_hours=4");
     await expect(remove(partial)).rejects.toThrow("Paid shifts can't be removed. Clear the payment first.");
     expect(await row(partial)).toMatchObject({ sick: 8, worked: 0, paid: 4 });
 
-    await save(h, { entry: null, end: S, sick: 8, paidNote: "Paid in cash" });
+    await save(h, { entry: null, end: S, sick: 8 });
+    await db.query("update timesheet_entries set paid_note='Paid in cash' where timesheet_id=$1 and is_manual and paid_hours is null", [h.sheet]);
     await expect(remove(await manualId("paid_note is not null"))).rejects.toThrow("Paid shifts can't be removed");
 
     await save(h, { entry: null, end: S, sick: 8 });

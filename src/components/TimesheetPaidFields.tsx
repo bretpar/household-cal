@@ -24,6 +24,14 @@ export function usePaidState(entry?: { paid_hours?: number | null; paid_note?: s
 
 export type PaidState = ReturnType<typeof usePaidState>;
 
+/** Caregivers see only saved owner payment information, never an editable draft. */
+export function TimesheetPaymentStatus({ entry }: { entry?: { paid_hours?: number | null; paid_note?: string | null } | undefined }) {
+  return <div className="space-y-1 text-xs text-muted-foreground">
+    <p>Already paid · {Math.round(Number(entry?.paid_hours ?? 0) * 100) / 100} h · Owner-managed</p>
+    {entry?.paid_note ? <p>{entry.paid_note}</p> : null}
+  </div>;
+}
+
 export function TimesheetPaidFields({ id, state, maxHours }: { id: string; state: PaidState; maxHours: number }) {
   const max = Math.round(maxHours * 100) / 100;
   const invalid = !state.valid(maxHours);

@@ -58,7 +58,7 @@ export function useLeaveState(entry: LeaveEntry | null | undefined, enabled: Tim
 }
 export type LeaveState = ReturnType<typeof useLeaveState>;
 
-export function TimesheetLeaveFields({ id, state, workedHours, timesMissing }: { id: string; state: LeaveState; workedHours: number; timesMissing?: boolean }) {
+export function TimesheetLeaveFields({ id, state, timesMissing }: { id: string; state: LeaveState; timesMissing?: boolean }) {
   if (!state.visible) return null;
   const field = (key: "sick" | "pto", label: string, value: string, set: (v: string) => void, valid: boolean) => (
     <div className="min-w-0 space-y-1">
@@ -80,7 +80,6 @@ export function TimesheetLeaveFields({ id, state, workedHours, timesMissing }: {
       </label>
       {state.noWork && state.total <= 0 ? <p className="text-xs text-destructive">Add Sick Time or PTO hours for a shift that wasn't worked.</p> : null}
       {timesMissing ? <p className="text-xs text-destructive">Enter the start and end times that were worked.</p> : null}
-      {state.total > 0 ? <p className="text-xs font-semibold">Total payable · {fmt(workedHours + state.total)}</p> : null}
     </div>
   );
 }

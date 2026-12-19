@@ -1,5 +1,6 @@
-import { entryLeaveLabel, LeaveSummary, TimesheetLeaveFields, useLeaveState } from "@/components/TimesheetLeaveFields";
-import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
+import { TimesheetHoursFields } from "@/components/TimesheetHoursFields";
+import { entryLeaveLabel, LeaveSummary, useLeaveState } from "@/components/TimesheetLeaveFields";
+import { PaidSummary, TimesheetPaymentStatus } from "@/components/TimesheetPaidFields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -27,19 +28,14 @@ import {
   writeTimesheetDraft,
   writeTimesheetPeriod,
 } from "@/lib/timesheet-draft-session";
-import { TimeField } from "@/components/TimeField";
 import { useCalendar } from "@/lib/calendar-store";
 
 
 import { timesheetStatusRevalidated } from "@/lib/timesheet-editability";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   formatHoursLabel,
   hoursBetween,
-  localHours,
-  addDaysKey,
   payPeriodHeading,
   flaggedByScheduleConflict,
   SCHEDULE_CONFLICT_NOTE,
@@ -378,9 +374,10 @@ function EntryCard({
     <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} leave={entryLeaveLabel(entry)} onOpen={() => { if (canEditEntry) setEditing(true); else setViewing(true); }} />
     <Dialog open={(editing && canEditEntry) || viewing} onOpenChange={open => { if (!open) close(); }}>
       <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{canEditEntry ? "Edit hours" : "Shift details"}</DialogTitle><DialogDescription>Times are in {tz}.</DialogDescription></DialogHeader>
-        <ShiftDetailsSummary workDate={entry.work_date} tz={tz} adjusted={adjusted} note={entry.note} leave={entryLeaveLabel(entry)}
+        {!editing || !canEditEntry ? <ShiftDetailsSummary workDate={entry.work_date} tz={tz} adjusted={adjusted} note={entry.note} leave={entryLeaveLabel(entry)}
           scheduled={entry.is_manual ? null : { start: entry.scheduled_start, end: entry.scheduled_end, hours: hoursBetween(entry.scheduled_start, entry.scheduled_end) }}
-          actual={entry.is_manual || status === "adjusted" || status === "confirmed" ? { start: entry.actual_start, end: entry.actual_end, hours: hoursBetween(entry.actual_start, entry.actual_end), label: entry.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null} />
+          actual={entry.is_manual || status === "adjusted" || status === "confirmed" ? { start: entry.actual_start, end: entry.actual_end, hours: hoursBetween(entry.actual_start, entry.actual_end), label: entry.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null} /> : !entry.is_manual ? <p className="text-xs text-muted-foreground">Scheduled · {fmtTime(entry.scheduled_start, tz)}–{fmtTime(entry.scheduled_end, tz)}</p> : null}
+        {!editing || !canEditEntry ? <TimesheetPaymentStatus entry={entry} /> : null}
         {editing && canEditEntry && <EntryEditor sheet={sheet} entry={entry} hours={hours} onPreview={onPreview} onDone={() => { setEditing(false); void onSaved(); }} onCancel={close} />}
         {canEditEntry && <RemoveShiftAction canRemoveFromCalendar={false} onRemove={async () => {
           try { await remove({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry.id } }); clearTimesheetDraft(draftKey(sheet.id, entry.id), draftScope); close(); toast.success("Shift removed"); void onSaved(); }
@@ -416,16 +413,15 @@ function EntryEditor({
   const [start, setStart] = useState(draft?.start ?? entry?.actual_start_local ?? "09:00");
   const [end, setEnd] = useState(draft?.end ?? entry?.actual_end_local ?? "17:00");
   const [note, setNote] = useState(draft?.note ?? entry?.note ?? "");
-  const paid = usePaidState(entry, draft?.paid);
   const leave = useLeaveState(entry, sheet.leave, draft?.leave);
   // Session-only draft so a trip to Calendar keeps unsaved values; never saved.
   useEffect(() => {
-    writeTimesheetDraft(key, { date, start, end, note, paid: { on: paid.on, hours: paid.hours, note: paid.note }, leave: { sick: leave.sick, pto: leave.pto, noWork: leave.noWork } }, draftScope);
-  }, [key, date, start, end, note, paid.on, paid.hours, paid.note, leave.sick, leave.pto, leave.noWork]);
+    writeTimesheetDraft(key, { date, start, end, note, leave: { sick: leave.sick, pto: leave.pto, noWork: leave.noWork } }, draftScope);
+  }, [key, date, start, end, note, leave.sick, leave.pto, leave.noWork]);
   const cancel = () => { clearTimesheetDraft(key, draftScope); onCancel(); };
   const [busy, setBusy] = useState(false);
   const live = leave.worked(start, end);
-  const dirty = !entry || start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty || leave.dirty;
+  const dirty = !entry || start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || leave.dirty;
   useEffect(() => {
     onPreview(live);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -434,36 +430,19 @@ function EntryEditor({
     <div className="min-w-0 space-y-3">
       {!entry ? <div className="flex items-center justify-between gap-2 text-sm">
         <p className="min-w-0 truncate font-bold">Add missing shift</p>
-        <p className="shrink-0 font-semibold">{formatHoursLabel(hours ?? live)}</p>
       </div> : null}
-      <fieldset className="min-w-0 space-y-2"><legend className="text-sm font-semibold">Actual start</legend>
-        <div className="grid min-w-0 grid-cols-1 gap-2 min-[380px]:grid-cols-2">
-          <div className="min-w-0 space-y-1"><Label htmlFor={`ts-date-${entry?.id ?? "new"}`} className="text-xs">Date</Label><Input id={`ts-date-${entry?.id ?? "new"}`} type="date" className="block w-full min-w-0 max-w-full appearance-none" readOnly={Boolean(entry)} min={sheet.period_start} max={sheet.period_end} value={date} onChange={e => setDate(e.target.value)} /></div>
-          <div className="min-w-0 space-y-1"><Label htmlFor={`ts-start-${entry?.id ?? "new"}`} className="text-xs">Time</Label><TimeField id={`ts-start-${entry?.id ?? "new"}`} value={start} onChange={setStart} /></div>
-        </div>
-      </fieldset>
-      <fieldset className="min-w-0 space-y-2"><legend className="text-sm font-semibold">Actual end</legend>
-        <div className="grid min-w-0 grid-cols-1 gap-2 min-[380px]:grid-cols-2">
-          <div className="min-w-0 space-y-1"><Label htmlFor={`ts-end-date-${entry?.id ?? "new"}`} className="text-xs">Date</Label><Input id={`ts-end-date-${entry?.id ?? "new"}`} type="date" className="block w-full min-w-0 max-w-full appearance-none" readOnly value={date && end <= start ? addDaysKey(date, 1) : date} /></div>
-          <div className="min-w-0 space-y-1"><Label htmlFor={`ts-end-${entry?.id ?? "new"}`} className="text-xs">Time</Label><TimeField id={`ts-end-${entry?.id ?? "new"}`} value={end} onChange={setEnd} /></div>
-        </div>
-      </fieldset>
-      <p className="text-sm font-semibold">Actual hours · {formatHoursLabel(live)}</p>
-      <div className="space-y-1">
-        <Label htmlFor={`ts-note-${entry?.id ?? "new"}`} className="text-xs">Add note (optional)</Label>
-        <Input id={`ts-note-${entry?.id ?? "new"}`} className="w-full" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      </div>
-      <TimesheetLeaveFields id={entry?.id ?? "new"} state={leave} workedHours={live} timesMissing={leave.timesMissing(start, end)} />
-      <TimesheetPaidFields id={entry?.id ?? "new"} state={paid} maxHours={live + leave.total} />
-      <p className="text-xs text-muted-foreground">{leave.noWork ? "The times above are ignored for a shift that wasn't worked." : "An end time before the start counts as overnight."}</p>
+      <TimesheetHoursFields id={entry?.id ?? "new"} date={date} setDate={setDate} dateEditable={!entry}
+        minDate={sheet.period_start} maxDate={sheet.period_end} start={start} setStart={setStart} end={end} setEnd={setEnd}
+        note={note} setNote={setNote} leave={leave} />
+      <TimesheetPaymentStatus entry={entry} />
       <div className={entry && !dirty ? "" : "grid grid-cols-2 gap-2"}>
         <Button variant="outline" className={entry && !dirty ? "w-full" : undefined} onClick={cancel} disabled={busy}>Cancel</Button>
         {!entry || dirty ? <Button
-          disabled={busy || !dirty || !start || !end || !date || !leave.valid || leave.timesMissing(start, end) || !paid.valid(live + leave.total)}
+          disabled={busy || !dirty || !start || !end || !date || !leave.valid || leave.timesMissing(start, end)}
           onClick={async () => {
             setBusy(true);
             try {
-              await save({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: date, start, end, note: note || null, ...paid.payload(), ...leave.payload() } });
+              await save({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: date, start, end, note: note || null, ...leave.payload() } });
               clearTimesheetDraft(key, draftScope);
               await onDone();
             } catch (e) {

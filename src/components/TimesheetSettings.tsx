@@ -1,4 +1,5 @@
-import { entryLeaveLabel, LeaveSummary, TimesheetLeaveFields, useLeaveState } from "@/components/TimesheetLeaveFields";
+import { TimesheetHoursFields } from "@/components/TimesheetHoursFields";
+import { entryLeaveLabel, LeaveSummary, useLeaveState } from "@/components/TimesheetLeaveFields";
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
@@ -27,7 +28,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { TimeField } from "@/components/TimeField";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -699,18 +699,9 @@ function OwnerEntryEditor({ sheet, entry, onSaved }: { sheet: TimesheetView; ent
     <div className="space-y-2.5 rounded-xl border border-primary/40 p-3">
       <div className="flex justify-between gap-2">
         <span className="font-semibold">{fmtDate(entry.work_date)}</span>
-        <span>{formatDisplayHours(worked)}</span>
       </div>
-      <div className="space-y-1">
-        <Label className="text-xs">Actual</Label>
-        <div className="time-row grid min-w-0 grid-cols-1 items-center gap-2 min-[340px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          <TimeField id={`os-${entry.id}`} value={start} onChange={setStart} />
-          <span className="hidden text-muted-foreground min-[340px]:block" aria-hidden>→</span>
-          <TimeField id={`oe-${entry.id}`} value={end} onChange={setEnd} />
-        </div>
-      </div>
-      <Input aria-label="Note" placeholder="Note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      <TimesheetLeaveFields id={`o-${entry.id}`} state={leave} workedHours={worked} timesMissing={leave.timesMissing(start, end)} />
+      <TimesheetHoursFields id={`o-${entry.id}`} date={entry.work_date} minDate={sheet.period_start} maxDate={sheet.period_end}
+        start={start} setStart={setStart} end={end} setEnd={setEnd} note={note} setNote={setNote} leave={leave} />
       <TimesheetPaidFields id={`o-${entry.id}`} state={paid} maxHours={worked + leave.total} />
       {dirty ? <div className="grid grid-cols-2 gap-2"><Button
         size="sm"
@@ -923,32 +914,12 @@ function ManagedEntryEditor({
   const idp = entry?.id ?? "new";
   return (
     <div className="space-y-2.5 rounded-xl border border-primary/40 p-3">
-      {entry ? (
-        <div className="flex justify-between gap-2">
-          <span className="font-semibold">{fmtDate(entry.work_date)}</span>
-          <span>{start && end ? formatDisplayHours(liveHours) : ""}</span>
-        </div>
-      ) : (
-        <div className="space-y-1">
-          <Label htmlFor={`md-${idp}`} className="text-xs">Date</Label>
-          <Input id={`md-${idp}`} type="date" min={sheet.period_start} max={sheet.period_end} value={date} onChange={(e) => setDate(e.target.value)} />
-        </div>
-      )}
-      {entry && !entry.is_manual ? (
-        <p className="text-xs text-muted-foreground">
-          Scheduled · {fmtTime(entry.scheduled_start, sheet.time_zone)}–{fmtTime(entry.scheduled_end, sheet.time_zone)}
-        </p>
-      ) : null}
-      <div className="space-y-1">
-        <Label className="text-xs">Actual</Label>
-        <div className="time-row grid min-w-0 grid-cols-1 items-center gap-2 min-[340px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          <TimeField id={`ms-${idp}`} value={start} onChange={setStart} />
-          <span className="hidden text-muted-foreground min-[340px]:block" aria-hidden>→</span>
-          <TimeField id={`me-${idp}`} value={end} onChange={setEnd} />
-        </div>
-      </div>
-      <Input aria-label="Add note (optional)" placeholder="Add note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      <TimesheetLeaveFields id={`m-${idp}`} state={leave} workedHours={liveHours} timesMissing={leave.timesMissing(start, end)} />
+      {entry && !entry.is_manual ? <p className="text-xs text-muted-foreground">
+        Scheduled · {fmtTime(entry.scheduled_start, sheet.time_zone)}–{fmtTime(entry.scheduled_end, sheet.time_zone)}
+      </p> : null}
+      <TimesheetHoursFields id={`m-${idp}`} date={date} setDate={setDate} dateEditable={!entry}
+        minDate={sheet.period_start} maxDate={sheet.period_end} start={start} setStart={setStart} end={end} setEnd={setEnd}
+        note={note} setNote={setNote} leave={leave} />
       <TimesheetPaidFields id={`m-${idp}`} state={paid} maxHours={liveHours + leave.total} />
       <div className={entry?.is_manual && dirty ? "grid grid-cols-2 gap-2" : ""}>
         {dirty ? <Button

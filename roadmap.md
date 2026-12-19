@@ -115,3 +115,8 @@
 - [x] Fence deletion cleanup, retries and finalization to the committed attempt.
 - [x] Durable Apple authorization-code storage, revocation retries and manual fallback.
 - [x] Validate production Apple gate configuration without enabling it; run focused checks and commit.
+
+## Compact Edit Hours
+- [x] Compact all household owner/caregiver hour editors and consolidate live totals.
+- [x] Enforce owner-only payments while preserving saved payments and deletion locks.
+- [x] Run focused regressions and compilation; commit without browser QA or publication.

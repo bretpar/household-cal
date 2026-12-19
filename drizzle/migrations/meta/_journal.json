@@ -722,6 +722,13 @@
       "when": 1797656743726,
       "tag": "0102_protect_paid_manual_entry_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1797717732628,
+      "tag": "0103_owner_only_timesheet_payments",
+      "breakpoints": true
     }
   ]
 }
