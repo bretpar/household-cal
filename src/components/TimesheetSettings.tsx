@@ -710,7 +710,7 @@ function OwnerEntryEditor({ sheet, entry, onSaved }: { sheet: TimesheetView; ent
         </div>
       </div>
       <Input aria-label="Note" placeholder="Note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      <TimesheetLeaveFields id={`o-${entry.id}`} state={leave} workedHours={worked} />
+      <TimesheetLeaveFields id={`o-${entry.id}`} state={leave} workedHours={worked} timesMissing={leave.timesMissing(start, end)} />
       <TimesheetPaidFields id={`o-${entry.id}`} state={paid} maxHours={worked + leave.total} />
       {dirty ? <div className="grid grid-cols-2 gap-2"><Button
         size="sm"
@@ -722,7 +722,7 @@ function OwnerEntryEditor({ sheet, entry, onSaved }: { sheet: TimesheetView; ent
       </Button><Button
         size="sm"
         variant="outline"
-        disabled={busy || !dirty || !start || !end || !leave.valid || !paid.valid(worked + leave.total)}
+        disabled={busy || !dirty || !start || !end || !leave.valid || leave.timesMissing(start, end) || !paid.valid(worked + leave.total)}
         onClick={async () => {
           setBusy(true);
           try {
@@ -948,14 +948,14 @@ function ManagedEntryEditor({
         </div>
       </div>
       <Input aria-label="Add note (optional)" placeholder="Add note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      <TimesheetLeaveFields id={`m-${idp}`} state={leave} workedHours={liveHours} />
+      <TimesheetLeaveFields id={`m-${idp}`} state={leave} workedHours={liveHours} timesMissing={leave.timesMissing(start, end)} />
       <TimesheetPaidFields id={`m-${idp}`} state={paid} maxHours={liveHours + leave.total} />
       <div className={entry?.is_manual && dirty ? "grid grid-cols-2 gap-2" : ""}>
         {dirty ? <Button
           size="sm"
           variant={entry ? "outline" : "default"}
           className="w-full"
-          disabled={busy || !start || !end || !date || !leave.valid || !paid.valid(liveHours + leave.total)}
+          disabled={busy || !start || !end || !date || !leave.valid || leave.timesMissing(start, end) || !paid.valid(liveHours + leave.total)}
           onClick={() =>
             void run(
               () => save({ data: { timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: entry?.work_date ?? date, start, end, note: note || null, ...paid.payload(), ...leave.payload() } }),

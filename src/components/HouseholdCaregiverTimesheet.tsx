@@ -453,13 +453,13 @@ function EntryEditor({
         <Label htmlFor={`ts-note-${entry?.id ?? "new"}`} className="text-xs">Add note (optional)</Label>
         <Input id={`ts-note-${entry?.id ?? "new"}`} className="w-full" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </div>
-      <TimesheetLeaveFields id={entry?.id ?? "new"} state={leave} workedHours={live} />
+      <TimesheetLeaveFields id={entry?.id ?? "new"} state={leave} workedHours={live} timesMissing={leave.timesMissing(start, end)} />
       <TimesheetPaidFields id={entry?.id ?? "new"} state={paid} maxHours={live + leave.total} />
       <p className="text-xs text-muted-foreground">{leave.noWork ? "The times above are ignored for a shift that wasn't worked." : "An end time before the start counts as overnight."}</p>
       <div className={entry && !dirty ? "" : "grid grid-cols-2 gap-2"}>
         <Button variant="outline" className={entry && !dirty ? "w-full" : undefined} onClick={cancel} disabled={busy}>Cancel</Button>
         {!entry || dirty ? <Button
-          disabled={busy || !dirty || !start || !end || !date || !leave.valid || !paid.valid(live + leave.total)}
+          disabled={busy || !dirty || !start || !end || !date || !leave.valid || leave.timesMissing(start, end) || !paid.valid(live + leave.total)}
           onClick={async () => {
             setBusy(true);
             try {

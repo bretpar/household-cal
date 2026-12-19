@@ -195,3 +195,14 @@ describe("leave totals in emails, PDFs and settings", () => {
     expect(caregiverPaymentPatch({ id: "m", caregiver_payment_type: "paid" })).toEqual({ caregiver_payment_type: "paid" });
   });
 });
+
+describe("un-ticking a saved full-day leave", () => {
+  it("requires real worked times instead of saving a 24-hour shift", async () => {
+    const { leaveTimesMissing } = await import("@/components/TimesheetLeaveFields");
+    expect(leaveTimesMissing(true, true, "07:00", "07:00")).toBe(false);
+    expect(leaveTimesMissing(true, false, "07:00", "07:00")).toBe(true);
+    expect(leaveTimesMissing(true, false, "07:00", "15:00")).toBe(false);
+    expect(leaveTimesMissing(true, false, "22:00", "06:00")).toBe(false);
+    expect(leaveTimesMissing(false, false, "07:00", "07:00")).toBe(false);
+  });
+});

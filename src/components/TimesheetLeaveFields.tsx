@@ -19,6 +19,9 @@ export function entryLeaveLabel(e: Pick<TimesheetEntry, "sick_hours" | "pto_hour
   return parts.length ? parts.join(" · ") : null;
 }
 
+/** True when a saved full-day leave was un-ticked but its (equal) times were left unchanged. Overnight times stay valid. */
+export const leaveTimesMissing = (wasNoWork: boolean, noWork: boolean, start: string, end: string) => wasNoWork && !noWork && start === end;
+
 /**
  * Editor state for optional leave hours. A type is offered when the Owner turned it on for
  * the caregiver; hours already recorded stay visible (and may only shrink) after it is turned off.
@@ -41,6 +44,8 @@ export function useLeaveState(entry: LeaveEntry | null | undefined, enabled: Tim
     visible: showSick || showPto,
     dirty: parse(sick) !== parse(initSick) || parse(pto) !== parse(initPto) || offNoWork !== initNoWork,
     valid: sickValid && ptoValid && (!offNoWork || total > 0),
+    /** A saved full-day leave loads with equal start and end; un-ticking it needs real worked times, not a 24-hour shift. */
+    timesMissing: (start: string, end: string) => leaveTimesMissing(initNoWork, offNoWork, start, end),
     /** Worked hours for the local time inputs; zero for a shift that was not worked. */
     worked: (start: string, end: string) => (offNoWork ? 0 : start && end ? localHours(start, end) : 0),
     payload: () => ({
@@ -53,7 +58,7 @@ export function useLeaveState(entry: LeaveEntry | null | undefined, enabled: Tim
 }
 export type LeaveState = ReturnType<typeof useLeaveState>;
 
-export function TimesheetLeaveFields({ id, state, workedHours }: { id: string; state: LeaveState; workedHours: number }) {
+export function TimesheetLeaveFields({ id, state, workedHours, timesMissing }: { id: string; state: LeaveState; workedHours: number; timesMissing?: boolean }) {
   if (!state.visible) return null;
   const field = (key: "sick" | "pto", label: string, value: string, set: (v: string) => void, valid: boolean) => (
     <div className="min-w-0 space-y-1">
@@ -74,6 +79,7 @@ export function TimesheetLeaveFields({ id, state, workedHours }: { id: string; s
         Did not work this shift (full-day leave)
       </label>
       {state.noWork && state.total <= 0 ? <p className="text-xs text-destructive">Add Sick Time or PTO hours for a shift that wasn't worked.</p> : null}
+      {timesMissing ? <p className="text-xs text-destructive">Enter the start and end times that were worked.</p> : null}
       {state.total > 0 ? <p className="text-xs font-semibold">Total payable · {fmt(workedHours + state.total)}</p> : null}
     </div>
   );
