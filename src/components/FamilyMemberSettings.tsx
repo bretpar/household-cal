@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { groupCaregivers } from "@/lib/caregiver-groups";
+import { caregiverLeavePatch } from "@/lib/caregiver-payment";
 import { Switch } from "@/components/ui/switch";
 import { runGuardedMutation } from "@/lib/async-submit";
 import { FAMILY_BUNDLE_KEY, useCalendar } from "@/lib/calendar-store";
@@ -74,7 +75,8 @@ interface Draft {
   timesheetsOverridden: boolean;
   sick_time_enabled: boolean;
   pto_enabled: boolean;
-  leaveChanged: boolean;
+  sickTimeChanged: boolean;
+  ptoChanged: boolean;
 }
 
 function draftFrom(member: FamilyMember | null, leave?: { sick_time_enabled?: boolean; pto_enabled?: boolean }): Draft {
@@ -91,7 +93,8 @@ function draftFrom(member: FamilyMember | null, leave?: { sick_time_enabled?: bo
     timesheetsOverridden: false,
     sick_time_enabled: leave?.sick_time_enabled === true,
     pto_enabled: leave?.pto_enabled === true,
-    leaveChanged: false,
+    sickTimeChanged: false,
+    ptoChanged: false,
   };
 }
 
@@ -246,13 +249,17 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
       setBusy,
       perform: async () => {
         if (!draft) return;
-        const { timesheetsOverridden, caregiver_payment_type, timesheets_enabled, sick_time_enabled, pto_enabled, leaveChanged, ...memberDraft } = draft;
+        const { timesheetsOverridden, caregiver_payment_type, timesheets_enabled, sick_time_enabled, pto_enabled, sickTimeChanged, ptoChanged, ...memberDraft } = draft;
+        const leave = caregiverLeavePatch(
+          { sick_time_enabled, pto_enabled, sickTimeChanged, ptoChanged },
+          !draft.id || shiftQuery.data !== undefined,
+        );
         await save({ data: {
           ...memberDraft,
           ...(draft.role === "caregiver" ? {
             caregiver_payment_type,
             ...(!draft.id || timesheetsOverridden ? { timesheets_enabled } : {}),
-            ...(leaveChanged ? { sick_time_enabled, pto_enabled } : {}),
+            ...leave,
           } : {}),
         } });
         await refresh();
@@ -388,7 +395,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
               <p className="text-sm text-muted-foreground">
                 {hasAccess(managed) ? `Connected${loginEmail(managed) ? ` · ${loginEmail(managed)}` : ""}` : pendingInviteFor(managed) ? "Invitation pending" : "No account — can still be scheduled"}
               </p>
-              <ManageAction onClick={() => openFrom(() => setDraft(draftFrom(managed, leaveOf(managed))))}>Edit name, color & caregiver type</ManageAction>
+              <ManageAction disabled={shiftQuery.isPending} onClick={() => openFrom(() => setDraft(draftFrom(managed, leaveOf(managed))))}>Edit name, color & caregiver type</ManageAction>
               {accessMembership(managed) ? null : (
                 <ManageAction onClick={() => openFrom(() => setGiveAccess(managed))}>
                   {pendingInviteFor(managed) ? "Resend sign-in invitation" : "Give sign-in access"}
@@ -634,11 +641,11 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
                   <p className="text-xs text-muted-foreground">Paid leave this caregiver can record on a timesheet.</p>
                   <div className="flex items-center justify-between">
                     <Label htmlFor="caregiver-sick-time" className="font-semibold">Sick Time</Label>
-                    <Switch id="caregiver-sick-time" checked={draft.sick_time_enabled} onCheckedChange={(on) => setDraft((previous) => previous ? { ...previous, sick_time_enabled: on, leaveChanged: true } : previous)} />
+                    <Switch id="caregiver-sick-time" disabled={!!draft.id && !shiftQuery.data} checked={draft.sick_time_enabled} onCheckedChange={(on) => setDraft((previous) => previous ? { ...previous, sick_time_enabled: on, sickTimeChanged: true } : previous)} />
                   </div>
                   <div className="flex items-center justify-between">
                     <Label htmlFor="caregiver-pto" className="font-semibold">PTO</Label>
-                    <Switch id="caregiver-pto" checked={draft.pto_enabled} onCheckedChange={(on) => setDraft((previous) => previous ? { ...previous, pto_enabled: on, leaveChanged: true } : previous)} />
+                    <Switch id="caregiver-pto" disabled={!!draft.id && !shiftQuery.data} checked={draft.pto_enabled} onCheckedChange={(on) => setDraft((previous) => previous ? { ...previous, pto_enabled: on, ptoChanged: true } : previous)} />
                   </div>
                 </div> : null}
               </> : null}
@@ -672,7 +679,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
             <Button
               className="h-11 rounded-full px-6 font-bold"
               onClick={() => void submit()}
-              disabled={busy}
+              disabled={busy || (draft !== null && draft.role === "caregiver" && !!draft.id && shiftQuery.isPending)}
             >
               {busy ? "Saving…" : "Save"}
             </Button>
@@ -907,9 +914,9 @@ function ManageGroup({ title, children }: { title: string; children: React.React
   );
 }
 
-function ManageAction({ onClick, destructive, children }: { onClick: () => void; destructive?: boolean; children: React.ReactNode }) {
+function ManageAction({ onClick, disabled, destructive, children }: { onClick: () => void; disabled?: boolean; destructive?: boolean; children: React.ReactNode }) {
   return (
-    <Button type="button" variant="outline" onClick={onClick} className={cn("h-10 w-full justify-start rounded-xl", destructive && "text-destructive")}>
+    <Button type="button" variant="outline" onClick={onClick} disabled={disabled} className={cn("h-10 w-full justify-start rounded-xl", destructive && "text-destructive")}>
       {children}
     </Button>
   );

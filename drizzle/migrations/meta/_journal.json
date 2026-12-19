@@ -715,6 +715,13 @@
       "when": 1797655629019,
       "tag": "0101_timesheet_sick_time_and_pto",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797656743726,
+      "tag": "0102_protect_paid_manual_entry_deletion",
+      "breakpoints": true
     }
   ]
 }

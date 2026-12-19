@@ -1,5 +1,21 @@
 export type CaregiverPaymentType = "paid" | "unpaid";
 
+/** Only deliberately changed leave switches are saved; an unloaded setting is never overwritten. */
+export function caregiverLeavePatch(input: {
+  sick_time_enabled: boolean;
+  pto_enabled: boolean;
+  sickTimeChanged: boolean;
+  ptoChanged: boolean;
+}, settingsLoaded: boolean): { sick_time_enabled?: boolean; pto_enabled?: boolean } {
+  if (!settingsLoaded && (input.sickTimeChanged || input.ptoChanged)) {
+    throw new Error("Leave settings are still loading. Wait for them to finish before saving.");
+  }
+  const patch: { sick_time_enabled?: boolean; pto_enabled?: boolean } = {};
+  if (input.sickTimeChanged) patch.sick_time_enabled = input.sick_time_enabled;
+  if (input.ptoChanged) patch.pto_enabled = input.pto_enabled;
+  return patch;
+}
+
 /** Classification is descriptive; only new records receive a Timesheets default. */
 export function caregiverPaymentPatch(input: {
   id?: string | null;

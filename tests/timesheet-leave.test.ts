@@ -4,12 +4,12 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { leaveEmailTotals } from "@/lib/timesheet-notify.server";
 import { timesheetDocTotals, timesheetSummary, type TimesheetDoc } from "@/lib/caregiver-timesheet-pdf";
-import { caregiverPaymentPatch } from "@/lib/caregiver-payment";
+import { caregiverLeavePatch, caregiverPaymentPatch } from "@/lib/caregiver-payment";
 
 // Sick Time / PTO: stored apart from worked hours, per-caregiver on/off, payable = worked + leave.
 const dir = new URL("../drizzle/migrations/", import.meta.url);
 const find = (suffix: string) => readdirSync(dir).filter(f => f.endsWith(suffix)).sort().pop();
-const sql = ["reassociate_timesheet_entries_by_lineage.sql", "preserve_timesheet_exclusions_and_restore_auto_flags.sql", "protect_paid_conflict_resolution.sql", "timesheet_sick_time_and_pto.sql"]
+const sql = ["reassociate_timesheet_entries_by_lineage.sql", "preserve_timesheet_exclusions_and_restore_auto_flags.sql", "protect_paid_conflict_resolution.sql", "timesheet_sick_time_and_pto.sql", "protect_paid_manual_entry_deletion.sql"]
   .map(f => readFileSync(new URL(find(f) ?? "missing.sql", dir), "utf8")).join("\n");
 const schemaSql = readFileSync(new URL("./fixtures/timesheet-refresh-schema.sql", import.meta.url), "utf8");
 
@@ -43,13 +43,13 @@ async function household(leave: { sick?: boolean; pto?: boolean } = {}, signIn =
   return { family, member, master, sheet, entry, caregiver, owner };
 }
 type H = Awaited<ReturnType<typeof household>>;
-type Opt = { entry?: string | null; start?: string; end?: string; paid?: number | null; sick?: number | null; pto?: number | null };
+type Opt = { entry?: string | null; start?: string; end?: string; paid?: number | null; paidNote?: string | null; sick?: number | null; pto?: number | null };
 const save = (h: H, o: Opt = {}) => db.query(
   "select public.save_timesheet_entry_atomic($1,$2,$3,$4,$5,$6::date,$7::timestamptz,$8::timestamptz,$9,$10,$11,$12,$13)",
-  [h.family, h.sheet, o.entry === undefined ? h.entry : o.entry, h.caregiver, h.member, DAY, o.start ?? S, o.end ?? E, null, o.paid ?? null, null, o.sick ?? null, o.pto ?? null]);
+  [h.family, h.sheet, o.entry === undefined ? h.entry : o.entry, h.caregiver, h.member, DAY, o.start ?? S, o.end ?? E, null, o.paid ?? null, o.paidNote ?? null, o.sick ?? null, o.pto ?? null]);
 const ownerSave = (h: H, o: Opt = {}) => db.query(
   "select public.owner_save_managed_entry_atomic($1,$2,$3,$4,$5::date,$6::timestamptz,$7::timestamptz,$8,$9,$10,$11,$12)",
-  [h.family, h.sheet, o.entry === undefined ? h.entry : o.entry, h.owner, DAY, o.start ?? S, o.end ?? E, null, o.paid ?? null, null, o.sick ?? null, o.pto ?? null]);
+  [h.family, h.sheet, o.entry === undefined ? h.entry : o.entry, h.owner, DAY, o.start ?? S, o.end ?? E, null, o.paid ?? null, o.paidNote ?? null, o.sick ?? null, o.pto ?? null]);
 const correct = (h: H, patch: Record<string, unknown>) =>
   db.query("select public.correct_timesheet_entry_atomic($1,$2,$3,$4,$5::jsonb)", [h.family, h.sheet, h.entry, h.owner, JSON.stringify({ actual_start: S, actual_end: E, note: null, ...patch })]);
 const row = async (id: string) => (await db.query<{ sick: number; pto: number; worked: number; paid: number | null; confirmed: boolean; event_id: string | null }>(
@@ -125,6 +125,46 @@ describe("Sick Time and PTO on timesheet entries", () => {
     await expect(save(h, { end: S, pto: 4, paid: 4 })).rejects.toThrow("Fully paid entries can't be changed by caregivers");
   });
 
+  it("refuses caregiver deletion with any Sick Time payment but still deletes unpaid leave", async () => {
+    const h = await household({ sick: true });
+    const remove = (id: string) => db.query("select public.delete_timesheet_entry_atomic($1,$2,$3,$4,$5)", [h.family, h.sheet, id, h.caregiver, h.member]);
+    const manualId = async (payment: string) => (await db.query<{ id: string }>(
+      `select id from timesheet_entries where timesheet_id=$1 and is_manual and ${payment}`, [h.sheet])).rows[0]!.id;
+
+    await save(h, { entry: null, end: S, sick: 8, paid: 4 });
+    const partial = await manualId("paid_hours=4");
+    await expect(remove(partial)).rejects.toThrow("Paid shifts can't be removed. Clear the payment first.");
+    expect(await row(partial)).toMatchObject({ sick: 8, worked: 0, paid: 4 });
+
+    await save(h, { entry: null, end: S, sick: 8, paidNote: "Paid in cash" });
+    await expect(remove(await manualId("paid_note is not null"))).rejects.toThrow("Paid shifts can't be removed");
+
+    await save(h, { entry: null, end: S, sick: 8 });
+    const unpaid = await manualId("paid_hours is null and paid_note is null");
+    await remove(unpaid);
+    expect((await db.query("select 1 from timesheet_entries where id=$1", [unpaid])).rows).toHaveLength(0);
+  });
+
+  it("refuses owner deletion with any PTO payment but still deletes unpaid leave", async () => {
+    const h = await household({ pto: true }, false);
+    const remove = (id: string) => db.query("select public.owner_delete_managed_entry_atomic($1,$2,$3,$4)", [h.family, h.sheet, id, h.owner]);
+    const manualId = async (payment: string) => (await db.query<{ id: string }>(
+      `select id from timesheet_entries where timesheet_id=$1 and is_manual and ${payment}`, [h.sheet])).rows[0]!.id;
+
+    await ownerSave(h, { entry: null, end: S, pto: 8, paid: 4 });
+    const partial = await manualId("paid_hours=4");
+    await expect(remove(partial)).rejects.toThrow("Paid shifts can't be removed. Clear the payment first.");
+    expect(await row(partial)).toMatchObject({ pto: 8, worked: 0, paid: 4 });
+
+    await ownerSave(h, { entry: null, end: S, pto: 8, paidNote: "Paid in cash" });
+    await expect(remove(await manualId("paid_note is not null"))).rejects.toThrow("Paid shifts can't be removed");
+
+    await ownerSave(h, { entry: null, end: S, pto: 8 });
+    const unpaid = await manualId("paid_hours is null and paid_note is null");
+    await remove(unpaid);
+    expect((await db.query("select 1 from timesheet_entries where id=$1", [unpaid])).rows).toHaveLength(0);
+  });
+
   it("keeps leave across a schedule refresh and a same-date replacement event", async () => {
     const h = await household({ sick: true });
     await save(h, { sick: 3 });
@@ -193,6 +233,14 @@ describe("leave totals in emails, PDFs and settings", () => {
   it("saves the per-caregiver leave switches only when given", () => {
     expect(caregiverPaymentPatch({ id: "m", sick_time_enabled: true, pto_enabled: false })).toEqual({ sick_time_enabled: true, pto_enabled: false });
     expect(caregiverPaymentPatch({ id: "m", caregiver_payment_type: "paid" })).toEqual({ caregiver_payment_type: "paid" });
+  });
+
+  it("blocks leave changes while settings load and preserves the unchanged switch", () => {
+    const settings = { sick_time_enabled: true, pto_enabled: true, sickTimeChanged: false, ptoChanged: false };
+    expect(caregiverLeavePatch(settings, false)).toEqual({});
+    expect(() => caregiverLeavePatch({ ...settings, sickTimeChanged: true }, false)).toThrow("Leave settings are still loading");
+    expect(caregiverLeavePatch({ ...settings, sick_time_enabled: false, sickTimeChanged: true }, true)).toEqual({ sick_time_enabled: false });
+    expect(caregiverLeavePatch({ ...settings, pto_enabled: false, ptoChanged: true }, true)).toEqual({ pto_enabled: false });
   });
 });
 
