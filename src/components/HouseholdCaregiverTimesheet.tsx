@@ -1,3 +1,4 @@
+import { entryLeaveLabel, LeaveSummary, TimesheetLeaveFields, useLeaveState } from "@/components/TimesheetLeaveFields";
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -194,6 +195,7 @@ function HouseholdSummary({ sheet, familyName, scopeKey, preview, now, statusRev
   return <>
     <TimesheetSummaryCard familyName={familyName} {...(picker ?? {})} period={sheet ? compactPeriod(sheet.period_start, sheet.period_end) : ""} previous={previous} next={next} nextDisabled={!sheet?.can_next} current={!sheet?.is_current ? current : undefined} heading={sheet ? payPeriodHeading(sheet) : undefined} loading={!sheet}>
       <dl className="grid grid-cols-2 gap-2"><SummaryStat label="Scheduled hours" value={formatHoursLabel(scheduled)} /><SummaryStat label="Timesheet hours" value={formatHoursLabel(total)} /></dl>
+      <LeaveSummary entries={sheet?.entries ?? []} total={total} className="text-xs text-primary-foreground/80" />
       <PaidSummary entries={sheet?.entries ?? []} total={total} className="text-xs text-primary-foreground/80" />
       <Button className={summaryAction} disabled={!sheet} onClick={() => setReviewing(true)}>Review Timesheet</Button>
     </TimesheetSummaryCard>
@@ -373,10 +375,10 @@ function EntryCard({
     setEditing(true);
   }, [canEditEntry, logTarget, entry.event_id, entry.work_date]);
   return <>
-    <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} onOpen={() => { if (canEditEntry) setEditing(true); else setViewing(true); }} />
+    <ShiftCard workDate={entry.work_date} tz={tz} start={entry.actual_start} end={entry.actual_end} hours={hours} adjusted={adjusted} leave={entryLeaveLabel(entry)} onOpen={() => { if (canEditEntry) setEditing(true); else setViewing(true); }} />
     <Dialog open={(editing && canEditEntry) || viewing} onOpenChange={open => { if (!open) close(); }}>
       <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={e => e.preventDefault()}><DialogHeader><DialogTitle>{canEditEntry ? "Edit hours" : "Shift details"}</DialogTitle><DialogDescription>Times are in {tz}.</DialogDescription></DialogHeader>
-        <ShiftDetailsSummary workDate={entry.work_date} tz={tz} adjusted={adjusted} note={entry.note}
+        <ShiftDetailsSummary workDate={entry.work_date} tz={tz} adjusted={adjusted} note={entry.note} leave={entryLeaveLabel(entry)}
           scheduled={entry.is_manual ? null : { start: entry.scheduled_start, end: entry.scheduled_end, hours: hoursBetween(entry.scheduled_start, entry.scheduled_end) }}
           actual={entry.is_manual || status === "adjusted" || status === "confirmed" ? { start: entry.actual_start, end: entry.actual_end, hours: hoursBetween(entry.actual_start, entry.actual_end), label: entry.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null} />
         {editing && canEditEntry && <EntryEditor sheet={sheet} entry={entry} hours={hours} onPreview={onPreview} onDone={() => { setEditing(false); void onSaved(); }} onCancel={close} />}
@@ -415,14 +417,15 @@ function EntryEditor({
   const [end, setEnd] = useState(draft?.end ?? entry?.actual_end_local ?? "17:00");
   const [note, setNote] = useState(draft?.note ?? entry?.note ?? "");
   const paid = usePaidState(entry, draft?.paid);
+  const leave = useLeaveState(entry, sheet.leave, draft?.leave);
   // Session-only draft so a trip to Calendar keeps unsaved values; never saved.
   useEffect(() => {
-    writeTimesheetDraft(key, { date, start, end, note, paid: { on: paid.on, hours: paid.hours, note: paid.note } }, draftScope);
-  }, [key, date, start, end, note, paid.on, paid.hours, paid.note]);
+    writeTimesheetDraft(key, { date, start, end, note, paid: { on: paid.on, hours: paid.hours, note: paid.note }, leave: { sick: leave.sick, pto: leave.pto, noWork: leave.noWork } }, draftScope);
+  }, [key, date, start, end, note, paid.on, paid.hours, paid.note, leave.sick, leave.pto, leave.noWork]);
   const cancel = () => { clearTimesheetDraft(key, draftScope); onCancel(); };
   const [busy, setBusy] = useState(false);
-  const live = localHours(start, end);
-  const dirty = !entry || start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty;
+  const live = leave.worked(start, end);
+  const dirty = !entry || start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty || leave.dirty;
   useEffect(() => {
     onPreview(live);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -450,16 +453,17 @@ function EntryEditor({
         <Label htmlFor={`ts-note-${entry?.id ?? "new"}`} className="text-xs">Add note (optional)</Label>
         <Input id={`ts-note-${entry?.id ?? "new"}`} className="w-full" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </div>
-      <TimesheetPaidFields id={entry?.id ?? "new"} state={paid} maxHours={live} />
-      <p className="text-xs text-muted-foreground">An end time before the start counts as overnight.</p>
+      <TimesheetLeaveFields id={entry?.id ?? "new"} state={leave} workedHours={live} />
+      <TimesheetPaidFields id={entry?.id ?? "new"} state={paid} maxHours={live + leave.total} />
+      <p className="text-xs text-muted-foreground">{leave.noWork ? "The times above are ignored for a shift that wasn't worked." : "An end time before the start counts as overnight."}</p>
       <div className={entry && !dirty ? "" : "grid grid-cols-2 gap-2"}>
         <Button variant="outline" className={entry && !dirty ? "w-full" : undefined} onClick={cancel} disabled={busy}>Cancel</Button>
         {!entry || dirty ? <Button
-          disabled={busy || !dirty || !start || !end || !date || !paid.valid(live)}
+          disabled={busy || !dirty || !start || !end || !date || !leave.valid || !paid.valid(live + leave.total)}
           onClick={async () => {
             setBusy(true);
             try {
-              await save({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: date, start, end, note: note || null, ...paid.payload() } });
+              await save({ data: { ...(selected ? { family_id: selected.familyId } : {}), timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: date, start, end, note: note || null, ...paid.payload(), ...leave.payload() } });
               clearTimesheetDraft(key, draftScope);
               await onDone();
             } catch (e) {

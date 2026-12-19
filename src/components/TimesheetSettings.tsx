@@ -1,3 +1,4 @@
+import { entryLeaveLabel, LeaveSummary, TimesheetLeaveFields, useLeaveState } from "@/components/TimesheetLeaveFields";
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
@@ -594,7 +595,7 @@ function ReviewCard({ sheet, readOnly = false, variant = "card", navigation }: {
           <p className="text-xs">
             Scheduled {formatDisplayHours(scheduled)} · <span className="font-semibold">Actual · {actualRecorded ? formatDisplayHours(actual).replace(" h", actual === 1 ? " hour" : " hours") : "Not recorded"}{partialNote}</span>
           </p>
-          <PaidSummary entries={sheet.entries} total={actual} />
+          <LeaveSummary entries={sheet.entries} total={actual} /><PaidSummary entries={sheet.entries} total={actual} />
           <TimesheetConflicts
             entries={sheet.entries}
             ownerReview
@@ -657,11 +658,11 @@ function OwnerShiftCard({ sheet, entry: e, canEdit, canRemove, onSaved }: { shee
   const end = showActual ? e.actual_end : e.scheduled_end;
   const occurrenceDay = e.occurrence_key?.split(":").pop() ?? e.work_date;
   return <>
-    <ShiftCard workDate={e.work_date} tz={tz} start={start} end={end} hours={hoursBetween(start, end)} adjusted={adjusted} onOpen={() => setOpen(true)} />
+    <ShiftCard workDate={e.work_date} tz={tz} start={start} end={end} hours={hoursBetween(start, end)} adjusted={adjusted} leave={entryLeaveLabel(e)} onOpen={() => setOpen(true)} />
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent mobileViewportSafe className="overflow-y-auto sm:max-w-md" onOpenAutoFocus={ev => ev.preventDefault()}>
         <DialogHeader><DialogTitle>{canEdit ? "Edit hours" : "Shift details"}</DialogTitle></DialogHeader>
-        <ShiftDetailsSummary workDate={e.work_date} tz={tz} adjusted={adjusted} note={e.note}
+        <ShiftDetailsSummary workDate={e.work_date} tz={tz} adjusted={adjusted} note={e.note} leave={entryLeaveLabel(e)}
           scheduled={e.is_manual ? null : { start: e.scheduled_start, end: e.scheduled_end, hours: hoursBetween(e.scheduled_start, e.scheduled_end) }}
           actual={recorded ? { start: e.actual_start, end: e.actual_end, hours: hoursBetween(e.actual_start, e.actual_end), label: e.is_manual ? "Added shift" : adjusted ? "Adjusted" : "Entered" } : null}
           extra={e.owner_edited_at ? <p className="text-xs font-semibold text-muted-foreground">Edited by parent</p> : undefined} />
@@ -691,12 +692,14 @@ function OwnerEntryEditor({ sheet, entry, onSaved }: { sheet: TimesheetView; ent
   const [note, setNote] = useState(entry.note ?? "");
   const [busy, setBusy] = useState(false);
   const paid = usePaidState(entry);
-  const dirty = start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty;
+  const leave = useLeaveState(entry, sheet.leave);
+  const worked = leave.worked(start, end);
+  const dirty = start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty || leave.dirty;
   return (
     <div className="space-y-2.5 rounded-xl border border-primary/40 p-3">
       <div className="flex justify-between gap-2">
         <span className="font-semibold">{fmtDate(entry.work_date)}</span>
-        <span>{formatDisplayHours(localHours(start, end))}</span>
+        <span>{formatDisplayHours(worked)}</span>
       </div>
       <div className="space-y-1">
         <Label className="text-xs">Actual</Label>
@@ -707,22 +710,23 @@ function OwnerEntryEditor({ sheet, entry, onSaved }: { sheet: TimesheetView; ent
         </div>
       </div>
       <Input aria-label="Note" placeholder="Note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      <TimesheetPaidFields id={`o-${entry.id}`} state={paid} maxHours={localHours(start, end)} />
+      <TimesheetLeaveFields id={`o-${entry.id}`} state={leave} workedHours={worked} />
+      <TimesheetPaidFields id={`o-${entry.id}`} state={paid} maxHours={worked + leave.total} />
       {dirty ? <div className="grid grid-cols-2 gap-2"><Button
         size="sm"
         variant="ghost"
         disabled={busy}
-        onClick={() => { setStart(entry.actual_start_local); setEnd(entry.actual_end_local); setNote(entry.note ?? ""); paid.reset(); }}
+        onClick={() => { setStart(entry.actual_start_local); setEnd(entry.actual_end_local); setNote(entry.note ?? ""); paid.reset(); leave.reset(); }}
       >
         Cancel
       </Button><Button
         size="sm"
         variant="outline"
-        disabled={busy || !dirty || !start || !end || !paid.valid(localHours(start, end))}
+        disabled={busy || !dirty || !start || !end || !leave.valid || !paid.valid(worked + leave.total)}
         onClick={async () => {
           setBusy(true);
           try {
-            await save({ data: { timesheet_id: sheet.id, entry_id: entry.id, start, end, note: note || null, ...paid.payload() } });
+            await save({ data: { timesheet_id: sheet.id, entry_id: entry.id, start, end, note: note || null, ...paid.payload(), ...leave.payload() } });
             toast.success("Entry updated");
             onSaved();
           } catch (e) {
@@ -833,7 +837,7 @@ function OwnerManagedCard({ memberId, name, attention }: { memberId: string; nam
           {sheet ? (
             <>
               <p className="text-xs font-semibold">Total · {formatDisplayHours(actual).replace(" h", actual === 1 ? " hour" : " hours")}</p>
-              <PaidSummary entries={sheet.entries} total={actual} />
+              <LeaveSummary entries={sheet.entries} total={actual} /><PaidSummary entries={sheet.entries} total={actual} />
               <TimesheetConflicts
                 entries={sheet.entries}
                 ownerReview
@@ -856,6 +860,7 @@ function OwnerManagedCard({ memberId, name, attention }: { memberId: string; nam
                     </div>
                     <p className="mt-1 text-xs font-semibold text-muted-foreground">Actual</p>
                     <p className="text-xs">{fmtTime(e.actual_start, sheet.time_zone)} <span aria-hidden>→</span> {fmtTime(e.actual_end, sheet.time_zone)}</p>
+                    {entryLeaveLabel(e) ? <p className="text-xs font-semibold">{entryLeaveLabel(e)}</p> : null}
                     {e.note ? <p className="text-xs text-muted-foreground">{e.note}</p> : null}
                   </div>
                 ),
@@ -900,8 +905,9 @@ function ManagedEntryEditor({
   const [note, setNote] = useState(entry?.note ?? "");
   const [busy, setBusy] = useState(false);
   const paid = usePaidState(entry);
-  const liveHours = start && end ? localHours(start, end) : 0;
-  const dirty = !entry || start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty;
+  const leave = useLeaveState(entry, sheet.leave);
+  const liveHours = leave.worked(start, end);
+  const dirty = !entry || start !== entry.actual_start_local || end !== entry.actual_end_local || note !== (entry.note ?? "") || paid.dirty || leave.dirty;
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
     try {
@@ -920,7 +926,7 @@ function ManagedEntryEditor({
       {entry ? (
         <div className="flex justify-between gap-2">
           <span className="font-semibold">{fmtDate(entry.work_date)}</span>
-          <span>{start && end ? formatDisplayHours(localHours(start, end)) : ""}</span>
+          <span>{start && end ? formatDisplayHours(liveHours) : ""}</span>
         </div>
       ) : (
         <div className="space-y-1">
@@ -942,16 +948,17 @@ function ManagedEntryEditor({
         </div>
       </div>
       <Input aria-label="Add note (optional)" placeholder="Add note (optional)" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
-      <TimesheetPaidFields id={`m-${idp}`} state={paid} maxHours={liveHours} />
+      <TimesheetLeaveFields id={`m-${idp}`} state={leave} workedHours={liveHours} />
+      <TimesheetPaidFields id={`m-${idp}`} state={paid} maxHours={liveHours + leave.total} />
       <div className={entry?.is_manual && dirty ? "grid grid-cols-2 gap-2" : ""}>
         {dirty ? <Button
           size="sm"
           variant={entry ? "outline" : "default"}
           className="w-full"
-          disabled={busy || !start || !end || !date || !paid.valid(liveHours)}
+          disabled={busy || !start || !end || !date || !leave.valid || !paid.valid(liveHours + leave.total)}
           onClick={() =>
             void run(
-              () => save({ data: { timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: entry?.work_date ?? date, start, end, note: note || null, ...paid.payload() } }),
+              () => save({ data: { timesheet_id: sheet.id, entry_id: entry?.id ?? null, work_date: entry?.work_date ?? date, start, end, note: note || null, ...paid.payload(), ...leave.payload() } }),
               entry ? "Entry updated" : "Entry added",
             )
           }

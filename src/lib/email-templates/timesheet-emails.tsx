@@ -52,11 +52,14 @@ function Correction({ periodLabel, url, note }: Base & { note?: string | null })
   );
 }
 
-function Approved({ periodLabel, totalHours }: Base & { totalHours?: string }) {
+function Approved({ periodLabel, totalHours, sickHours, ptoHours, payableHours }: Base & { totalHours?: string; sickHours?: string; ptoHours?: string; payableHours?: string }) {
   return (
     <ReviewEmailShell preview="Your timesheet was approved" heading="All set — thank you!" footerNote={footer} showMotif>
       <ShellText>Your timesheet for {periodLabel ?? "this pay period"} has been approved.</ShellText>
-      <ShellText>Approved hours: {totalHours ?? "0h"}</ShellText>
+      <ShellText>{payableHours ? "Worked hours" : "Approved hours"}: {totalHours ?? "0h"}</ShellText>
+      {sickHours ? <ShellText>Sick Time: {sickHours}</ShellText> : null}
+      {ptoHours ? <ShellText>PTO: {ptoHours}</ShellText> : null}
+      {payableHours ? <ShellText>Total payable hours: {payableHours}</ShellText> : null}
     </ReviewEmailShell>
   );
 }

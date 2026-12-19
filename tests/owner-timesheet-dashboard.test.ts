@@ -157,3 +157,24 @@ describe("schedule-conflict wording", () => {
     expect(flaggedByScheduleConflict({ status: "draft", submitted_at: null })).toBe(false);
   });
 });
+
+describe("Sick Time and PTO totals", () => {
+  const entry = (hours: number, extra: Record<string, unknown> = {}) => ({
+    actual_start: "2026-12-16T15:00:00Z", actual_end: new Date(Date.parse("2026-12-16T15:00:00Z") + hours * 3_600_000).toISOString(), ...extra,
+  });
+  it("totals worked, sick, PTO and payable hours over counted shifts only", async () => {
+    const { timesheetHourTotals } = await import("@/lib/timesheets.functions");
+    expect(timesheetHourTotals([entry(5, { sick_hours: 3 }), entry(0, { pto_hours: 8 }), entry(8),
+      entry(4, { sick_hours: 4, schedule_conflict_reason: "excluded" }), entry(4, { pto_hours: 2, schedule_conflict_at: "2026-12-16T00:00:00Z", schedule_conflict_reason: "moved" })]))
+      .toEqual({ worked: 13, sick: 3, pto: 8, payable: 24, hasLeave: true });
+    expect(timesheetHourTotals([entry(8)])).toMatchObject({ worked: 8, payable: 8, hasLeave: false });
+  });
+  it("measures fully paid and remaining unpaid against payable hours", async () => {
+    const { timesheetEntryFullyPaid, paidSummaryTotals } = await import("@/lib/timesheets.functions");
+    expect(timesheetEntryFullyPaid(entry(5, { sick_hours: 3, paid_hours: 5 }))).toBe(false);
+    expect(timesheetEntryFullyPaid(entry(5, { sick_hours: 3, paid_hours: 8 }))).toBe(true);
+    expect(timesheetEntryFullyPaid(entry(0, { pto_hours: 8, paid_hours: 8 }))).toBe(true);
+    expect(timesheetEntryFullyPaid(entry(5, { paid_hours: 5 }))).toBe(true);
+    expect(paidSummaryTotals([{ paid_hours: 5, sick_hours: 3 }, { paid_hours: null, pto_hours: 8 }], 5)).toMatchObject({ paid: 5, remaining: 11 });
+  });
+});

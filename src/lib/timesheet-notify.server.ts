@@ -47,6 +47,15 @@ const fmtTime = (iso: string, tz: string) =>
 export function countedNotificationEntries<T extends { schedule_conflict_at?: string | null; schedule_conflict_reason?: string | null }>(entries: T[]) {
   return entries.filter(e => e.schedule_conflict_reason !== "excluded" && (e.schedule_conflict_reason === "suspected_duplicate" || !e.schedule_conflict_at));
 }
+type LeaveTotalsEntry = { actual_start: string; actual_end: string; sick_hours?: number | null; pto_hours?: number | null; schedule_conflict_at?: string | null; schedule_conflict_reason?: string | null };
+/** Extra email lines when counted shifts carry Sick Time or PTO; empty otherwise so leave-free emails are unchanged. */
+export function leaveEmailTotals(entries: LeaveTotalsEntry[]): { sickHours?: string; ptoHours?: string; payableHours?: string } {
+  const counted = countedNotificationEntries(entries);
+  const sick = counted.reduce((n, e) => n + Number(e.sick_hours ?? 0), 0), pto = counted.reduce((n, e) => n + Number(e.pto_hours ?? 0), 0);
+  if (sick + pto <= 0) return {};
+  const worked = counted.reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0);
+  return { ...(sick > 0 ? { sickHours: formatHours(sick) } : {}), ...(pto > 0 ? { ptoHours: formatHours(pto) } : {}), payableHours: formatHours(worked + sick + pto) };
+}
 const totalHours = (entries: { actual_start: string; actual_end: string; schedule_conflict_at?: string | null; schedule_conflict_reason?: string | null }[]) =>
   formatHours(countedNotificationEntries(entries).reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0));
 
@@ -158,7 +167,7 @@ export async function notifyTimesheetReviewed(timesheetId: string) {
       },
       isApproved ? "timesheet-approved" : "timesheet-correction",
       isApproved
-        ? { periodLabel: periodLabel(t), totalHours: totalHours(t.snapshot?.entries ?? []) }
+        ? { periodLabel: periodLabel(t), totalHours: totalHours(t.snapshot?.entries ?? []), ...leaveEmailTotals(t.snapshot?.entries ?? []) }
         : { periodLabel: periodLabel(t), note: t.parent_note, url: timesheetEmailUrl(t.family_id, t.period_start) },
     );
   } catch (e) {

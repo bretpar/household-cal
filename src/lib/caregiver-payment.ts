@@ -5,8 +5,17 @@ export function caregiverPaymentPatch(input: {
   id?: string | null;
   caregiver_payment_type?: CaregiverPaymentType | null;
   timesheets_enabled?: boolean;
-}): { caregiver_payment_type?: CaregiverPaymentType | null; timesheets_enabled?: boolean } {
-  const patch: { caregiver_payment_type?: CaregiverPaymentType | null; timesheets_enabled?: boolean } = {};
+  sick_time_enabled?: boolean;
+  pto_enabled?: boolean;
+}): { caregiver_payment_type?: CaregiverPaymentType | null; timesheets_enabled?: boolean; sick_time_enabled?: boolean; pto_enabled?: boolean } {
+  const patch: { caregiver_payment_type?: CaregiverPaymentType | null; timesheets_enabled?: boolean; sick_time_enabled?: boolean; pto_enabled?: boolean } = {};
+  // Leave types are per-caregiver switches; recorded hours are never changed by turning one off.
+  for (const key of ["sick_time_enabled", "pto_enabled"] as const) {
+    const value = input[key];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean") throw new Error("Invalid leave setting");
+    patch[key] = value;
+  }
   if (input.caregiver_payment_type !== undefined) {
     if (input.caregiver_payment_type !== null && input.caregiver_payment_type !== "paid" && input.caregiver_payment_type !== "unpaid") {
       throw new Error("Choose Paid Caregiver or Unpaid Caregiver");

@@ -2033,8 +2033,10 @@ export type Database = {
           initial: string
           name: string
           onboarding_invite_email: string | null
+          pto_enabled: boolean
           removed_at: string | null
           role: Database["public"]["Enums"]["member_role"]
+          sick_time_enabled: boolean
           sort_order: number
           timesheet_emails_enabled: boolean
           timesheet_start_date: string | null
@@ -2053,8 +2055,10 @@ export type Database = {
           initial: string
           name: string
           onboarding_invite_email?: string | null
+          pto_enabled?: boolean
           removed_at?: string | null
           role?: Database["public"]["Enums"]["member_role"]
+          sick_time_enabled?: boolean
           sort_order?: number
           timesheet_emails_enabled?: boolean
           timesheet_start_date?: string | null
@@ -2072,8 +2076,10 @@ export type Database = {
           initial?: string
           name?: string
           onboarding_invite_email?: string | null
+          pto_enabled?: boolean
           removed_at?: string | null
           role?: Database["public"]["Enums"]["member_role"]
+          sick_time_enabled?: boolean
           sort_order?: number
           timesheet_emails_enabled?: boolean
           timesheet_start_date?: string | null
@@ -2599,11 +2605,13 @@ export type Database = {
           owner_edited_by: string | null
           paid_hours: number | null
           paid_note: string | null
+          pto_hours: number
           schedule_conflict_at: string | null
           schedule_conflict_reason: string | null
           scheduled_end: string | null
           scheduled_start: string | null
           scheduled_title: string | null
+          sick_hours: number
           timesheet_id: string
           updated_at: string
           work_date: string
@@ -2627,11 +2635,13 @@ export type Database = {
           owner_edited_by?: string | null
           paid_hours?: number | null
           paid_note?: string | null
+          pto_hours?: number
           schedule_conflict_at?: string | null
           schedule_conflict_reason?: string | null
           scheduled_end?: string | null
           scheduled_start?: string | null
           scheduled_title?: string | null
+          sick_hours?: number
           timesheet_id: string
           updated_at?: string
           work_date: string
@@ -2654,11 +2664,13 @@ export type Database = {
           owner_edited_by?: string | null
           paid_hours?: number | null
           paid_note?: string | null
+          pto_hours?: number
           schedule_conflict_at?: string | null
           schedule_conflict_reason?: string | null
           scheduled_end?: string | null
           scheduled_start?: string | null
           scheduled_title?: string | null
+          sick_hours?: number
           timesheet_id?: string
           updated_at?: string
           work_date?: string
@@ -2993,6 +3005,22 @@ export type Database = {
         Args: { _event: string; _family: string }
         Returns: undefined
       }
+      assert_timesheet_leave: {
+        Args: {
+          _end: string
+          _member: Omit<
+            Database["public"]["Tables"]["family_members"]["Row"],
+            Database["public"]["Tables"]["family_members"]["ComputedFields"]
+          >
+          _old_pto: number
+          _old_sick: number
+          _paid: number
+          _pto: number
+          _sick: number
+          _start: string
+        }
+        Returns: undefined
+      }
       babysitter_membership: { Args: { _family_id: string }; Returns: string }
       can_edit_family: { Args: { _family_id: string }; Returns: boolean }
       can_read_calendar_source: {
@@ -3299,7 +3327,9 @@ export type Database = {
           _note: string
           _paid_hours: number
           _paid_note: string
+          _pto_hours?: number
           _sheet: string
+          _sick_hours?: number
           _start: string
           _work_date: string
         }
@@ -3427,7 +3457,9 @@ export type Database = {
           _note: string
           _paid_hours: number
           _paid_note: string
+          _pto_hours?: number
           _sheet: string
+          _sick_hours?: number
           _start: string
           _work_date: string
         }
@@ -3471,6 +3503,10 @@ export type Database = {
       timesheet_lineage_keys: {
         Args: { _event: string; _tz: string; _work_date: string }
         Returns: string[]
+      }
+      timesheet_payable_hours: {
+        Args: { _end: string; _pto: number; _sick: number; _start: string }
+        Returns: number
       }
       transition_timesheet_atomic: {
         Args: {

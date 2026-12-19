@@ -13,6 +13,7 @@ export function householdPdfRow(entry: TimesheetEntry, sheet: TimesheetView): Ti
     actualStart: entry.actual_start, actualEnd: entry.actual_end, actualHours: hoursBetween(entry.actual_start, entry.actual_end),
     confirmed: !sheet.upcoming && entry.actual_time_confirmed === true,
     note: entry.note,
+    sickHours: Number(entry.sick_hours ?? 0), ptoHours: Number(entry.pto_hours ?? 0),
   };
 }
 

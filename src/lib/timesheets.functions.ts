@@ -23,6 +23,9 @@ export interface TimesheetEntry {
   /** hours already paid for this shift; tracked apart from worked hours */
   paid_hours?: number | null;
   paid_note?: string | null;
+  /** Sick Time / PTO hours for this shift; stored apart from worked hours */
+  sick_hours?: number | null;
+  pto_hours?: number | null;
   /** set when a household Owner adjusted this entry during review */
   owner_edited_at?: string | null;
   actual_time_confirmed?: boolean;
@@ -41,13 +44,32 @@ export function countsTowardTotals(e: Pick<TimesheetEntry, "schedule_conflict_at
   return e.schedule_conflict_reason === "suspected_duplicate" || !e.schedule_conflict_at;
 }
 
+type LeaveHours = Pick<TimesheetEntry, "sick_hours" | "pto_hours">;
+const num = (v: number | null | undefined) => (v == null ? 0 : Number(v) || 0);
+/** Sick Time + PTO hours recorded on one shift. */
+export const entryLeaveHours = (e: LeaveHours) => num(e.sick_hours) + num(e.pto_hours);
+/** Payable hours for one shift: worked + Sick Time + PTO. */
+export const entryPayableHours = (e: LeaveHours & Pick<TimesheetEntry, "actual_start" | "actual_end">) =>
+  hoursBetween(e.actual_start, e.actual_end) + entryLeaveHours(e);
+
+/** Period totals over the entries that count: worked, Sick Time, PTO and total payable hours. */
+export function timesheetHourTotals(
+  entries: readonly (LeaveHours & Pick<TimesheetEntry, "actual_start" | "actual_end" | "schedule_conflict_at" | "schedule_conflict_reason">)[],
+) {
+  const counted = entries.filter(countsTowardTotals);
+  const worked = counted.reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0);
+  const sick = counted.reduce((n, e) => n + num(e.sick_hours), 0);
+  const pto = counted.reduce((n, e) => n + num(e.pto_hours), 0);
+  return { worked, sick, pto, payable: worked + sick + pto, hasLeave: sick + pto > 0 };
+}
+
 /**
  * Paid-hours summary. "Already paid" and "Remaining unpaid" use only the entries that count
  * toward the actual-hours total; payments recorded on shifts with an unresolved schedule
  * conflict are reported separately so they are neither lost nor subtracted from counted hours.
  */
 export function paidSummaryTotals(
-  entries: readonly Pick<TimesheetEntry, "paid_hours" | "schedule_conflict_at" | "schedule_conflict_reason">[],
+  entries: readonly Pick<TimesheetEntry, "paid_hours" | "schedule_conflict_at" | "schedule_conflict_reason" | "sick_hours" | "pto_hours">[],
   total: number,
 ) {
   const hours = (list: typeof entries) => list.reduce((n, e) => n + (e.paid_hours != null ? Number(e.paid_hours) : 0), 0);
@@ -58,15 +80,16 @@ export function paidSummaryTotals(
   return {
     show: counted.some((e) => e.paid_hours != null) || conflictPaid > 0,
     paid,
-    remaining: Math.max(0, total - paid),
+    // `total` is worked hours; leave on counted shifts is payable too
+    remaining: Math.max(0, total + counted.reduce((n, e) => n + entryLeaveHours(e), 0) - paid),
     conflictPaid,
   };
 }
 
 /** Fully paid entries are read-only to caregivers; partial and zero payments stay editable. */
-export function timesheetEntryFullyPaid(entry: Pick<TimesheetEntry, "paid_hours" | "actual_start" | "actual_end">): boolean {
+export function timesheetEntryFullyPaid(entry: Pick<TimesheetEntry, "paid_hours" | "actual_start" | "actual_end" | "sick_hours" | "pto_hours">): boolean {
   const paid = Number(entry.paid_hours ?? 0);
-  return paid > 0 && paid + 0.005 >= hoursBetween(entry.actual_start, entry.actual_end);
+  return paid > 0 && paid + 0.005 >= entryPayableHours(entry);
 }
 
 export interface TimesheetView {
@@ -89,6 +112,8 @@ export interface TimesheetView {
   upcoming?: boolean;
   /** Household Timesheets switched off: history only, no edits or submissions */
   read_only?: boolean;
+  /** Leave types the household Owner turned on for this caregiver */
+  leave?: { sick: boolean; pto: boolean };
 }
 
 const hhmm = z.string().regex(/^\d{2}:\d{2}$/);
@@ -181,7 +206,7 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
       if (linked && (resolved === null || payPeriodFor(settings, today, resolved).end !== linked.period_end)) {
         const startDate = await s.timesheetStartDate(admin, me.memberId);
         const frozen = linked.status === "closed" && linked.snapshot?.entries;
-        return { ...linked, offset: resolved ?? 0, can_next: false, read_only: !active, is_current: periodIsCurrent(linked, today),
+        return { ...linked, leave: me.leave, offset: resolved ?? 0, can_next: false, read_only: !active, is_current: periodIsCurrent(linked, today),
           time_zone: frozen ? linked.snapshot.time_zone ?? tz : tz,
           before_start: !!startDate && linked.period_end < startDate,
           entries: frozen ? linked.snapshot.entries : await s.loadEntries(admin, linked.id, tz) };
@@ -201,7 +226,7 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
         .filter((sh) => !startDate || sh.work_date >= startDate);
       return {
         id: `upcoming:${period.start}`, caregiver_name: me.name, period_start: period.start, period_end: period.end,
-        status: "draft", parent_note: null, submitted_at: null, time_zone: tz, offset, can_next, upcoming: true,
+        status: "draft", parent_note: null, submitted_at: null, time_zone: tz, leave: me.leave, offset, can_next, upcoming: true,
         entries: shifts.map((sh) => ({
           id: `upcoming:${sh.work_date}:${sh.start}`, event_id: null, work_date: sh.work_date, scheduled_title: null,
           scheduled_start: sh.start, scheduled_end: sh.end, actual_start: sh.start, actual_end: sh.end,
@@ -218,12 +243,12 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
       if (!old) {
         return {
           id: `none:${period.start}`, caregiver_name: "", period_start: period.start, period_end: period.end,
-          status: "draft", parent_note: null, submitted_at: null, time_zone: tz, offset, can_next, entries: [], read_only: true, is_current: periodIsCurrent({ period_start: period.start, period_end: period.end }, today),
+          status: "draft", parent_note: null, submitted_at: null, time_zone: tz, leave: me.leave, offset, can_next, entries: [], read_only: true, is_current: periodIsCurrent({ period_start: period.start, period_end: period.end }, today),
         };
       }
       const snap = old.snapshot?.entries && old.status !== "draft" && old.status !== "needs_correction";
       return {
-        ...old, offset, can_next, read_only: true, is_current: periodIsCurrent(old, today), time_zone: snap ? old.snapshot.time_zone ?? tz : tz,
+        ...old, leave: me.leave, offset, can_next, read_only: true, is_current: periodIsCurrent(old, today), time_zone: snap ? old.snapshot.time_zone ?? tz : tz,
         entries: snap ? old.snapshot.entries : await s.loadEntries(admin, old.id, tz),
       };
     }
@@ -232,7 +257,7 @@ export const getMyTimesheet = createServerFn({ method: "POST" })
     const fresh = (await admin.from("timesheets").select("*").eq("id", sheet.id).single()).data;
     const closed = fresh.status === "closed" && fresh.snapshot?.entries;
     return {
-      ...fresh, offset, can_next, is_current: periodIsCurrent(fresh, today), time_zone: closed ? fresh.snapshot.time_zone ?? timeZone : timeZone,
+      ...fresh, leave: me.leave, offset, can_next, is_current: periodIsCurrent(fresh, today), time_zone: closed ? fresh.snapshot.time_zone ?? timeZone : timeZone,
       before_start: !!startDate && fresh.period_end < startDate,
       entries: closed ? fresh.snapshot.entries : await s.loadEntries(admin, sheet.id, timeZone),
     };
@@ -243,12 +268,32 @@ const paidInput = {
   paid_note: z.string().max(300).nullable().optional(),
 };
 
-/** Paid hours are stored apart from worked time and may never exceed it. */
-function paidPatch(d: { paid_hours?: number | null | undefined; paid_note?: string | null | undefined }, start: Date, end: Date) {
+/** Optional Sick Time / PTO hours; omitted values keep what is stored. `no_work` records a full-day leave. */
+const leaveInput = {
+  sick_hours: z.number().min(0).max(24).optional(),
+  pto_hours: z.number().min(0).max(24).optional(),
+  no_work: z.boolean().optional(),
+};
+type LeaveInput = { sick_hours?: number | undefined; pto_hours?: number | undefined; no_work?: boolean | undefined };
+const round2 = (n: number) => Math.round(n * 100) / 100;
+function leavePatch(d: LeaveInput) {
+  const sick = d.sick_hours == null ? null : round2(d.sick_hours);
+  const pto = d.pto_hours == null ? null : round2(d.pto_hours);
+  if (d.no_work && (sick ?? 0) + (pto ?? 0) <= 0) throw new Error("Add Sick Time or PTO hours for a shift that wasn't worked");
+  return { sick, pto };
+}
+/** Worked end instant: a not-worked shift ends where it starts; otherwise end <= start is overnight. */
+function workedEnd(start: Date, end: Date, noWork: boolean | undefined) {
+  if (noWork) return new Date(start.getTime());
+  return end <= start ? new Date(end.getTime() + 86_400_000) : end;
+}
+
+/** Paid hours are stored apart from worked time and may never exceed payable hours (worked + leave). */
+function paidPatch(d: { paid_hours?: number | null | undefined; paid_note?: string | null | undefined }, start: Date, end: Date, leave = 0) {
   if (d.paid_hours == null) return { paid_hours: null, paid_note: null };
-  const worked = (end.getTime() - start.getTime()) / 3_600_000;
+  const worked = (end.getTime() - start.getTime()) / 3_600_000 + leave;
   const paid = Math.round(d.paid_hours * 100) / 100;
-  if (paid < 0 || paid > Math.round(worked * 100) / 100 + 0.005) throw new Error("Paid hours can't exceed hours worked");
+  if (paid < 0 || paid > Math.round(worked * 100) / 100 + 0.005) throw new Error(leave > 0 ? "Paid hours can't exceed payable hours" : "Paid hours can't exceed hours worked");
   return { paid_hours: paid, paid_note: d.paid_note?.trim() || null };
 }
 
@@ -264,6 +309,7 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
       end: hhmm,
       note: z.string().max(500).nullable(),
       ...paidInput,
+      ...leaveInput,
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -276,15 +322,16 @@ export const saveTimesheetEntry = createServerFn({ method: "POST" })
     }
     const { timeZone } = await s.loadPaySettings(admin, me.familyId);
     const start = s.zonedInstant(data.work_date, data.start, timeZone);
-    let end = s.zonedInstant(data.work_date, data.end, timeZone);
-    if (end <= start) end = new Date(end.getTime() + 86_400_000); // overnight
+    const end = workedEnd(start, s.zonedInstant(data.work_date, data.end, timeZone), data.no_work);
     const note = data.note?.trim() || null;
-    const paid = paidPatch(data, start, end);
+    const leave = leavePatch(data);
+    const paid = paidPatch(data, start, end, (leave.sick ?? 0) + (leave.pto ?? 0));
     // Locked RPC: household advisory lock + parent row lock before any entry write.
     const { error } = await admin.rpc("save_timesheet_entry_atomic", {
       _family: me.familyId, _sheet: sheet.id, _entry: data.entry_id, _actor: context.userId, _member: me.memberId,
       _work_date: data.work_date, _start: start.toISOString(), _end: end.toISOString(),
       _note: note, _paid_hours: paid.paid_hours, _paid_note: paid.paid_note,
+      _sick_hours: leave.sick, _pto_hours: leave.pto,
     });
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -467,7 +514,7 @@ export const listHouseholdTimesheets = createServerFn({ method: "GET" })
     const today = s.todayKey(timeZone);
     const { data, error } = await admin
       .from("timesheets")
-      .select("*, family_members!inner(timesheet_start_date, name)")
+      .select("*, family_members!inner(timesheet_start_date, name, sick_time_enabled, pto_enabled)")
       .eq("family_id", familyId)
       .order("period_start", { ascending: false })
       .limit(80);
@@ -494,6 +541,7 @@ export const listHouseholdTimesheets = createServerFn({ method: "GET" })
         time_zone: editable ? timeZone : t.snapshot?.time_zone ?? "UTC",
         entries,
         is_current: current,
+        leave: { sick: fm?.sick_time_enabled === true, pto: fm?.pto_enabled === true },
       };
     }));
   });
@@ -554,6 +602,7 @@ export const ownerEditEntry = createServerFn({ method: "POST" })
       end: hhmm,
       note: z.string().max(500).nullable(),
       ...paidInput,
+      ...leaveInput,
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -568,20 +617,23 @@ export const ownerEditEntry = createServerFn({ method: "POST" })
     if (sheet.status !== "submitted" && sheet.status !== "approved") throw new Error("Only submitted or approved timesheets can be edited");
     const { data: entry, error: ee } = await admin
       .from("timesheet_entries")
-      .select("id, work_date, actual_start, actual_end, note, owner_edited_at")
+      .select("id, work_date, actual_start, actual_end, note, owner_edited_at, sick_hours, pto_hours")
       .eq("id", data.entry_id)
       .eq("timesheet_id", sheet.id)
       .single();
     if (ee || !entry) throw new Error("Entry not found");
     const tz = sheet.snapshot?.time_zone ?? (await s.loadPaySettings(admin, familyId)).timeZone;
     const start = s.zonedInstant(entry.work_date, data.start, tz);
-    let end = s.zonedInstant(entry.work_date, data.end, tz);
-    if (end <= start) end = new Date(end.getTime() + 86_400_000); // overnight
+    const end = workedEnd(start, s.zonedInstant(entry.work_date, data.end, tz), data.no_work);
+    const leave = leavePatch(data);
     const patch: Record<string, unknown> = {
       actual_start: start.toISOString(),
       actual_end: end.toISOString(),
       note: data.note?.trim() || null,
-      ...paidPatch(data, start, end),
+      // the locked RPC rechecks the paid cap against stored leave when a value is omitted
+      ...paidPatch(data, start, end, (leave.sick ?? Number(entry.sick_hours ?? 0)) + (leave.pto ?? Number(entry.pto_hours ?? 0))),
+      ...(leave.sick != null ? { sick_hours: leave.sick } : {}),
+      ...(leave.pto != null ? { pto_hours: leave.pto } : {}),
       owner_edited_at: new Date().toISOString(),
       owner_edited_by: context.userId,
       actual_time_confirmed: true,
@@ -764,6 +816,7 @@ export const getOwnerManagedTimesheet = createServerFn({ method: "POST" })
     const finalized = fresh.status === "approved" || fresh.status === "submitted" || fresh.status === "closed";
     return {
       ...fresh,
+      leave: member.leave,
       offset: data.offset,
       before_start: !!startDate && fresh.period_end < startDate,
       time_zone: finalized ? fresh.snapshot?.time_zone ?? timeZone : timeZone,
@@ -782,6 +835,7 @@ export const ownerSaveManagedEntry = createServerFn({ method: "POST" })
       end: hhmm,
       note: z.string().max(500).nullable(),
       ...paidInput,
+      ...leaveInput,
     }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -790,15 +844,16 @@ export const ownerSaveManagedEntry = createServerFn({ method: "POST" })
     if (data.work_date < sheet.period_start || data.work_date > sheet.period_end) throw new Error("Pick a date inside this pay period");
     const { timeZone } = await s.loadPaySettings(admin, familyId);
     const start = s.zonedInstant(data.work_date, data.start, timeZone);
-    let end = s.zonedInstant(data.work_date, data.end, timeZone);
-    if (end <= start) end = new Date(end.getTime() + 86_400_000); // overnight
+    const end = workedEnd(start, s.zonedInstant(data.work_date, data.end, timeZone), data.no_work);
     const note = data.note?.trim() || null;
-    const paid = paidPatch(data, start, end);
+    const leave = leavePatch(data);
+    const paid = paidPatch(data, start, end, (leave.sick ?? 0) + (leave.pto ?? 0));
     // Locked RPC: household advisory lock + parent row lock before any entry write.
     const { error } = await admin.rpc("owner_save_managed_entry_atomic", {
       _family: familyId, _sheet: sheet.id, _entry: data.entry_id, _actor: context.userId,
       _work_date: data.work_date, _start: start.toISOString(), _end: end.toISOString(),
       _note: note, _paid_hours: paid.paid_hours, _paid_note: paid.paid_note,
+      _sick_hours: leave.sick, _pto_hours: leave.pto,
     });
     if (error) throw new Error(error.message);
     return { ok: true };

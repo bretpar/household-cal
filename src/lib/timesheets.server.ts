@@ -65,10 +65,11 @@ export async function myCaregiver(userDb: AnyDb, userId: string, mode: Timesheet
   const { data, error } = await userDb.rpc("my_caregiver_member_id", { _family_id: familyId });
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Timesheets are only available to caregivers");
-  const m = await (await adminDb()).from("family_members").select("name, timesheets_enabled").eq("id", data).eq("family_id", familyId).maybeSingle();
+  const m = await (await adminDb()).from("family_members").select("name, timesheets_enabled, sick_time_enabled, pto_enabled").eq("id", data).eq("family_id", familyId).maybeSingle();
   if (m.data?.timesheets_enabled !== true) throw new Error("Timesheets are turned off for you in this household");
   await assertHouseholdMode(familyId, mode);
-  return { familyId, memberId: data as string, name: m.data.name as string };
+  return { familyId, memberId: data as string, name: m.data.name as string,
+    leave: { sick: m.data.sick_time_enabled === true, pto: m.data.pto_enabled === true } };
 }
 
 /**
@@ -78,7 +79,7 @@ export async function myCaregiver(userDb: AnyDb, userId: string, mode: Timesheet
 export async function ownerManagedCaregiver(admin: AnyDb, familyId: string, memberId: string) {
   const m = await admin
     .from("family_members")
-    .select("id, name, role, active, removed_at, timesheets_enabled")
+    .select("id, name, role, active, removed_at, timesheets_enabled, sick_time_enabled, pto_enabled")
     .eq("id", memberId)
     .eq("family_id", familyId)
     .maybeSingle();
@@ -87,7 +88,8 @@ export async function ownerManagedCaregiver(admin: AnyDb, familyId: string, memb
   const fu = await admin.from("family_users").select("id").eq("family_id", familyId).eq("family_member_id", memberId).limit(1);
   if (fu.error) throw new Error(fu.error.message);
   if ((fu.data ?? []).length) throw new Error("This caregiver signs in and submits her own timesheet");
-  return m.data as { id: string; name: string; active: boolean; removed_at: string | null };
+  return { ...(m.data as { id: string; name: string; active: boolean; removed_at: string | null }),
+    leave: { sick: m.data.sick_time_enabled === true, pto: m.data.pto_enabled === true } };
 }
 
 export async function loadPaySettings(db: AnyDb, familyId: string) {
@@ -239,13 +241,15 @@ export function isCaregiverAdjusted(e: { is_manual: boolean; actual_time_confirm
 export async function loadEntries(admin: AnyDb, timesheetId: string, tz: string) {
   const { data, error } = await admin
     .from("timesheet_entries")
-    .select("id, event_id, occurrence_key, work_date, scheduled_title, scheduled_start, scheduled_end, actual_start, actual_end, is_manual, note, paid_hours, paid_note, owner_edited_at, actual_time_confirmed, schedule_conflict_at, schedule_conflict_reason")
+    .select("id, event_id, occurrence_key, work_date, scheduled_title, scheduled_start, scheduled_end, actual_start, actual_end, is_manual, note, paid_hours, paid_note, sick_hours, pto_hours, owner_edited_at, actual_time_confirmed, schedule_conflict_at, schedule_conflict_reason")
     .eq("timesheet_id", timesheetId)
     .order("actual_start", { ascending: true });
   if (error) throw new Error(error.message);
   return (data ?? []).map((e: any) => ({
     ...e,
     paid_hours: e.paid_hours == null ? null : Number(e.paid_hours),
+    sick_hours: Number(e.sick_hours ?? 0),
+    pto_hours: Number(e.pto_hours ?? 0),
     actual_start_local: localHHmm(e.actual_start, tz),
     actual_end_local: localHHmm(e.actual_end, tz),
   }));

@@ -4,16 +4,16 @@
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE TABLE public.families (id uuid PRIMARY KEY, timezone text);
 CREATE TABLE public.timesheet_settings (family_id uuid PRIMARY KEY, frequency text, anchor_date date, semimonthly_first_end integer);
-CREATE TABLE public.family_members (id uuid PRIMARY KEY, family_id uuid, name text, timesheet_start_date date, timesheets_enabled boolean DEFAULT true);
+CREATE TABLE public.family_members (id uuid PRIMARY KEY, family_id uuid, name text, timesheet_start_date date, timesheets_enabled boolean DEFAULT true, role text DEFAULT 'caregiver');
 CREATE TABLE public.family_users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), family_id uuid, user_id uuid, role text, family_member_id uuid);
 CREATE TABLE public.events (id uuid PRIMARY KEY, start_at timestamptz, recurrence_rule text, recurrence_until date, excluded_dates date[] DEFAULT '{}',
   split_from_event_id uuid, split_from_date date, created_at timestamptz DEFAULT now());
 CREATE TABLE public.timesheets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), family_id uuid, family_member_id uuid, caregiver_name text,
-  period_start date, period_end date, status text NOT NULL DEFAULT 'draft', submitted_at timestamptz, reviewed_at timestamptz, closed_at timestamptz, reviewed_by uuid, parent_note text, snapshot jsonb, submitted_snapshot jsonb, updated_at timestamptz DEFAULT now());
+  period_start date, period_end date, status text NOT NULL DEFAULT 'draft', submitted_at timestamptz, reviewed_at timestamptz, closed_at timestamptz, reviewed_by uuid, parent_note text, snapshot jsonb, submitted_snapshot jsonb, owner_edited_at timestamptz, owner_edited_by uuid, updated_at timestamptz DEFAULT now());
 CREATE TABLE public.timesheet_entries (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), timesheet_id uuid REFERENCES public.timesheets(id) ON DELETE CASCADE,
   family_id uuid, event_id uuid REFERENCES public.events(id) ON DELETE SET NULL, occurrence_key text, work_date date, scheduled_title text,
   scheduled_start timestamptz, scheduled_end timestamptz, actual_start timestamptz, actual_end timestamptz, is_manual boolean NOT NULL DEFAULT false,
-  note text, owner_edited_at timestamptz, owner_edited_by uuid, actual_time_confirmed boolean NOT NULL DEFAULT false, paid_hours numeric, paid_note text,
+  note text, caregiver_actual_start timestamptz, caregiver_actual_end timestamptz, caregiver_note text, owner_edited_at timestamptz, owner_edited_by uuid, actual_time_confirmed boolean NOT NULL DEFAULT false, paid_hours numeric, paid_note text,
   schedule_conflict_at timestamptz, schedule_conflict_reason text, CHECK (actual_end > actual_start), UNIQUE (timesheet_id, occurrence_key));
 
 CREATE FUNCTION public.lock_timesheet_household(_family uuid) RETURNS void LANGUAGE sql SET search_path TO 'public' AS $f$

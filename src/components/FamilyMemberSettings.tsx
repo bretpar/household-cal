@@ -72,9 +72,12 @@ interface Draft {
   caregiver_payment_type: "paid" | "unpaid" | null;
   timesheets_enabled: boolean;
   timesheetsOverridden: boolean;
+  sick_time_enabled: boolean;
+  pto_enabled: boolean;
+  leaveChanged: boolean;
 }
 
-function draftFrom(member: FamilyMember | null): Draft {
+function draftFrom(member: FamilyMember | null, leave?: { sick_time_enabled?: boolean; pto_enabled?: boolean }): Draft {
   return {
     id: member?.id ?? null,
     name: member?.name ?? "",
@@ -86,6 +89,9 @@ function draftFrom(member: FamilyMember | null): Draft {
     caregiver_payment_type: member ? member.caregiver_payment_type ?? null : "paid",
     timesheets_enabled: member?.timesheets_enabled ?? true,
     timesheetsOverridden: false,
+    sick_time_enabled: leave?.sick_time_enabled === true,
+    pto_enabled: leave?.pto_enabled === true,
+    leaveChanged: false,
   };
 }
 
@@ -154,6 +160,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
   const hasAccess = (m: FamilyMember) =>
     !!shift?.caregivers.some((c) => c.family_member_id === m.id && c.has_sign_in);
   const isDefault = (m: FamilyMember) => shift?.default_member_id === m.id;
+  const leaveOf = (m: FamilyMember) => shift?.caregivers.find((c) => c.family_member_id === m.id);
   const timesheetsFn = useServerFn(setCaregiverTimesheets);
   const timesheetsOn = (m: FamilyMember) =>
     !!shift?.caregivers.some((c) => c.family_member_id === m.id && c.timesheets_enabled);
@@ -239,12 +246,13 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
       setBusy,
       perform: async () => {
         if (!draft) return;
-        const { timesheetsOverridden, caregiver_payment_type, timesheets_enabled, ...memberDraft } = draft;
+        const { timesheetsOverridden, caregiver_payment_type, timesheets_enabled, sick_time_enabled, pto_enabled, leaveChanged, ...memberDraft } = draft;
         await save({ data: {
           ...memberDraft,
           ...(draft.role === "caregiver" ? {
             caregiver_payment_type,
             ...(!draft.id || timesheetsOverridden ? { timesheets_enabled } : {}),
+            ...(leaveChanged ? { sick_time_enabled, pto_enabled } : {}),
           } : {}),
         } });
         await refresh();
@@ -292,7 +300,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
                 size="sm"
                 variant="ghost"
                 className="h-9 rounded-full font-bold"
-                onClick={() => setDraft(draftFrom(member))}
+                onClick={() => setDraft(draftFrom(member, leaveOf(member)))}
               >
                 Edit
               </Button>
@@ -380,7 +388,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
               <p className="text-sm text-muted-foreground">
                 {hasAccess(managed) ? `Connected${loginEmail(managed) ? ` · ${loginEmail(managed)}` : ""}` : pendingInviteFor(managed) ? "Invitation pending" : "No account — can still be scheduled"}
               </p>
-              <ManageAction onClick={() => openFrom(() => setDraft(draftFrom(managed)))}>Edit name, color & caregiver type</ManageAction>
+              <ManageAction onClick={() => openFrom(() => setDraft(draftFrom(managed, leaveOf(managed))))}>Edit name, color & caregiver type</ManageAction>
               {accessMembership(managed) ? null : (
                 <ManageAction onClick={() => openFrom(() => setGiveAccess(managed))}>
                   {pendingInviteFor(managed) ? "Resend sign-in invitation" : "Give sign-in access"}
@@ -621,6 +629,17 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
                 {hasFeature("timesheets") ? <div className="flex items-center justify-between rounded-xl bg-surface-muted px-3 py-2.5">
                   <Label htmlFor="caregiver-timesheets" className="font-semibold">Timesheets</Label>
                   <Switch id="caregiver-timesheets" checked={draft.timesheets_enabled} onCheckedChange={(enabled) => setDraft((previous) => previous ? { ...previous, timesheets_enabled: enabled, timesheetsOverridden: true } : previous)} />
+                </div> : null}
+                {hasFeature("timesheets") && draft.timesheets_enabled ? <div className="space-y-2 rounded-xl bg-surface-muted px-3 py-2.5">
+                  <p className="text-xs text-muted-foreground">Paid leave this caregiver can record on a timesheet.</p>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="caregiver-sick-time" className="font-semibold">Sick Time</Label>
+                    <Switch id="caregiver-sick-time" checked={draft.sick_time_enabled} onCheckedChange={(on) => setDraft((previous) => previous ? { ...previous, sick_time_enabled: on, leaveChanged: true } : previous)} />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="caregiver-pto" className="font-semibold">PTO</Label>
+                    <Switch id="caregiver-pto" checked={draft.pto_enabled} onCheckedChange={(on) => setDraft((previous) => previous ? { ...previous, pto_enabled: on, leaveChanged: true } : previous)} />
+                  </div>
                 </div> : null}
               </> : null}
               <div className="flex items-center justify-between rounded-xl bg-surface-muted px-3 py-2.5">

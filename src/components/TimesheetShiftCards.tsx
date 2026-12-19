@@ -48,16 +48,19 @@ function Range({ start, end, tz }: { start: string | null | undefined; end: stri
   </span>;
 }
 
-export function ShiftCard({ workDate, start, end, hours, adjusted, tz, onOpen, disabled }: {
-  workDate: string; start: string | null | undefined; end: string | null | undefined; hours: number; adjusted: boolean; tz: string; onOpen: () => void; disabled?: boolean;
+export function ShiftCard({ workDate, start, end, hours, adjusted, tz, onOpen, disabled, leave }: {
+  leave?: string | null; workDate: string; start: string | null | undefined; end: string | null | undefined; hours: number; adjusted: boolean; tz: string; onOpen: () => void; disabled?: boolean;
 }) {
   return <li>
     <button type="button" disabled={disabled} onClick={onOpen}
       className="grid min-h-14 w-full grid-cols-[2.5rem_minmax(0,1fr)_auto_auto] items-center gap-2 px-3 py-2 text-left hover:bg-surface-muted active:bg-surface-muted disabled:opacity-70 sm:gap-3 sm:px-4">
       <span className="text-center"><span className="block text-[11px] font-semibold uppercase text-muted-foreground">{format(dayDate(workDate), "EEE")}</span><span className="block text-lg font-bold leading-tight tabular-nums">{format(dayDate(workDate), "d")}</span></span>
       <Range start={start} end={end} tz={tz} />
-      <span className="flex items-center gap-1.5 whitespace-nowrap text-[15px] font-semibold tabular-nums">
-        {adjusted ? <Flag className="size-3.5 shrink-0 text-amber-500" aria-label="Hours adjusted" /> : null}{hrs(hours)}
+      <span className="text-right">
+        <span className="flex items-center justify-end gap-1.5 whitespace-nowrap text-[15px] font-semibold tabular-nums">
+          {adjusted ? <Flag className="size-3.5 shrink-0 text-amber-500" aria-label="Hours adjusted" /> : null}{hrs(hours)}
+        </span>
+        {leave ? <span className="block whitespace-nowrap text-[11px] font-medium text-muted-foreground">{leave}</span> : null}
       </span>
       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
     </button>
@@ -65,8 +68,8 @@ export function ShiftCard({ workDate, start, end, hours, adjusted, tz, onOpen, d
 }
 
 /** Shared read-only header for a single shift's details. */
-export function ShiftDetailsSummary({ workDate, tz, scheduled, actual, adjusted, note, extra }: {
-  workDate: string; tz: string;
+export function ShiftDetailsSummary({ workDate, tz, scheduled, actual, adjusted, note, extra, leave }: {
+  leave?: string | null; workDate: string; tz: string;
   scheduled: { start: string | null | undefined; end: string | null | undefined; hours: number } | null;
   actual: { start: string | null | undefined; end: string | null | undefined; hours: number; label: string } | null;
   adjusted: boolean; note?: string | null | undefined; extra?: ReactNode;
@@ -76,6 +79,7 @@ export function ShiftDetailsSummary({ workDate, tz, scheduled, actual, adjusted,
     {scheduled ? <div className="flex justify-between gap-2"><span className="text-muted-foreground">Scheduled</span><span className="whitespace-nowrap tabular-nums">{formatShiftRange(scheduled.start, scheduled.end, tz)} · {hrs(scheduled.hours)}</span></div> : null}
     {actual ? <div className="flex justify-between gap-2"><span className="text-muted-foreground">{actual.label}</span><span className="whitespace-nowrap font-semibold tabular-nums">{formatShiftRange(actual.start, actual.end, tz)} · {hrs(actual.hours)}</span></div> : null}
     {adjusted ? <p className="flex items-center gap-1 text-xs font-semibold text-amber-600"><Flag className="size-3" aria-hidden />Hours adjusted from schedule</p> : null}
+    {leave ? <div className="flex justify-between gap-2"><span className="text-muted-foreground">Leave</span><span className="whitespace-nowrap font-semibold tabular-nums">{leave}</span></div> : null}
     {extra}
     {note ? <p className="text-xs text-muted-foreground">Note: {note}</p> : null}
   </div>;

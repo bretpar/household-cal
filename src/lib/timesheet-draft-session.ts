@@ -1,5 +1,6 @@
 import { getVerifiedMembership } from "@/lib/auth-guard";
 import type { PaidDraft } from "@/components/TimesheetPaidFields";
+import type { LeaveDraft } from "@/components/TimesheetLeaveFields";
 
 /**
  * In-memory, session-only memory of the caregiver Timesheet's selected pay
@@ -7,7 +8,7 @@ import type { PaidDraft } from "@/components/TimesheetPaidFields";
  * Keyed by verified user+household; never persisted or saved to the server;
  * cleared on sign-out.
  */
-export type TimesheetDraft = { date: string; start: string; end: string; note: string; paid?: PaidDraft };
+export type TimesheetDraft = { date: string; start: string; end: string; note: string; paid?: PaidDraft; leave?: LeaveDraft };
 
 type ScopeState = { period?: string; drafts: Map<string, TimesheetDraft> };
 const scopes = new Map<string, ScopeState>();

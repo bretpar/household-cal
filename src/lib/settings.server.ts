@@ -122,6 +122,8 @@ export interface FamilyMemberInput {
   active?: boolean;
   caregiver_payment_type?: CaregiverPaymentType | null;
   timesheets_enabled?: boolean;
+  sick_time_enabled?: boolean;
+  pto_enabled?: boolean;
 }
 
 function assertMemberColor(color: unknown): MemberColor {
@@ -155,7 +157,7 @@ export async function saveFamilyMember(
   const access = input.access === "full" ? "full" : "view_only";
   const active = input.active !== false;
   const caregiverPatch = role === "caregiver" ? caregiverPaymentPatch(input) : {};
-  if (caregiverPatch.timesheets_enabled !== undefined) {
+  if (caregiverPatch.timesheets_enabled !== undefined || caregiverPatch.sick_time_enabled !== undefined || caregiverPatch.pto_enabled !== undefined) {
     assertFeature("timesheets", { familyId: current.familyId });
   }
 
