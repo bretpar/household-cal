@@ -25,7 +25,57 @@ import { subscribeAccessLoss } from "@/lib/access-loss";
 import { clearProtectedHouseholdData, clearProtectedSessionData } from "@/lib/protected-data-cleanup";
 import { setSessionStatus, STARTUP_HINT_SCRIPT } from "@/lib/session-hint";
 import { StartupSplash } from "@/components/StartupSplash";
+import { AnalyticsManager } from "@/components/AnalyticsManager";
+import { CookieConsent, CookieSettingsButton } from "@/components/CookieConsent";
 
+const CONSENT_DEFAULTS = `window.consentAskEverywhere = true;
+window.dataLayer = window.dataLayer || [];
+function gtag() {
+  dataLayer.push(arguments);
+}
+var outsideConsentRegions = window.consentAskEverywhere === true ? "denied" : "granted";
+gtag("consent", "default", {
+  analytics_storage: outsideConsentRegions,
+  ad_storage: "denied",
+  ad_user_data: "denied",
+  ad_personalization: "denied",
+});
+gtag("consent", "default", {
+  analytics_storage: "denied",
+  ad_storage: "denied",
+  ad_user_data: "denied",
+  ad_personalization: "denied",
+  wait_for_update: 500,
+  region:
+    "AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO,GB,CH,RE,GP,MQ,GF,YT,MF,AX,CA-QC".split(
+      ",",
+    ),
+});
+(function () {
+  var signals = {
+    analytics: ["analytics_storage"],
+    advertising: ["ad_storage", "ad_user_data", "ad_personalization"],
+  };
+  for (var purpose in signals) {
+    var choice = null;
+    try {
+      var saved = JSON.parse(localStorage.getItem("cookie_consent_" + purpose) || "null");
+      if (
+        saved &&
+        (saved.choice === "denied" || (saved.choice === "granted" && Date.now() - saved.at < 365 * 86400000))
+      ) {
+        choice = saved.choice;
+      }
+    } catch (e) {}
+    if (navigator.globalPrivacyControl === true) choice = "denied";
+    if (!choice) continue;
+    var update = {};
+    signals[purpose].forEach(function (signal) {
+      update[signal] = choice;
+    });
+    gtag("consent", "update", update);
+  }
+})();`;
 
 function NotFoundComponent() {
   return (
@@ -36,13 +86,14 @@ function NotFoundComponent() {
         <p className="mt-2 text-sm text-muted-foreground">
           The page you're looking for doesn't exist or has been moved.
         </p>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Go home
           </Link>
+          <CookieSettingsButton className="text-sm font-medium" />
         </div>
       </div>
     </div>
@@ -81,6 +132,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           >
             Go home
           </a>
+          <CookieSettingsButton className="text-sm font-medium" />
         </div>
       </div>
     </div>
@@ -131,7 +183,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Nunito:wght@400;600;700;800&display=swap",
       },
     ],
-
+    scripts: [{ defer: true, children: CONSENT_DEFAULTS }],
   }),
   shellComponent: RootShell,
   component: RootComponent,
@@ -260,11 +312,15 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {nativeBootstrap && <StartupSplash className="startup-bootstrap" />}
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
-      <Toaster />
-      <PreviewAccountSwitcher />
+      <div id="app-content">
+        {nativeBootstrap && <StartupSplash className="startup-bootstrap" />}
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <Toaster />
+        <PreviewAccountSwitcher />
+      </div>
+      <AnalyticsManager />
+      <CookieConsent />
     </QueryClientProvider>
   );
 }

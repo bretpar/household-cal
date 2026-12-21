@@ -1,11 +1,18 @@
-// Lightweight Google Analytics (gtag.js) wiring.
-// No-ops until a Google Analytics measurement ID is connected to the project
-// (VITE_LOVABLE_CONNECTOR_GOOGLE_ANALYTICS_API_KEY), so the site works
-// identically with or without analytics configured.
-
-const measurementId = import.meta.env["VITE_LOVABLE_CONNECTOR_GOOGLE_ANALYTICS_API_KEY"] as
-  | string
-  | undefined;
+// Production public-web Google Tag Manager wiring. The former direct GA4
+// loader is intentionally replaced so the two integrations cannot double-count.
+import {
+  analyticsEligible,
+  analyticsEventPayload,
+  GTM_CONTAINER_ID,
+  isPublicAnalyticsLocation,
+  measuredPageUrl,
+  sanitizedPublicReferrer,
+  type AnalyticsEventLocation,
+  type AnalyticsEventName,
+} from "@/lib/analytics-policy";
+import { canTrack, readChoice } from "@/lib/consent";
+import { isNativeApp } from "@/lib/native-auth";
+import { hasCachedSession } from "@/lib/session-hint";
 
 declare global {
   interface Window {
@@ -14,26 +21,129 @@ declare global {
   }
 }
 
-let initialized = false;
+let containerInstalled = false;
+let trackingPermitted = false;
+let requestVersion = 0;
 
-export function initAnalytics(): void {
-  if (initialized || typeof window === "undefined" || !measurementId) return;
-  initialized = true;
+const containerListeners = new Set<() => void>();
 
-  const script = document.createElement("script");
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
-  document.head.appendChild(script);
-
-  window.dataLayer = window.dataLayer ?? [];
-  window.gtag = (...args: unknown[]) => {
-    window.dataLayer?.push(args);
-  };
-  window.gtag("js", new Date());
-  window.gtag("config", measurementId);
+function currentPathIsEligible(): boolean {
+  return analyticsEligible({
+    hostname: window.location.hostname,
+    protocol: window.location.protocol,
+    pathname: window.location.pathname,
+    search: window.location.search,
+    hash: window.location.hash,
+    native: isNativeApp(),
+    // A signed-in visitor is on their way into the app: never load a container
+    // that would then force a reload at the private-route boundary.
+    signedIn: hasCachedSession(),
+  });
 }
 
-export function trackEvent(eventName: string, params?: Record<string, unknown>): void {
-  if (typeof window === "undefined" || !measurementId || !window.gtag) return;
-  window.gtag("event", eventName, params);
+export function preparePublicPage(pathname: string, search = ""): void {
+  if (!isPublicAnalyticsLocation({ pathname, search, hash: "" })) return;
+  window.dataLayer = window.dataLayer || [];
+  window.gtag =
+    window.gtag ??
+    ((...args: unknown[]) => {
+      window.dataLayer?.push(args);
+    });
+  window.gtag("set", {
+    page_location: measuredPageUrl(window.location.origin, pathname, search),
+    page_path: pathname,
+    page_referrer: sanitizedPublicReferrer(document.referrer),
+  });
+}
+
+function markContainerInstalled(): void {
+  containerInstalled = true;
+  for (const listener of containerListeners) listener();
+}
+
+/** Notifies when a container becomes active, so the route boundary registers only then. */
+export function onContainerChange(listener: () => void): () => void {
+  containerListeners.add(listener);
+  return () => {
+    containerListeners.delete(listener);
+  };
+}
+
+/** Google's official GTM web snippet, loaded only after the privacy gates pass. */
+function installGoogleTagManager(): void {
+  if (containerInstalled) return;
+  const existing = document.querySelector<HTMLScriptElement>(
+    `script[src*="googletagmanager.com/gtm.js?id=${GTM_CONTAINER_ID}"]`,
+  );
+  if (existing) {
+    markContainerInstalled();
+    return;
+  }
+
+  markContainerInstalled();
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push({ "gtm.start": new Date().getTime(), event: "gtm.js" });
+  const firstScript = document.getElementsByTagName("script")[0];
+  const script = document.createElement("script");
+  script.id = "ofc-google-tag-manager";
+  script.async = true;
+  script.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(GTM_CONTAINER_ID)}`;
+  if (firstScript?.parentNode) firstScript.parentNode.insertBefore(script, firstScript);
+  else document.head.appendChild(script);
+
+  // Deliberately no <noscript> iframe: it cannot respect a stored consent choice
+  // or the public-route boundary when JavaScript is unavailable.
+}
+
+/**
+ * Fire-and-forget: returns synchronously, never throws and never awaits, so it
+ * cannot hold up sign-in, session hydration or app readiness.
+ */
+export function initAnalytics(): void {
+  if (typeof window === "undefined") return;
+  const version = ++requestVersion;
+  try {
+    if (!currentPathIsEligible()) {
+      trackingPermitted = false;
+      return;
+    }
+    preparePublicPage(window.location.pathname, window.location.search);
+
+    void canTrack("analytics").then(
+      (permitted) => {
+        if (version !== requestVersion) return;
+        try {
+          trackingPermitted = permitted && currentPathIsEligible();
+          if (trackingPermitted) installGoogleTagManager();
+        } catch {
+          trackingPermitted = false;
+        }
+      },
+      () => {
+        if (version === requestVersion) trackingPermitted = false;
+      },
+    );
+  } catch {
+    trackingPermitted = false;
+  }
+}
+
+export function hasGtmContainer(): boolean {
+  return containerInstalled;
+}
+
+export function trackEvent(
+  eventName: AnalyticsEventName,
+  params: { location: AnalyticsEventLocation },
+): void {
+  if (
+    typeof window === "undefined" ||
+    !containerInstalled ||
+    !trackingPermitted ||
+    readChoice("analytics") === "denied" ||
+    !currentPathIsEligible()
+  ) {
+    return;
+  }
+  window.dataLayer?.push(analyticsEventPayload(eventName, params.location));
 }

@@ -120,3 +120,11 @@
 - [x] Compact all household owner/caregiver hour editors and consolidate live totals.
 - [x] Enforce owner-only payments while preserving saved payments and deletion locks.
 - [x] Run focused regressions and compilation; commit without browser QA or publication.
+
+## Production web measurement
+- [x] Replace the inactive direct GA4 loader with one GTM container on eligible public production pages only.
+- [x] Add analytics consent controls, Global Privacy Control handling and fixed non-sensitive event fields.
+- [x] Block loaded GTM from crossing into private or credential-bearing routes; exclude native iOS and advertising tags.
+- [x] Run focused tests and a build check; commit without browser QA or publication.
+- [x] Reintroduce GTM with corrected router blocker semantics (false permits, true only on a boundary reload), no beforeunload prompt, and registration only while a container is active on web.
+- [x] Ask every visitor for consent, keep safe UTM labels, skip signed-in visitors and sensitive addresses; add blocker, fresh-login and existing-session regression tests.

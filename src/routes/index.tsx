@@ -21,7 +21,7 @@ import scheduleBuilderAsset from "@/assets/babysitter-schedule-builder-monthly-d
 import ogImageAsset from "@/assets/landing-og-image.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
-import { initAnalytics, trackEvent } from "@/lib/analytics";
+import { trackEvent } from "@/lib/analytics";
 import { getSessionStatus, hasCachedSession, isAuthReturn, peekSessionStatus } from "@/lib/session-hint";
 import { isNativeApp } from "@/lib/native-auth";
 import { prefetchAppleAvailability } from "@/lib/apple-availability";
@@ -215,7 +215,6 @@ function LandingPage() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    initAnalytics();
     // Native welcome: warm the server-gated Apple availability for the sign-in screen.
     if (isNativeApp()) void prefetchAppleAvailability();
     // No stored session: skip the loader and show the page straight away

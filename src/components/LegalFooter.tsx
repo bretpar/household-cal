@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
+import { CookieSettingsButton } from "@/components/CookieConsent";
+
 export function LegalFooter() {
   const year = new Date().getFullYear();
 
@@ -29,6 +31,7 @@ export function LegalFooter() {
           <Link to="/privacy" className="hover:text-foreground">
             Privacy
           </Link>
+          <CookieSettingsButton />
           <Link to="/terms" className="hover:text-foreground">
             Terms
           </Link>
@@ -37,4 +40,3 @@ export function LegalFooter() {
     </footer>
   );
 }
-
