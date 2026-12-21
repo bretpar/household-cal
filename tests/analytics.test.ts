@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   analyticsEligible,
   analyticsEventPayload,
+  cleanedPublicLandingSearch,
   GTM_CONTAINER_ID,
   isProductionWebHost,
   isPublicAnalyticsLocation,
@@ -102,6 +103,35 @@ describe("Google Tag Manager installation policy", () => {
     expect(at("?utm_source=a&utm_source=b")).toBe(false);
     expect(at("", "#access_token=secret&refresh_token=secret")).toBe(false);
     expect(isPublicAnalyticsLocation({ pathname: "/auth", search: "", hash: "" })).toBe(false);
+  });
+
+  it("cleans only recognized social identifiers and preserves validated UTM labels", () => {
+    expect(
+      cleanedPublicLandingSearch({
+        pathname: "/about",
+        search: "?fbclid=opaque&utm_source=facebook&utm_medium=social&igshid=other",
+        hash: "#story",
+      }),
+    ).toBe("?utm_source=facebook&utm_medium=social");
+    for (const search of [
+      "?fbclid=a&unknown=b",
+      "?fbclid=a&code=secret",
+      "?fbclid=a&token=secret",
+      "?fbclid=a&utm_source=parent%40example.com",
+      "?fbclid=a&utm_source=x&utm_source=y",
+    ]) {
+      expect(cleanedPublicLandingSearch({ pathname: "/", search, hash: "" })).toBeNull();
+    }
+    expect(
+      cleanedPublicLandingSearch({ pathname: "/auth", search: "?fbclid=a&mode=signin", hash: "" }),
+    ).toBeNull();
+    expect(
+      cleanedPublicLandingSearch({
+        pathname: "/",
+        search: "?fbclid=a",
+        hash: "#access_token=secret",
+      }),
+    ).toBeNull();
   });
 
   it("keeps only safe UTM campaign labels in the measured page address", () => {

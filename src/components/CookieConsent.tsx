@@ -46,16 +46,13 @@ export function CookieConsent() {
   const [settings, setSettings] = useState(false);
   const [analytics, setAnalytics] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const policyOpen = pathname === "/privacy";
-  const modal = !policyOpen;
   const gpc = available && globalPrivacyControl();
 
   useEffect(() => setAvailable(productionWeb()), []);
 
   useEffect(() => {
     let active = true;
-    // Never put a blocking dialog in front of a returning or signing-in visitor:
-    // they are not measured, and the app must open without waiting for a choice.
+    // Returning or signing-in visitors are not measured and never wait for a choice.
     if (!available || !isPublicAnalyticsPath(pathname) || hasCachedSession() || isAuthReturn()) {
       setVisible(false);
       return () => {
@@ -84,62 +81,20 @@ export function CookieConsent() {
   useEffect(() => {
     if (!visible) return;
     const panel = panelRef.current;
-    const content = document.getElementById("app-content");
     if (!panel) return;
-
-    if (!modal) {
-      const previousPadding = document.body.style.paddingBottom;
-      const resize = () => {
-        document.body.style.paddingBottom = `${panel.getBoundingClientRect().height}px`;
-      };
-      resize();
-      const observer = new ResizeObserver(resize);
-      observer.observe(panel);
-      return () => {
-        observer.disconnect();
-        document.body.style.paddingBottom = previousPadding;
-      };
-    }
-
-    const previousFocus =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    content?.setAttribute("inert", "");
-    content?.setAttribute("aria-hidden", "true");
-    document.body.style.overflow = "hidden";
-    panel.querySelector<HTMLElement>("button, a[href]")?.focus();
-
-    const keepFocus = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
-        ),
-      );
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+    // Reserve space without locking scrolling, hiding content or moving focus.
+    const previousPadding = document.body.style.paddingBottom;
+    const resize = () => {
+      document.body.style.paddingBottom = `${panel.getBoundingClientRect().height}px`;
     };
-    document.addEventListener("keydown", keepFocus);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(panel);
     return () => {
-      document.removeEventListener("keydown", keepFocus);
-      content?.removeAttribute("inert");
-      content?.removeAttribute("aria-hidden");
-      document.body.style.overflow = previousOverflow;
-      if (previousFocus?.isConnected) previousFocus.focus();
+      observer.disconnect();
+      document.body.style.paddingBottom = previousPadding;
     };
-  }, [visible, modal, settings]);
+  }, [visible, settings]);
 
   if (!available || !visible) return null;
 
@@ -150,20 +105,13 @@ export function CookieConsent() {
 
   return (
     <>
-      {modal ? <div className="fixed inset-0 z-[79] bg-foreground/35" aria-hidden="true" /> : null}
       <div
         ref={panelRef}
-        role={modal ? "dialog" : "region"}
-        aria-modal={modal ? true : undefined}
+        role="region"
         aria-labelledby="cookie-consent-title"
-        className={cn(
-          "z-[80] max-h-[85dvh] overflow-y-auto border border-border-soft bg-surface p-5 text-foreground shadow-lifted",
-          modal
-            ? "fixed inset-x-4 top-1/2 mx-auto max-w-lg -translate-y-1/2 rounded-3xl sm:inset-x-6"
-            : "fixed inset-x-0 bottom-0 rounded-t-3xl pb-[max(1.25rem,env(safe-area-inset-bottom))]",
-        )}
+        className="fixed inset-x-0 bottom-0 z-[80] max-h-[50dvh] overflow-y-auto rounded-t-3xl border border-border-soft bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-foreground shadow-lifted"
       >
-        <div className={cn("space-y-4", !modal && "mx-auto max-w-3xl")}>
+        <div className="mx-auto max-w-3xl space-y-4">
           <div className="space-y-2">
             <h2 id="cookie-consent-title" className="font-display text-2xl font-bold">
               {settings ? "Cookie settings" : "Your privacy choices"}
@@ -171,7 +119,7 @@ export function CookieConsent() {
             <p className="text-sm leading-relaxed text-muted-foreground">
               We count visits without identifying you. If you accept, we also measure clicks and
               other actions, using optional analytics cookies on our public website. This helps us
-              improve the site.
+              improve the site. You can browse, register or sign in without choosing.
             </p>
             <Link
               to="/privacy"

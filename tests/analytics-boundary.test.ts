@@ -52,6 +52,13 @@ describe("privacy boundary on the real router history", () => {
     expect(preparePublicPage).toHaveBeenCalledWith("/about", "?utm_source=facebook");
   });
 
+  it("reloads a social landing before a raw identifier can reach GTM history tracking", async () => {
+    const { history, reload, deps } = setup("/about", { container: true });
+    registerPrivacyBoundary(history, deps);
+    expect(await go(history, "/?fbclid=opaque&utm_source=facebook")).toBe("/about");
+    expect(reload).toHaveBeenCalledWith("/?fbclid=opaque&utm_source=facebook");
+  });
+
   it("replaces navigation into a private route with one full-document reload", async () => {
     const { history, reload, deps } = setup("/", { container: true });
     registerPrivacyBoundary(history, deps);
@@ -201,6 +208,13 @@ describe("analytics startup", () => {
         hash: parsed.hash,
         origin: parsed.origin,
       },
+      history: {
+        state: { key: "preserve-router-state" },
+        replaceState: vi.fn((_state: unknown, _title: string, href: string) => {
+          const next = new URL(href, parsed.origin);
+          window.location.search = next.search;
+        }),
+      },
       dataLayer: [] as unknown[],
     };
     vi.stubGlobal("window", window);
@@ -247,6 +261,58 @@ describe("analytics startup", () => {
       page_location: "https://ourfamilycalendar.com/?utm_source=facebook&utm_medium=social",
       page_path: "/",
     });
+  });
+
+  it("removes social identifiers from the actual address before GTM is inserted", async () => {
+    const window = browser(
+      "https://ourfamilycalendar.com/about?fbclid=opaque&utm_source=facebook&utm_medium=social#story",
+      "granted",
+    );
+    const append = vi.fn((script: { src: string }) => {
+      expect(window.location.search).toBe("?utm_source=facebook&utm_medium=social");
+      scripts.push(script);
+    });
+    vi.stubGlobal("document", {
+      referrer: "",
+      head: { appendChild: append },
+      querySelector: () => null,
+      getElementsByTagName: () => [],
+      createElement: () => ({ src: "" }),
+    });
+    const analytics = await import("../src/lib/analytics");
+    expect(analytics.initAnalytics()).toBeUndefined();
+    await flush();
+    expect(analytics.hasGtmContainer()).toBe(true);
+    expect(window.history.replaceState).toHaveBeenCalledWith(
+      window.history.state,
+      "",
+      "/about?utm_source=facebook&utm_medium=social#story",
+    );
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(window.dataLayer)).not.toContain("opaque");
+  });
+
+  it("never rewrites URLs before consent or on excluded landings", async () => {
+    for (const [url, consent, gpc] of [
+      ["https://ourfamilycalendar.com/?fbclid=a", null, false],
+      ["https://ourfamilycalendar.com/?fbclid=a", "denied", false],
+      ["https://ourfamilycalendar.com/?fbclid=a", "granted", true],
+      ["https://ourfamilycalendar.com/auth?fbclid=a", "granted", false],
+      ["https://ourfamilycalendar.com/?fbclid=a&code=secret", "granted", false],
+      ["https://ourfamilycalendar.com/?fbclid=a&unknown=value", "granted", false],
+      ["https://ourfamilycalendar.com/?fbclid=a#access_token=secret", "granted", false],
+      ["https://our-fam-cal.lovable.app/?fbclid=a", "granted", false],
+    ] as const) {
+      vi.resetModules();
+      const result = await start(url, consent, gpc);
+      expect(result.window.history.replaceState, url).not.toHaveBeenCalled();
+      expect(result.analytics.hasGtmContainer(), url).toBe(false);
+    }
+    vi.resetModules();
+    native.value = true;
+    const result = await start("https://ourfamilycalendar.com/?fbclid=a", "granted");
+    expect(result.window.history.replaceState).not.toHaveBeenCalled();
+    expect(result.analytics.hasGtmContainer()).toBe(false);
   });
 
   it("requires explicit consent from every visitor", async () => {
@@ -302,5 +368,77 @@ describe("analytics startup", () => {
     expect(() => analytics.initAnalytics()).not.toThrow();
     await flush();
     expect(analytics.hasGtmContainer()).toBe(false);
+  });
+});
+
+describe("nonblocking consent panel", () => {
+  it("reserves bottom space without trapping focus, locking scroll or blocking sign-in", async () => {
+    vi.resetModules();
+    const effects: (() => void | (() => void))[] = [];
+    const panel = { getBoundingClientRect: () => ({ height: 180 }) };
+    const states = [true, true, false, false];
+    let index = 0;
+    vi.doMock("react", async (original) => ({
+      ...(await original<typeof import("react")>()),
+      useState: () => [states[index++], vi.fn()],
+      useRef: () => ({ current: panel }),
+      useEffect: (effect: () => void | (() => void)) => effects.push(effect),
+    }));
+    vi.doMock("@tanstack/react-router", () => ({ useLocation: () => "/", Link: () => null }));
+    vi.doMock("@/components/ui/button", () => ({ Button: () => null }));
+    vi.doMock("@/components/ui/switch", () => ({ Switch: () => null }));
+    vi.doMock("@/lib/native-auth", () => ({ isNativeApp: () => false }));
+    vi.doMock("@/lib/session-hint", () => ({
+      hasCachedSession: () => false,
+      isAuthReturn: () => false,
+    }));
+    vi.stubGlobal("window", {
+      location: { hostname: "ourfamilycalendar.com", protocol: "https:" },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      consentAskEverywhere: true,
+    });
+    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("localStorage", { getItem: () => null });
+    const document = {
+      body: { style: { paddingBottom: "7px", overflow: "auto" } },
+      getElementById: vi.fn(),
+      addEventListener: vi.fn(),
+    };
+    vi.stubGlobal("document", document);
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const { CookieConsent } = await import("../src/components/CookieConsent");
+      CookieConsent();
+      const cleanups = effects.map((effect) => effect());
+      expect(document.body.style).toEqual({ paddingBottom: "180px", overflow: "auto" });
+      expect(document.getElementById).not.toHaveBeenCalled();
+      expect(document.addEventListener).not.toHaveBeenCalled();
+      const { history, reload, deps } = setup("/", { container: false });
+      expect(registerPrivacyBoundary(history, deps)).toBeNull();
+      expect(await go(history, "/auth?mode=signup")).toBe("/auth");
+      expect(await go(history, "/auth?mode=signin")).toBe("/auth");
+      expect(reload).not.toHaveBeenCalled();
+      for (const cleanup of cleanups) if (cleanup) cleanup();
+      expect(document.body.style.paddingBottom).toBe("7px");
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      for (const name of [
+        "react",
+        "@tanstack/react-router",
+        "@/components/ui/button",
+        "@/components/ui/switch",
+        "@/lib/native-auth",
+        "@/lib/session-hint",
+      ])
+        vi.doUnmock(name);
+    }
   });
 });

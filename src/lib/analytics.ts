@@ -3,6 +3,7 @@
 import {
   analyticsEligible,
   analyticsEventPayload,
+  cleanedPublicLandingSearch,
   GTM_CONTAINER_ID,
   isPublicAnalyticsLocation,
   measuredPageUrl,
@@ -28,11 +29,13 @@ let requestVersion = 0;
 const containerListeners = new Set<() => void>();
 
 function currentPathIsEligible(): boolean {
+  const search = cleanedPublicLandingSearch(window.location);
+  if (search === null) return false;
   return analyticsEligible({
     hostname: window.location.hostname,
     protocol: window.location.protocol,
     pathname: window.location.pathname,
-    search: window.location.search,
+    search,
     hash: window.location.hash,
     native: isNativeApp(),
     // A signed-in visitor is on their way into the app: never load a container
@@ -107,14 +110,26 @@ export function initAnalytics(): void {
       trackingPermitted = false;
       return;
     }
-    preparePublicPage(window.location.pathname, window.location.search);
-
     void canTrack("analytics").then(
       (permitted) => {
         if (version !== requestVersion) return;
         try {
           trackingPermitted = permitted && currentPathIsEligible();
-          if (trackingPermitted) installGoogleTagManager();
+          if (trackingPermitted) {
+            const search = cleanedPublicLandingSearch(window.location);
+            if (search === null) return;
+            if (search !== window.location.search) {
+              // Preserve router/session history state. Never rewrite private or callback URLs.
+              window.history.replaceState(
+                window.history.state,
+                "",
+                `${window.location.pathname}${search}${window.location.hash}`,
+              );
+            }
+            // Only initialize GTM after the actual browser address has been cleaned.
+            preparePublicPage(window.location.pathname, window.location.search);
+            installGoogleTagManager();
+          }
         } catch {
           trackingPermitted = false;
         }

@@ -63,6 +63,31 @@ export function safeCampaignQuery(search: string): string {
   return `?${params.toString()}`;
 }
 
+// Recognized social click identifiers are discarded, never measured or retained.
+const SOCIAL_TRACKING_KEYS = new Set(["fbclid", "igshid", "ttclid", "twclid", "li_fat_id"]);
+
+/** A safe public landing address after removing recognized social identifiers.
+ * null means leave the actual URL untouched and do not measure it.
+ */
+export function cleanedPublicLandingSearch(location: {
+  pathname: string;
+  search: string;
+  hash: string;
+}): string | null {
+  if (!isPublicAnalyticsPath(location.pathname) || location.hash.includes("=")) return null;
+  const params = new URLSearchParams(location.search);
+  let removed = false;
+  for (const key of SOCIAL_TRACKING_KEYS) {
+    if (params.has(key)) {
+      params.delete(key);
+      removed = true;
+    }
+  }
+  if (!hasOnlySafeCampaignParams(params.toString())) return null;
+  // Preserve untouched URLs when no social parameter was present.
+  return removed ? safeCampaignQuery(params.toString()) : location.search;
+}
+
 /**
  * A public page whose address carries nothing sensitive: no query parameters other
  * than safe UTM labels, and no key/value fragment such as a sign-in callback.

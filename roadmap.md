@@ -128,3 +128,7 @@
 - [x] Run focused tests and a build check; commit without browser QA or publication.
 - [x] Reintroduce GTM with corrected router blocker semantics (false permits, true only on a boundary reload), no beforeunload prompt, and registration only while a container is active on web.
 - [x] Ask every visitor for consent, keep safe UTM labels, skip signed-in visitors and sensitive addresses; add blocker, fresh-login and existing-session regression tests.
+
+- [x] Make consent non-modal and nonblocking while keeping GTM off until explicit acceptance.
+- [x] Clean recognized social parameters from safe public landing URLs before GTM starts; preserve validated UTM labels and all authentication/native boundaries.
+- [x] Pass 33 focused analytics regressions and build verification without browser QA or publication.
