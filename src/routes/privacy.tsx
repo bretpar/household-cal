@@ -31,7 +31,7 @@ function PrivacyPage() {
         <strong>Effective Date:</strong> August 25, 2026
       </p>
       <p className="text-muted-foreground">
-        <strong>Last Updated:</strong> December 21, 2026
+        <strong>Last Updated:</strong> December 11, 2026
       </p>
 
       <p className="text-muted-foreground">
@@ -155,17 +155,6 @@ function PrivacyPage() {
           Privacy Control signal. We count basic visit statistics for every visitor: pages visited,
           time on page, page speed and errors. This uses no cookies and doesn't identify you.
           Detailed analytics data is kept for 90 days and visit summaries and daily totals for a year.
-        </p>
-        <p className="text-muted-foreground">
-          On our public production website, Google Tag Manager manages optional analytics measurement.
-          Where analytics consent is required, the container stays off until you accept through Cookie
-          settings. It does not load in the native iPhone app or on account, calendar, invitation,
-          authentication or other private pages. Our custom events contain only a fixed button name and
-          placement; we do not intentionally send names, email addresses, calendar contents,
-          authentication tokens or private URLs. Google may receive technical information such as your
-          browser, device, public page path and interactions, and optional analytics cookies may be used
-          after consent. You can change your choice through Cookie settings or enable Global Privacy
-          Control to keep analytics off.
         </p>
 
         <h3 className="text-lg font-semibold">Diagnostics and Security Logs</h3>
@@ -331,9 +320,9 @@ function PrivacyPage() {
           delivery, Google Calendar when connected, Apple for Sign in with Apple or iCloud feeds,
           and the calendar feed providers you select. Authorized assistant providers receive the
           read-only data you request. Our pages also load fonts from Google Fonts, which involves
-          sending requests and associated technical information to Google. Google Tag Manager manages
-          optional public-website analytics as described above. Lovable's visitor analytics does not
-          identify visitors; account services and operational diagnostics are separate as explained above.
+          sending requests and associated technical information to Google. Lovable's visitor analytics
+          does not identify visitors; account services and operational diagnostics are separate as
+          explained above.
         </p>
         <p className="text-muted-foreground">
           We may also disclose information when required by law or when reasonably necessary to
@@ -412,10 +401,9 @@ function PrivacyPage() {
           cookie-free visitor analytics.
         </p>
         <p className="text-muted-foreground">
-          Analytics and diagnostics collection are described above. Optional Google analytics cookies
-          are controlled by Cookie settings where consent is required. This installation does not add
-          advertising measurement. If we introduce advertising or additional nonessential tracking in
-          the future, this Privacy Policy may be updated accordingly.
+          Analytics and diagnostics collection are described above. If we introduce advertising,
+          nonessential tracking, or additional analytics technologies in the future, this Privacy
+          Policy may be updated accordingly.
         </p>
       </section>
 
