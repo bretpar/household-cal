@@ -11,11 +11,12 @@ const LEGACY_KEY = "cookie_consent";
 const MAX_AGE_DAYS: Record<Choice, number> = { denied: REFUSAL_DAYS, granted: 365 };
 const DAY_MS = 86_400_000;
 const CHANGE_EVENT = "consent-change";
-const CONSENT_COUNTRIES =
-  "AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO,GB,CH,RE,GP,MQ,GF,YT,MF,AX,CA".split(
-    ",",
-  );
+// Only visitors located in these countries are measured without being asked first.
+// Every other country, and any location that cannot be established, requires consent.
+const NO_BANNER_COUNTRIES = ["US"];
 let consentRegion: Promise<boolean> | undefined;
+// Known only once the location lookup has finished; undefined never grants anything.
+let consentRequired: boolean | undefined;
 const unsaved: Partial<Record<Purpose, Choice>> = {};
 
 function isPurpose(purpose: string): purpose is Purpose {
@@ -39,7 +40,9 @@ function askEverywhere(): boolean {
 }
 
 function isConsentRequiredRegion(): Promise<boolean> {
-  return (consentRegion ??= askEverywhere() ? Promise.resolve(true) : lookupConsentRegion());
+  return (consentRegion ??= (askEverywhere() ? Promise.resolve(true) : lookupConsentRegion()).then(
+    (required) => (consentRequired = required),
+  ));
 }
 
 async function lookupConsentRegion(): Promise<boolean> {
@@ -56,7 +59,7 @@ async function lookupConsentRegion(): Promise<boolean> {
     if (host !== location.hostname) return true;
     const country = trace.match(/^loc=([A-Z0-9]{2})$/m)?.[1];
     if (!country || country === "XX" || country === "T1") return true;
-    return CONSENT_COUNTRIES.includes(country);
+    return !NO_BANNER_COUNTRIES.includes(country);
   } catch {
     return true;
   }
@@ -90,6 +93,14 @@ function globalPrivacyControl(): boolean {
 
 export function readChoice(purpose: Purpose): Choice | null {
   return globalPrivacyControl() ? "denied" : storedChoice(purpose);
+}
+
+/**
+ * The visitor's answer, or the regional default once the location is known.
+ * Null while the location is unknown or where consent has to be asked for.
+ */
+export function effectiveChoice(purpose: Purpose): Choice | null {
+  return readChoice(purpose) ?? (consentRequired === false ? "granted" : null);
 }
 
 export async function canTrack(purpose: Purpose): Promise<boolean> {

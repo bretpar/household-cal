@@ -4,7 +4,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { isProductionWebHost, isPublicAnalyticsPath } from "@/lib/analytics-policy";
-import { needsAnswer, readChoice, saveChoices } from "@/lib/consent";
+import { effectiveChoice, needsAnswer, saveChoices } from "@/lib/consent";
 import { isNativeApp } from "@/lib/native-auth";
 import { hasCachedSession, isAuthReturn } from "@/lib/session-hint";
 import { cn } from "@/lib/utils";
@@ -70,7 +70,7 @@ export function CookieConsent() {
   useEffect(() => {
     if (!available) return;
     const open = () => {
-      setAnalytics(readChoice("analytics") === "granted" && !globalPrivacyControl());
+      setAnalytics(effectiveChoice("analytics") === "granted" && !globalPrivacyControl());
       setSettings(true);
       setVisible(true);
     };
@@ -109,11 +109,11 @@ export function CookieConsent() {
         ref={panelRef}
         role="region"
         aria-labelledby="cookie-consent-title"
-        className="fixed inset-x-0 bottom-0 z-[80] max-h-[50dvh] overflow-y-auto rounded-t-3xl border border-border-soft bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-foreground shadow-lifted"
+        className="fixed inset-x-0 bottom-0 z-[80] max-h-[50dvh] overflow-y-auto rounded-t-2xl border border-border-soft bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground shadow-lifted"
       >
-        <div className="mx-auto max-w-3xl space-y-4">
-          <div className="space-y-2">
-            <h2 id="cookie-consent-title" className="font-display text-2xl font-bold">
+        <div className="mx-auto max-w-3xl space-y-3">
+          <div className="space-y-1">
+            <h2 id="cookie-consent-title" className="font-display text-lg font-bold">
               {settings ? "Cookie settings" : "Your privacy choices"}
             </h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
@@ -167,20 +167,28 @@ export function CookieConsent() {
               </Button>
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Button variant="secondary" className="flex-1" onClick={() => save("denied")}>
-                  Reject all
-                </Button>
-                <Button variant="secondary" className="flex-1" onClick={() => save("granted")}>
-                  Accept all
-                </Button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={() => save("denied")}
+              >
+                Reject all
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={() => save("granted")}
+              >
+                Accept all
+              </Button>
               <Button
                 variant="ghost"
-                className="w-full"
+                size="sm"
                 onClick={() => {
-                  setAnalytics(readChoice("analytics") === "granted" && !gpc);
+                  setAnalytics(effectiveChoice("analytics") === "granted" && !gpc);
                   setSettings(true);
                 }}
               >

@@ -11,7 +11,7 @@ import {
   type AnalyticsEventLocation,
   type AnalyticsEventName,
 } from "@/lib/analytics-policy";
-import { canTrack, onConsentChange, readChoice, saveChoices } from "@/lib/consent";
+import { canTrack, effectiveChoice, onConsentChange, saveChoices } from "@/lib/consent";
 import { isNativeApp } from "@/lib/native-auth";
 import { hasCachedSession } from "@/lib/session-hint";
 
@@ -46,7 +46,7 @@ function currentPathIsEligible(): boolean {
 }
 
 export function preparePublicPage(pathname: string, search = ""): void {
-  if (withdrawalReloadRequested || readChoice("analytics") !== "granted") return;
+  if (withdrawalReloadRequested || effectiveChoice("analytics") !== "granted") return;
   if (!isPublicAnalyticsLocation({ pathname, search, hash: "" })) return;
   window.dataLayer = window.dataLayer || [];
   window.gtag =
@@ -111,9 +111,11 @@ export function initAnalytics(): void {
   const version = ++requestVersion;
   try {
     if (withdrawalReloadRequested) return;
-    if (readChoice("analytics") !== "granted") {
+    // A container is only ever installed after the location lookup finished, so a
+    // missing permission here is a real withdrawal, never an unresolved default.
+    if (containerInstalled && effectiveChoice("analytics") !== "granted") {
       trackingPermitted = false;
-      if (containerInstalled && !isNativeApp()) {
+      if (!isNativeApp()) {
         // Set the latch before persisting: saveChoices synchronously notifies listeners.
         // Denial survives the new document; that document installs no GTM and never reloads.
         withdrawalReloadRequested = true;
@@ -134,7 +136,7 @@ export function initAnalytics(): void {
         if (version !== requestVersion) return;
         try {
           trackingPermitted =
-            permitted && readChoice("analytics") === "granted" && currentPathIsEligible();
+            permitted && effectiveChoice("analytics") === "granted" && currentPathIsEligible();
           if (trackingPermitted) {
             const search = cleanedPublicLandingSearch(window.location);
             if (search === null) return;
@@ -176,7 +178,7 @@ export function trackEvent(
     !containerInstalled ||
     !trackingPermitted ||
     withdrawalReloadRequested ||
-    readChoice("analytics") !== "granted" ||
+    effectiveChoice("analytics") !== "granted" ||
     !currentPathIsEligible()
   ) {
     return;

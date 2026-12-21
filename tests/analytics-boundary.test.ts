@@ -192,7 +192,14 @@ describe("analytics startup", () => {
     vi.doUnmock("@/lib/native-auth");
   });
 
-  function browser(url: string, consent: "granted" | "denied" | null, gpc = false) {
+  // trace: undefined asks everywhere (legacy harness); a string is the hosting
+  // location answer; null is a failed lookup.
+  function browser(
+    url: string,
+    consent: "granted" | "denied" | null,
+    gpc = false,
+    trace?: string | null,
+  ) {
     const parsed = new URL(url);
     const store = new Map<string, string>();
     if (consent) {
@@ -203,7 +210,7 @@ describe("analytics startup", () => {
       addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events),
       dispatchEvent: events.dispatchEvent.bind(events),
-      consentAskEverywhere: true,
+      consentAskEverywhere: trace === undefined,
       location: {
         hostname: parsed.hostname,
         protocol: parsed.protocol,
@@ -228,6 +235,14 @@ describe("analytics startup", () => {
       setItem: (key: string, value: string) => void store.set(key, value),
     });
     vi.stubGlobal("navigator", { globalPrivacyControl: gpc });
+    vi.stubGlobal("location", window.location);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        if (trace == null) throw new Error("lookup unavailable");
+        return { ok: true, text: async () => trace };
+      }),
+    );
     vi.stubGlobal("document", {
       referrer: "",
       head: { appendChild: (el: { src: string }) => scripts.push(el) },
@@ -238,8 +253,16 @@ describe("analytics startup", () => {
     return window;
   }
 
-  async function start(url: string, consent: "granted" | "denied" | null, gpc = false) {
-    const window = browser(url, consent, gpc);
+  const located = (country: string, host = "ourfamilycalendar.com") =>
+    `fl=1\nh=${host}\nip=203.0.113.9\nloc=${country}\n`;
+
+  async function start(
+    url: string,
+    consent: "granted" | "denied" | null,
+    gpc = false,
+    trace?: string | null,
+  ) {
+    const window = browser(url, consent, gpc, trace);
     const analytics = await import("../src/lib/analytics");
     const changes = vi.fn();
     analytics.onContainerChange(changes);
@@ -426,12 +449,139 @@ describe("analytics startup", () => {
     }
   });
 
-  it("requires explicit consent from every visitor", async () => {
+  it("requires explicit consent when every visitor is asked", async () => {
     const unanswered = await start("https://ourfamilycalendar.com/", null);
     expect(unanswered.analytics.hasGtmContainer()).toBe(false);
     vi.resetModules();
     const refused = await start("https://ourfamilycalendar.com/", "denied");
     expect(refused.analytics.hasGtmContainer()).toBe(false);
+    expect(scripts).toHaveLength(0);
+  });
+
+  it("measures US visitors by default without asking, after the location is known", async () => {
+    const { analytics, window, changes } = await start(
+      "https://ourfamilycalendar.com/?fbclid=opaque&utm_source=facebook",
+      null,
+      false,
+      located("US"),
+    );
+    const consent = await import("../src/lib/consent");
+    expect(await consent.needsAnswer(["analytics"])).toBe(false);
+    expect(consent.effectiveChoice("analytics")).toBe("granted");
+    expect(analytics.hasGtmContainer()).toBe(true);
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(scripts[0]?.src).toContain("GTM-5M7D69XN");
+    expect(window.location.search).toBe("?utm_source=facebook");
+    expect(JSON.stringify(window.dataLayer)).not.toContain("opaque");
+    analytics.trackEvent("sign_in_click", { location: "header" });
+    expect(window.dataLayer).toContainEqual({ event: "sign_in_click", location: "header" });
+  });
+
+  it("keeps a US visitor's earlier refusal and Global Privacy Control", async () => {
+    const refused = await start("https://ourfamilycalendar.com/", "denied", false, located("US"));
+    expect(refused.analytics.hasGtmContainer()).toBe(false);
+    vi.resetModules();
+    const gpc = await start("https://ourfamilycalendar.com/", null, true, located("US"));
+    expect(gpc.analytics.hasGtmContainer()).toBe(false);
+    vi.resetModules();
+    const gpcOverGrant = await start(
+      "https://ourfamilycalendar.com/",
+      "granted",
+      true,
+      located("US"),
+    );
+    expect(gpcOverGrant.analytics.hasGtmContainer()).toBe(false);
+    expect(scripts).toHaveLength(0);
+    const consent = await import("../src/lib/consent");
+    expect(await consent.needsAnswer(["analytics"])).toBe(false);
+  });
+
+  it("lets a US visitor withdraw the default: denial persists and reloads once", async () => {
+    const { analytics, window } = await start(
+      "https://ourfamilycalendar.com/",
+      null,
+      false,
+      located("US"),
+    );
+    expect(analytics.hasGtmContainer()).toBe(true);
+    const consent = await import("../src/lib/consent");
+    consent.saveChoices({ analytics: "denied" });
+    await flush();
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(consent.readChoice("analytics")).toBe("denied");
+    const before = window.dataLayer.length;
+    analytics.trackEvent("sign_in_click", { location: "header" });
+    analytics.initAnalytics();
+    await flush();
+    expect(window.dataLayer).toHaveLength(before);
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+
+    // The clean document carries the stored refusal: no container, no reload.
+    vi.resetModules();
+    const clean = await start("https://ourfamilycalendar.com/", "denied", false, located("US"));
+    expect(clean.analytics.hasGtmContainer()).toBe(false);
+    expect(clean.window.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit consent outside the US and wherever the location is unknown", async () => {
+    const traces: [string, string | null][] = [
+      ["GB", located("GB")],
+      ["DE", located("DE")],
+      ["CA", located("CA")],
+      ["BR", located("BR")],
+      ["AU", located("AU")],
+      ["unknown XX", located("XX")],
+      ["Tor T1", located("T1")],
+      ["no country", "fl=1\nh=ourfamilycalendar.com\n"],
+      ["proxied host", located("US", "proxy.example")],
+      ["lookup failure", null],
+    ];
+    for (const [label, trace] of traces) {
+      vi.resetModules();
+      const { analytics, window } = await start(
+        "https://ourfamilycalendar.com/?fbclid=opaque",
+        null,
+        false,
+        trace,
+      );
+      const consent = await import("../src/lib/consent");
+      expect(await consent.needsAnswer(["analytics"]), label).toBe(true);
+      expect(consent.effectiveChoice("analytics"), label).toBeNull();
+      expect(analytics.hasGtmContainer(), label).toBe(false);
+      expect(window.history.replaceState, label).not.toHaveBeenCalled();
+      expect(window.dataLayer, label).toEqual([]);
+      expect(window.location.reload, label).not.toHaveBeenCalled();
+
+      // Accepting in the banner starts measurement without a reload.
+      consent.saveChoices({ analytics: "granted" });
+      analytics.initAnalytics();
+      await flush();
+      expect(analytics.hasGtmContainer(), label).toBe(true);
+      expect(await consent.needsAnswer(["analytics"]), label).toBe(false);
+    }
+    expect(scripts).toHaveLength(traces.length);
+  });
+
+  it("keeps private, sign-in, signed-in and native exclusions for US visitors", async () => {
+    for (const url of [
+      "https://ourfamilycalendar.com/auth",
+      "https://ourfamilycalendar.com/today",
+      "https://ourfamilycalendar.com/?code=secret",
+      "https://id-preview--x.lovable.app/",
+    ]) {
+      vi.resetModules();
+      const { analytics } = await start(url, null, false, located("US", new URL(url).hostname));
+      expect(analytics.hasGtmContainer(), url).toBe(false);
+    }
+    vi.resetModules();
+    session.cached = true;
+    const signedIn = await start("https://ourfamilycalendar.com/", null, false, located("US"));
+    expect(signedIn.analytics.hasGtmContainer()).toBe(false);
+    vi.resetModules();
+    session.cached = false;
+    native.value = true;
+    const app = await start("https://ourfamilycalendar.com/", null, false, located("US"));
+    expect(app.analytics.hasGtmContainer()).toBe(false);
     expect(scripts).toHaveLength(0);
   });
 

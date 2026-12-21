@@ -158,14 +158,20 @@ function PrivacyPage() {
         </p>
         <p className="text-muted-foreground">
           On our public production website, Google Tag Manager manages optional analytics measurement.
-          For every visitor, the container stays off until you accept through Cookie settings. It
+          How it starts depends on where you are. For visitors located in the United States, basic
+          website analytics is on by default and no cookie banner is shown; you can turn it off at
+          any time through Cookie settings in the footer. For visitors anywhere else, or where we
+          cannot determine your location, it stays off until you accept through the cookie banner
+          or Cookie settings. Your location is taken from the country our hosting network reports
+          for your connection and is used only for this decision. A choice you have already made
+          and a Global Privacy Control signal are always respected, wherever you are. It
           does not load in the native iPhone app, for signed-in visitors, or on account, calendar,
           invitation, authentication or other private pages. Page addresses are measured without
           query strings, except standard campaign labels (UTM tags). Our custom events contain only a fixed button name and
           placement; we do not intentionally send names, email addresses, calendar contents,
           authentication tokens or private URLs. Google may receive technical information such as your
           browser, device, public page path and interactions, and optional analytics cookies may be used
-          after consent. You can change your choice through Cookie settings or enable Global Privacy
+          while analytics is on. You can change your choice through Cookie settings or enable Global Privacy
           Control to keep analytics off.
         </p>
 
@@ -414,7 +420,8 @@ function PrivacyPage() {
         </p>
         <p className="text-muted-foreground">
           Analytics and diagnostics collection are described above. Optional Google analytics cookies
-          are controlled by Cookie settings and stay off until you accept. This installation does not add
+          are controlled by Cookie settings, which is available in the footer worldwide. They are on by
+          default for visitors in the United States and stay off elsewhere until you accept. This installation does not add
           advertising measurement. If we introduce advertising or additional nonessential tracking in
           the future, this Privacy Policy may be updated accordingly.
         </p>

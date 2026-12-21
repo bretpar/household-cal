@@ -28,29 +28,27 @@ import { StartupSplash } from "@/components/StartupSplash";
 import { AnalyticsManager } from "@/components/AnalyticsManager";
 import { CookieConsent, CookieSettingsButton } from "@/components/CookieConsent";
 
-const CONSENT_DEFAULTS = `window.consentAskEverywhere = true;
+const CONSENT_DEFAULTS = `window.consentAskEverywhere = false;
 window.dataLayer = window.dataLayer || [];
 function gtag() {
   dataLayer.push(arguments);
 }
-var outsideConsentRegions = window.consentAskEverywhere === true ? "denied" : "granted";
-gtag("consent", "default", {
-  analytics_storage: outsideConsentRegions,
-  ad_storage: "denied",
-  ad_user_data: "denied",
-  ad_personalization: "denied",
-});
 gtag("consent", "default", {
   analytics_storage: "denied",
   ad_storage: "denied",
   ad_user_data: "denied",
   ad_personalization: "denied",
   wait_for_update: 500,
-  region:
-    "AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO,GB,CH,RE,GP,MQ,GF,YT,MF,AX,CA-QC".split(
-      ",",
-    ),
 });
+if (window.consentAskEverywhere !== true) {
+  gtag("consent", "default", {
+    analytics_storage: "granted",
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    ad_personalization: "denied",
+    region: ["US"],
+  });
+}
 (function () {
   var signals = {
     analytics: ["analytics_storage"],
