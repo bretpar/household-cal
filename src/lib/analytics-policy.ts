@@ -1,4 +1,4 @@
-export const GTM_CONTAINER_ID = "GTM-T6Q2BVL9";
+export const GTM_CONTAINER_ID = "GTM-5M7D69XN";
 
 const PUBLIC_ANALYTICS_PATHS = new Set([
   "/",

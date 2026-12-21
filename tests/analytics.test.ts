@@ -13,7 +13,7 @@ import {
 
 describe("Google Tag Manager installation policy", () => {
   it("uses only the requested container", () => {
-    expect(GTM_CONTAINER_ID).toBe("GTM-T6Q2BVL9");
+    expect(GTM_CONTAINER_ID).toBe("GTM-5M7D69XN");
   });
 
   it("allows HTTPS production hosts and rejects previews and insecure pages", () => {
