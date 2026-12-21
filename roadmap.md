@@ -132,3 +132,6 @@
 - [x] Make consent non-modal and nonblocking while keeping GTM off until explicit acceptance.
 - [x] Clean recognized social parameters from safe public landing URLs before GTM starts; preserve validated UTM labels and all authentication/native boundaries.
 - [x] Pass 33 focused analytics regressions and build verification without browser QA or publication.
+
+- [x] Verify immediate consent withdrawal, persisted denial, pending-startup invalidation and single clean-document reload.
+- [x] Verify conservative campaign validation and preserved descriptive UTM/social cleanup with 39 passing focused tests; commit only these fixes.

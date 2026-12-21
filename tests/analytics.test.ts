@@ -134,6 +134,79 @@ describe("Google Tag Manager installation policy", () => {
     ).toBeNull();
   });
 
+  it("rejects sensitive and opaque campaign values across every UTM field", () => {
+    for (const value of [
+      "415-555-2671",
+      "415 555 2671",
+      "415.555.2671",
+      "12345678901234567890",
+      "customer-12345678",
+      "550e8400-e29b-41d4-a716-446655440000",
+      "deadbeef",
+      "aB7xK9pQ2rT8",
+      "abcdefghijklmnopqrstuvwxyz",
+      "bcdfghjklmnp",
+      "qwertyasdfgh",
+      "JohnSmith",
+      "token~opaque",
+      "parent@example.com",
+      "https://example.com/private",
+      " Spring ",
+      "1234",
+    ]) {
+      for (const key of [
+        "utm_source",
+        "utm_medium",
+        "utm_campaign",
+        "utm_term",
+        "utm_content",
+        "utm_id",
+      ]) {
+        const search = `?${key}=${encodeURIComponent(value)}`;
+        expect(
+          isPublicAnalyticsLocation({ pathname: "/", search, hash: "" }),
+          `${key}=${value}`,
+        ).toBe(false);
+        expect(
+          cleanedPublicLandingSearch({
+            pathname: "/",
+            search: `${search}&fbclid=discarded`,
+            hash: "",
+          }),
+        ).toBeNull();
+        expect(measuredPageUrl("https://ourfamilycalendar.com", "/", search)).toBe(
+          "https://ourfamilycalendar.com/",
+        );
+      }
+    }
+  });
+
+  it("preserves ordinary descriptive campaign labels and social cleanup", () => {
+    for (const value of [
+      "facebook",
+      "LinkedIn",
+      "social",
+      "newsletter",
+      "spring_launch",
+      "family-calendar",
+      "childcare scheduling",
+      "Summer_2026",
+      "launch-2",
+      "nanny_timesheets",
+      "recommendations",
+    ]) {
+      const search = `?utm_campaign=${encodeURIComponent(value)}`;
+      expect(isPublicAnalyticsLocation({ pathname: "/about", search, hash: "" }), value).toBe(true);
+      expect(
+        cleanedPublicLandingSearch({
+          pathname: "/about",
+          search: `${search}&fbclid=opaque`,
+          hash: "",
+        }),
+      ).toContain("utm_campaign=");
+    }
+  });
+
   it("keeps only safe UTM campaign labels in the measured page address", () => {
     expect(
       measuredPageUrl(

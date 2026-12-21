@@ -33,13 +33,50 @@ const SAFE_CAMPAIGN_KEYS = [
 ] as const;
 // Plain campaign labels only: no "@", "/", "=" or long opaque strings that could carry
 // an email address, a URL or a token.
-const SAFE_CAMPAIGN_VALUE = /^[A-Za-z0-9._~ -]{1,100}$/;
+const SAFE_CAMPAIGN_VALUE = /^[A-Za-z0-9._ -]{1,80}$/;
+// Only recognizable campaign words are accepted. An unknown word may be a name
+// or opaque identifier: shape checks alone cannot establish that it is safe.
+const DESCRIPTIVE_CAMPAIGN_WORDS = new Set(
+  (
+    "facebook instagram linkedin tiktok twitter youtube google bing pinterest threads meta " +
+    "social organic paid search email newsletter referral direct website web mobile desktop " +
+    "campaign launch spring summer autumn fall winter holiday seasonal annual monthly weekly " +
+    "family families calendar shared childcare child care caregiver caregivers babysitter nanny " +
+    "timesheet timesheets schedule scheduling planning parent parents home household work " +
+    "signup register registration welcome start trial free app feature features guide guides " +
+    "template templates tips help support about learn review reviews recommendations " +
+    "awareness traffic engagement conversion conversions content article blog post video " +
+    "header hero footer banner button link landing page promotion offer event test variant " +
+    "new update announcement community local partner partners december january february march " +
+    "april may june july august september october november"
+  ).split(" "),
+);
+
+/** Descriptive labels, not identity fields. Reject uncertain/identifier-shaped values. */
+function safeCampaignValue(value: string): boolean {
+  if (!SAFE_CAMPAIGN_VALUE.test(value) || value.trim() !== value) return false;
+  // Phone numbers remain phone-shaped even with spaces, dots or hyphens.
+  if ((value.match(/\d/g)?.length ?? 0) >= 7) return false;
+  if (/\d{5,}/.test(value)) return false;
+  if (/[a-f0-9]{8,}/i.test(value)) return false; // Hex IDs and UUID segments.
+  const words = value.split(/[._ -]+/);
+  return words.every((word) => {
+    if (!word || word.length > 20) return false;
+    if (/^\d+$/.test(word)) {
+      return /^\d{1,2}$/.test(word) || /^(20\d{2})$/.test(word);
+    }
+    // Letters must read like a word, not a consonant-only or mixed-case token.
+    if (!/[aeiouy]/i.test(word)) return false;
+    if (!/^(?:[a-z]+|[A-Z]+|(?:[A-Z][a-z]+){1,3})(?:\d{1,2})?$/.test(word)) return false;
+    return DESCRIPTIVE_CAMPAIGN_WORDS.has(word.replace(/\d{1,2}$/, "").toLowerCase());
+  });
+}
 
 function campaignEntries(search: string): [string, string][] | null {
   const entries: [string, string][] = [];
   for (const [key, value] of new URLSearchParams(search)) {
     if (!(SAFE_CAMPAIGN_KEYS as readonly string[]).includes(key)) return null;
-    if (!SAFE_CAMPAIGN_VALUE.test(value)) return null;
+    if (!safeCampaignValue(value)) return null;
     if (entries.some(([seen]) => seen === key)) return null;
     entries.push([key, value]);
   }

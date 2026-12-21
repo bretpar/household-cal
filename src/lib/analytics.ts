@@ -11,7 +11,7 @@ import {
   type AnalyticsEventLocation,
   type AnalyticsEventName,
 } from "@/lib/analytics-policy";
-import { canTrack, readChoice } from "@/lib/consent";
+import { canTrack, onConsentChange, readChoice, saveChoices } from "@/lib/consent";
 import { isNativeApp } from "@/lib/native-auth";
 import { hasCachedSession } from "@/lib/session-hint";
 
@@ -25,6 +25,7 @@ declare global {
 let containerInstalled = false;
 let trackingPermitted = false;
 let requestVersion = 0;
+let withdrawalReloadRequested = false;
 
 const containerListeners = new Set<() => void>();
 
@@ -45,6 +46,7 @@ function currentPathIsEligible(): boolean {
 }
 
 export function preparePublicPage(pathname: string, search = ""): void {
+  if (withdrawalReloadRequested || readChoice("analytics") !== "granted") return;
   if (!isPublicAnalyticsLocation({ pathname, search, hash: "" })) return;
   window.dataLayer = window.dataLayer || [];
   window.gtag =
@@ -61,6 +63,8 @@ export function preparePublicPage(pathname: string, search = ""): void {
 
 function markContainerInstalled(): void {
   containerInstalled = true;
+  // Stay subscribed for this document's lifetime, including React effect handoffs.
+  onConsentChange(initAnalytics);
   for (const listener of containerListeners) listener();
 }
 
@@ -106,6 +110,21 @@ export function initAnalytics(): void {
   if (typeof window === "undefined") return;
   const version = ++requestVersion;
   try {
+    if (withdrawalReloadRequested) return;
+    if (readChoice("analytics") !== "granted") {
+      trackingPermitted = false;
+      if (containerInstalled && !isNativeApp()) {
+        // Set the latch before persisting: saveChoices synchronously notifies listeners.
+        // Denial survives the new document; that document installs no GTM and never reloads.
+        withdrawalReloadRequested = true;
+        try {
+          saveChoices({ analytics: "denied" });
+        } finally {
+          window.location.reload();
+        }
+      }
+      return;
+    }
     if (!currentPathIsEligible()) {
       trackingPermitted = false;
       return;
@@ -114,7 +133,8 @@ export function initAnalytics(): void {
       (permitted) => {
         if (version !== requestVersion) return;
         try {
-          trackingPermitted = permitted && currentPathIsEligible();
+          trackingPermitted =
+            permitted && readChoice("analytics") === "granted" && currentPathIsEligible();
           if (trackingPermitted) {
             const search = cleanedPublicLandingSearch(window.location);
             if (search === null) return;
@@ -155,7 +175,8 @@ export function trackEvent(
     typeof window === "undefined" ||
     !containerInstalled ||
     !trackingPermitted ||
-    readChoice("analytics") === "denied" ||
+    withdrawalReloadRequested ||
+    readChoice("analytics") !== "granted" ||
     !currentPathIsEligible()
   ) {
     return;

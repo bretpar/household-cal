@@ -198,7 +198,11 @@ describe("analytics startup", () => {
     if (consent) {
       store.set("cookie_consent_analytics", JSON.stringify({ choice: consent, at: Date.now() }));
     }
+    const events = new EventTarget();
     const window = {
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      dispatchEvent: events.dispatchEvent.bind(events),
       consentAskEverywhere: true,
       location: {
         hostname: parsed.hostname,
@@ -207,6 +211,7 @@ describe("analytics startup", () => {
         search: parsed.search,
         hash: parsed.hash,
         origin: parsed.origin,
+        reload: vi.fn(),
       },
       history: {
         state: { key: "preserve-router-state" },
@@ -313,6 +318,112 @@ describe("analytics startup", () => {
     const result = await start("https://ourfamilycalendar.com/?fbclid=a", "granted");
     expect(result.window.history.replaceState).not.toHaveBeenCalled();
     expect(result.analytics.hasGtmContainer()).toBe(false);
+  });
+
+  it("persists withdrawal immediately, stops events and reloads an installed container only once", async () => {
+    const { analytics, window } = await start("https://ourfamilycalendar.com/", "granted");
+    const { saveChoices, readChoice } = await import("../src/lib/consent");
+    expect(analytics.hasGtmContainer()).toBe(true);
+    analytics.trackEvent("sign_in_click", { location: "header" });
+    expect(window.dataLayer).toContainEqual({ event: "sign_in_click", location: "header" });
+    window.location.reload.mockImplementation(() => {
+      expect(JSON.parse(localStorage.getItem("cookie_consent_analytics") ?? "null").choice).toBe(
+        "denied",
+      );
+    });
+    saveChoices({ analytics: "denied" });
+    expect(readChoice("analytics")).toBe("denied");
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    const afterWithdrawal = [...window.dataLayer];
+    analytics.trackEvent("start_family_calendar_click", { location: "hero" });
+    analytics.preparePublicPage("/about");
+    analytics.initAnalytics();
+    window.dispatchEvent(new Event("consent-change"));
+    expect(window.dataLayer).toEqual(afterWithdrawal);
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    // A later acceptance in the dying document cannot restart GTM.
+    saveChoices({ analytics: "granted" });
+    analytics.initAnalytics();
+    analytics.trackEvent("sign_in_click", { location: "header" });
+    await flush();
+    expect(scripts).toHaveLength(1);
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    // Simulate the clean document with the persisted denial: no GTM, no reload loop.
+    vi.resetModules();
+    const clean = await start("https://ourfamilycalendar.com/", "denied");
+    expect(clean.analytics.hasGtmContainer()).toBe(false);
+    expect(clean.window.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("invalidates an already pending grant when consent is withdrawn", async () => {
+    const window = browser("https://ourfamilycalendar.com/", "granted");
+    let grant!: (permitted: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      grant = resolve;
+    });
+    vi.doMock("@/lib/consent", async (original) => ({
+      ...(await original<typeof import("../src/lib/consent")>()),
+      canTrack: () => pending,
+    }));
+    try {
+      const analytics = await import("../src/lib/analytics");
+      const { saveChoices, onConsentChange } = await import("../src/lib/consent");
+      const unsubscribe = onConsentChange(analytics.initAnalytics);
+      analytics.initAnalytics();
+      saveChoices({ analytics: "denied" });
+      grant(true);
+      await flush();
+      expect(analytics.hasGtmContainer()).toBe(false);
+      expect(window.location.reload).not.toHaveBeenCalled();
+      expect(scripts).toHaveLength(0);
+      expect(window.dataLayer).toEqual([]);
+      unsubscribe();
+    } finally {
+      vi.doUnmock("@/lib/consent");
+    }
+  });
+
+  it("handles withdrawal from another tab and GPC without reload loops", async () => {
+    for (const gpc of [false, true]) {
+      vi.resetModules();
+      const { analytics, window } = await start("https://ourfamilycalendar.com/", "granted");
+      if (gpc) vi.stubGlobal("navigator", { globalPrivacyControl: true });
+      else
+        localStorage.setItem(
+          "cookie_consent_analytics",
+          JSON.stringify({ choice: "denied", at: Date.now() }),
+        );
+      const storage = new Event("storage");
+      Object.defineProperty(storage, "key", { value: "cookie_consent_analytics" });
+      window.dispatchEvent(storage);
+      analytics.initAnalytics();
+      expect(window.location.reload).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(localStorage.getItem("cookie_consent_analytics") ?? "null").choice).toBe(
+        "denied",
+      );
+      const before = [...window.dataLayer];
+      analytics.trackEvent("sign_in_click", { location: "header" });
+      expect(window.dataLayer).toEqual(before);
+    }
+  });
+
+  it("does not rewrite or measure uncertain campaign values even with social cleanup", async () => {
+    for (const value of [
+      "415-555-2671",
+      "123456789012345",
+      "550e8400-e29b-41d4-a716-446655440000",
+      "aB7xK9pQ2rT8",
+      "abcdefghijklmnopqrstuvwxyz",
+    ]) {
+      vi.resetModules();
+      const { analytics, window } = await start(
+        `https://ourfamilycalendar.com/?fbclid=opaque&utm_campaign=${encodeURIComponent(value)}`,
+        "granted",
+      );
+      expect(analytics.hasGtmContainer(), value).toBe(false);
+      expect(window.history.replaceState, value).not.toHaveBeenCalled();
+      expect(window.dataLayer).toEqual([]);
+    }
   });
 
   it("requires explicit consent from every visitor", async () => {
