@@ -38,7 +38,8 @@ const SAFE_CAMPAIGN_VALUE = /^[A-Za-z0-9._ -]{1,80}$/;
 // or opaque identifier: shape checks alone cannot establish that it is safe.
 const DESCRIPTIVE_CAMPAIGN_WORDS = new Set(
   (
-    "facebook instagram linkedin tiktok twitter youtube google bing pinterest threads meta " +
+    "facebook instagram linkedin tiktok twitter youtube google bing pinterest threads meta reddit " +
+    "back to school ofc cpc agency agencies partnership partnerships " +
     "social organic paid search email newsletter referral direct website web mobile desktop " +
     "campaign launch spring summer autumn fall winter holiday seasonal annual monthly weekly " +
     "family families calendar shared childcare child care caregiver caregivers babysitter nanny " +
@@ -66,7 +67,7 @@ function safeCampaignValue(value: string): boolean {
       return /^\d{1,2}$/.test(word) || /^(20\d{2})$/.test(word);
     }
     // Letters must read like a word, not a consonant-only or mixed-case token.
-    if (!/[aeiouy]/i.test(word)) return false;
+    if (!/[aeiouy]/i.test(word) && word.toLowerCase() !== "cpc") return false;
     if (!/^(?:[a-z]+|[A-Z]+|(?:[A-Z][a-z]+){1,3})(?:\d{1,2})?$/.test(word)) return false;
     return DESCRIPTIVE_CAMPAIGN_WORDS.has(word.replace(/\d{1,2}$/, "").toLowerCase());
   });
@@ -182,6 +183,15 @@ export function measuredPageUrl(origin: string, pathname: string, search: string
 export function sanitizedPublicReferrer(raw: string): string {
   try {
     const referrer = new URL(raw);
+    if (
+      !referrer.username &&
+      !referrer.password &&
+      ["https://google.com", "https://www.google.com", "https://bing.com", "https://www.bing.com"].includes(
+        referrer.origin,
+      )
+    ) {
+      return referrer.origin;
+    }
     if (
       !isProductionWebHost(referrer.hostname, referrer.protocol) ||
       !isPublicAnalyticsPath(referrer.pathname)

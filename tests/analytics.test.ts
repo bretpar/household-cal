@@ -194,6 +194,13 @@ describe("Google Tag Manager installation policy", () => {
       "launch-2",
       "nanny_timesheets",
       "recommendations",
+      "Reddit",
+      "back-to-school",
+      "OFC",
+      "paid social",
+      "CPC",
+      "childcare agency partnerships",
+      "childcare_agencies_partnership",
     ]) {
       const search = `?utm_campaign=${encodeURIComponent(value)}`;
       expect(isPublicAnalyticsLocation({ pathname: "/about", search, hash: "" }), value).toBe(true);
@@ -234,6 +241,31 @@ describe("Google Tag Manager installation policy", () => {
     ).toBe("https://ourfamilycalendar.com/about");
     expect(sanitizedPublicReferrer("https://ourfamilycalendar.com/auth?code=secret")).toBe("");
     expect(sanitizedPublicReferrer("https://elsewhere.example/private")).toBe("");
+  });
+
+  it("preserves only recognized Google and Bing origins without search or identity data", () => {
+    for (const origin of [
+      "https://google.com",
+      "https://www.google.com",
+      "https://bing.com",
+      "https://www.bing.com",
+    ]) {
+      expect(sanitizedPublicReferrer(`${origin}/search?q=private+search#sensitive`)).toBe(origin);
+    }
+    for (const referrer of [
+      "https://google.com.evil.example/search?q=private",
+      "https://evilgoogle.com/search",
+      "https://bing.com.evil.example/",
+      "https://images.google.com/search",
+      "https://www.reddit.com/private",
+      "http://www.google.com/search",
+      "https://www.bing.com:8443/search",
+      "https://user:secret@www.google.com/search",
+      "https://www.google.com@evil.example/search",
+      "not a URL",
+    ]) {
+      expect(sanitizedPublicReferrer(referrer), referrer).toBe("");
+    }
   });
 
   it("builds custom events without URLs, identity, calendar or free-form fields", () => {
