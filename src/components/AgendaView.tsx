@@ -28,10 +28,13 @@ export function AgendaView({
   days = 1,
   onPaste,
   loading = false,
+  connectedLoading = false,
   loadError = false,
 }: {
   /** initial load still running: show placeholders, never "Nothing scheduled" */
   loading?: boolean;
+  /** connected-family events are pending; only empty days show placeholders */
+  connectedLoading?: boolean;
   /** initial load failed: say so instead of showing an empty schedule */
   loadError?: boolean;
   anchor: Date;
@@ -81,7 +84,7 @@ export function AgendaView({
             <BackgroundStrip coverage={coverage} />
 
 
-            {loading ? (
+            {loading || (connectedLoading && visible.length === 0) ? (
               <div className="space-y-2" aria-hidden>
                 <div className="h-16 animate-pulse rounded-2xl bg-secondary/70" />
               </div>

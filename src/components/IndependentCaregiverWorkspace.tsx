@@ -591,7 +591,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         </>}
         {tab === "today" && <>
           <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading || connectedLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
-          <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={(rangeLoading || (connectedLoading && shownEvents.length === 0)) && !workspace.isError} loadError={workspace.isError} />
+          <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !workspace.isError} connectedLoading={connectedLoading && !workspace.isError} loadError={workspace.isError} />
           {logHours.length > 0 && <section aria-label="Log hours" className="space-y-2">
             <h2 className="text-sm font-semibold">Finished shifts</h2>
             <ul className="divide-y divide-border-soft overflow-hidden rounded-2xl border border-border-soft bg-card">{logHours.map(item => <li key={item.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-2">
@@ -608,7 +608,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           <div className={cn("calendar-desktop-chrome hidden flex-wrap gap-3", !isMobile && "md:flex")}>{activeClients.map(c => <span key={c.id} className="flex items-center gap-1.5 text-xs"><span className={cn("size-2 rounded-full", styleForColor(c.color).dot)} />{c.name}</span>)}</div>
           <div className="calendar-period-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border-soft bg-surface">
             {mode === "month" ? isMobile
-              ? <MobileMonthView selectedDay={anchor} events={shownEvents} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={(rangeLoading || (connectedLoading && shownEvents.length === 0)) && !workspace.isError} loadError={workspace.isError} />
+              ? <MobileMonthView selectedDay={anchor} events={shownEvents} selectedMembers={[]} onSelectDay={setAnchor} onNavigate={calendarStep} onCreateAt={day => newShift(day)} weekStartsOn={1} loading={rangeLoading && !workspace.isError} connectedLoading={connectedLoading && !workspace.isError} loadError={workspace.isError} />
               : <MonthScrollView ref={monthScroll} anchor={anchor} events={shownEvents} selectedMembers={[]} onVisibleMonthChange={setVisibleMonth} onSwipeMonth={calendarStep} onSelectDay={day => { setAnchor(day); setVisibleMonth(null); selectView("day"); }} onCreateAt={day => newShift(day)} />
               : isMobile ? <DayStripView key={mode} anchor={anchor} onAnchorChange={setAnchor} visibleDays={phoneLandscape ? 5 : mode === "week" ? 3 : 1} events={shownEvents} selectedMembers={[]} onCreateRange={(start, end) => newShift(start, end)} isBlocked={() => Boolean(shiftForm)} />
               : <WeekView anchor={mode === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : anchor} events={shownEvents} selectedMembers={[]} days={mode === "day" ? 1 : 7} bare fill onCreateRange={(start, end) => newShift(start, end)} />}

@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 /** Compact phone overview and agenda share the existing occurrence/date rules. */
 export function MobileMonthView({
   selectedDay, events, selectedMembers, onSelectDay, onNavigate, onPaste, onCreateAt,
-  weekStartsOn, loading, loadError,
+  weekStartsOn, loading, connectedLoading = false, loadError,
 }: {
   selectedDay: Date;
   events: CalendarEvent[];
@@ -25,6 +25,8 @@ export function MobileMonthView({
   onCreateAt?: ((day: Date, withTime: boolean) => void) | undefined;
   weekStartsOn: 0 | 1;
   loading: boolean;
+  /** connected-family events are pending; only an empty selected day shows loading */
+  connectedLoading?: boolean;
   loadError: boolean;
 }) {
   const { openOccurrence, categoryAppearanceFor } = useCalendar();
@@ -103,7 +105,7 @@ export function MobileMonthView({
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div ref={scrollRef} onScroll={updateMore}
           className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pr-4 [-webkit-overflow-scrolling:touch] [touch-action:pan-y]">
-        {loading ? <p role="status" className="py-3 text-sm text-muted-foreground">Loading events…</p>
+        {loading || (connectedLoading && occurrences.length === 0) ? <p role="status" className="py-3 text-sm text-muted-foreground">Loading events…</p>
           : loadError ? <p role="status" className="py-3 text-sm text-destructive">Couldn’t load events. Pull to refresh or reopen the app.</p>
           : occurrences.length === 0 ? <p className="py-3 text-sm text-muted-foreground">Nothing scheduled</p>
           : <div className="divide-y divide-border-soft">
