@@ -17,6 +17,7 @@ import {
 import { useEffect, useState } from "react";
 
 import logoAsset from "@/assets/logo.png.asset.json";
+import appStoreBadge from "@/assets/app-store-badge.svg.asset.json";
 import scheduleBuilderAsset from "@/assets/babysitter-schedule-builder-monthly-desktop.webp.asset.json";
 import ogImageAsset from "@/assets/landing-og-image.png.asset.json";
 import { Button } from "@/components/ui/button";
@@ -356,7 +357,7 @@ function LandingPage() {
               Google Calendar, with your nanny or babysitter's shifts right alongside, and
               caregiver timesheets parents can review and confirm.
             </p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-col items-start gap-2.5">
               <Link to="/auth" search={{ mode: "signup" }}>
                 <Button
                   size="lg"
@@ -366,13 +367,27 @@ function LandingPage() {
                   Start your family calendar
                 </Button>
               </Link>
+              <a
+                href="https://apps.apple.com/app/id6828203595"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <img
+                  src={appStoreBadge.url}
+                  alt="Download on the App Store"
+                  width={119.66407}
+                  height={40}
+                  className="block h-auto w-[120px] sm:w-[135px]"
+                />
+              </a>
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">
+            <p className="mt-3 text-sm text-muted-foreground">
               Works with Google Calendar · Invite caregivers · No special hardware required
             </p>
             <Link
               to="/caregiver"
-              className="mt-5 flex max-w-xl items-center gap-3 rounded-2xl border border-border-soft bg-card p-4 shadow-soft transition-colors hover:bg-accent"
+              className="mt-4 flex max-w-xl items-center gap-3 rounded-2xl border border-border-soft bg-card p-4 shadow-soft transition-colors hover:bg-accent"
             >
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent">
                 <Baby className="h-5 w-5 text-accent-foreground" aria-hidden />
