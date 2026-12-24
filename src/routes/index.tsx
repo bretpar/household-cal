@@ -17,6 +17,8 @@ import {
 import { useEffect, useState } from "react";
 
 import logoAsset from "@/assets/logo.png.asset.json";
+import heroDesktopAsset from "@/assets/hero-desktop.webp.asset.json";
+import heroMobileAsset from "@/assets/hero-mobile.webp.asset.json";
 import appStoreBadge from "@/assets/app-store-badge.svg.asset.json";
 import scheduleBuilderAsset from "@/assets/babysitter-schedule-builder-monthly-desktop.webp.asset.json";
 import ogImageAsset from "@/assets/landing-og-image.png.asset.json";
@@ -399,15 +401,15 @@ function LandingPage() {
               <ArrowRight className="h-4 w-4 shrink-0 text-primary" aria-hidden />
             </Link>
           </div>
-          <figure className="min-w-0 overflow-hidden rounded-3xl border border-border-soft bg-card shadow-lifted">
+          <figure className="min-w-0">
             <picture>
-              <source media="(max-width: 639px)" srcSet="/images/marketing/shared-family-calendar-month-mobile.webp" width={390} height={844} />
+              <source media="(max-width: 639px)" srcSet={heroMobileAsset.url} width={984} height={1860} />
               <img
-                src="/images/marketing/shared-family-calendar-month.webp"
-                alt="Our Family Calendar Month view showing a shared family schedule with color-coded events for each family member"
-                width={1440}
-                height={900}
-                className="mx-auto block h-auto max-h-[80vh] w-auto max-w-full sm:w-full sm:max-h-none"
+                src={heroDesktopAsset.url}
+                alt="Our Family Calendar showing color-coded family events, school activities and caregiver schedules"
+                width={1920}
+                height={1291}
+                className="mx-auto block h-auto w-full max-w-full"
                 loading="eager"
                 fetchPriority="high"
                 decoding="async"
