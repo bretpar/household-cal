@@ -6,7 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { IOS_PUSH_TOPIC, iosPushPayload, registerIosPushInput, revokeIosPushInput } from "@/lib/ios-push";
 import {
   PushError, apnsProviderToken, decryptPushToken, deliverPendingIosPushes, interpretApnsResponse, iosPushConfig, maintainIosPush,
-  pushTimesheetEvent, registerIosPushDevice, resetApnsProviderTokenCache, revokeIosPushDevice, type PushDeps,
+  pushTimesheetEvent, registerIosPushDevice, registrationEnvironmentFor, resetApnsProviderTokenCache, revokeIosPushDevice, type PushDeps,
 } from "@/lib/ios-push.server";
 
 // iOS push backend: staged (unapplied) SQL run in an isolated in-memory database, APNs mocked.
@@ -57,7 +57,7 @@ const one = async <T = any>(sql: string, params: unknown[] = []) => (await pg.qu
 const token = () => randomBytes(32).toString("hex");
 const ENC = randomBytes(32).toString("base64"), MAC = randomBytes(32).toString("base64");
 const enabledEnv = (over: Record<string, string | undefined> = {}) => ({
-  IOS_PUSH_REGISTRATION_ENABLED: "true", IOS_PUSH_ENABLED: "true", APNS_TEAM_ID: "TEAM123456", APNS_KEY_ID: "KEY1234567", APNS_PRIVATE_KEY_P8: p8, APNS_ENVIRONMENT: "sandbox",
+  IOS_PUSH_REGISTRATION_MODE: "live", IOS_PUSH_REGISTRATION_ENABLED: "true", IOS_PUSH_ENABLED: "true", APNS_TEAM_ID: "TEAM123456", APNS_KEY_ID: "KEY1234567", APNS_PRIVATE_KEY_P8: p8, APNS_ENVIRONMENT: "sandbox",
   PUSH_TOKEN_ENCRYPTION_KEY: ENC, PUSH_TOKEN_HMAC_KEY: MAC, ...over,
 });
 
@@ -132,6 +132,8 @@ describe("request contract", () => {
     const src = readFileSync(new URL("../src/lib/ios-push.functions.ts", import.meta.url), "utf8");
     expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(3);
     expect(src).toContain("userId: context.userId");
+    expect(src).toContain("registrationEnvironmentFor(context.userId)");
+    expect(src).not.toContain("IOS_PUSH_QA_USER_IDS");
     expect(src).not.toMatch(/data\.(userId|user_id|sessionId|topic)/);
     const start = readFileSync(new URL("../src/start.ts", import.meta.url), "utf8");
     expect(start).toContain("functionMiddleware: [attachSupabaseAuth, deletingAccountGuard, trustedSessionGuard]");
@@ -514,6 +516,7 @@ describe("integrated registration and worker gates", () => {
     const h = await household(), bindingId = randomUUID();
     const mock = apns([{ status: 200 }]);
     const env = { APNS_ENVIRONMENT: "sandbox", IOS_PUSH_REGISTRATION_ENABLED: "true",
+      IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: h.owner.userId,
       PUSH_TOKEN_ENCRYPTION_KEY: ENC, PUSH_TOKEN_HMAC_KEY: MAC };
     const qa = deps({ env, fetch: mock.fetch });
     expect(await code(reg(h.owner, h.family, { bindingId }, qa))).toBe("ok");
@@ -524,6 +527,65 @@ describe("integrated registration and worker gates", () => {
     expect(await outbox(bindingId)).toHaveLength(0);
     await revokeIosPushDevice(h.owner, bindingId, deps({ env: {} }));
     expect((await device(bindingId)).token_ciphertext).toBeNull();
+  });
+
+  it("restricts preflight and direct registration to verified QA users, without restricting revocation", async () => {
+    const h = await household(), other = await household();
+    const env = enabledEnv({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_ENABLED: "false",
+      IOS_PUSH_QA_USER_IDS: `${h.owner.userId}, ${h.caregiver.userId.toUpperCase()}` });
+    const qa = deps({ env });
+    expect(registrationEnvironmentFor(other.owner.userId, env)).toBeNull();
+    expect(await code(reg(other.owner, other.family, {}, qa))).toBe("forbidden");
+    expect(rpcCalls).toEqual([]);
+    for (const caller of [h.owner, h.caregiver]) {
+      expect(registrationEnvironmentFor(caller.userId, env)).toBe("sandbox");
+      const { bindingId } = await reg(caller, h.family, {}, qa);
+      const removed = deps({ env: { ...env, IOS_PUSH_QA_USER_IDS: other.owner.userId } });
+      expect(await code(reg(caller, h.family, { bindingId }, removed))).toBe("forbidden");
+      expect(await revokeIosPushDevice(caller, bindingId, removed)).toEqual({ ok: true });
+      expect((await device(bindingId)).token_ciphertext).toBeNull();
+    }
+  });
+
+  it("rejects missing, empty, mixed-invalid and unsupported QA configuration before database access", async () => {
+    const h = await household(), id = h.owner.userId;
+    const invalid = [
+      ...[undefined, "", " ", "QA", "all", "live"].map(mode =>
+        enabledEnv({ IOS_PUSH_REGISTRATION_MODE: mode, IOS_PUSH_QA_USER_IDS: id })),
+      ...[undefined, "", " ", "*", "bad", id + ",", "," + id, id + ", , " + id, id + ",invalid",
+        id + ",00000000-0000-0000-0000-000000000000"].map(ids =>
+        enabledEnv({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: ids })),
+      enabledEnv({ IOS_PUSH_REGISTRATION_MODE: undefined }),
+      enabledEnv({ IOS_PUSH_REGISTRATION_MODE: "live", IOS_PUSH_ENABLED: "false" }),
+      enabledEnv({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: id, IOS_PUSH_REGISTRATION_ENABLED: undefined }),
+    ];
+    for (const env of invalid) {
+      expect(registrationEnvironmentFor(id, env)).toBeNull();
+      expect(iosPushConfig(env)).toBeNull();
+      expect(await code(reg(h.owner, h.family, {}, deps({ env })))).toBe("retryable");
+    }
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("never enqueues, claims or sends in QA even with delivery enabled, usable credentials and pending work", async () => {
+    const h = await household(), mock = apns([{ status: 200 }]);
+    const env = enabledEnv({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: h.owner.userId });
+    const qa = deps({ env, fetch: mock.fetch });
+    expect(iosPushConfig(env)).toBeNull();
+    const { bindingId } = await reg(h.owner, h.family, {}, qa);
+    const event = await submittedEvent(h);
+    expect(await pushTimesheetEvent(event, qa)).toBe(0);
+    expect(await outbox(bindingId)).toHaveLength(0);
+    expect(rpcCalls).toEqual(["register_ios_push_device"]);
+    // Seed an existing pending row directly in the isolated fixture.
+    await makeDb().rpc("enqueue_ios_push", { _family: h.family, _kind: event.kind,
+      _version_key: event.versionKey, _recipient: h.owner.userId, _timesheet: h.sheet });
+    expect(await deliverPendingIosPushes(qa)).toEqual({ sent: 0, failed: 0 });
+    await maintainIosPush(qa);
+    expect(rpcCalls).not.toContain("claim_ios_push_deliveries");
+    expect((await outbox(bindingId))[0]).toMatchObject({ status: "pending", attempt_count: 0 });
+    expect(mock.sent).toHaveLength(0);
+    await revokeIosPushDevice(h.owner, bindingId, qa);
   });
 
   it("fails closed on either an absent gate, invalid key separation or mismatched environment", async () => {
@@ -548,7 +610,8 @@ describe("integrated registration and worker gates", () => {
     await pg.query("delete from babysitter_access_profiles where family_user_id in (select id from family_users where user_id=$1)", [h.caregiver.userId]);
     expect(await code(reg(h.caregiver, h.family))).toBe("forbidden");
     await pg.query("update auth.sessions set not_after=now() where id=$1", [h.owner.sessionId]);
-    await maintainIosPush(deps({ env: enabledEnv({ IOS_PUSH_ENABLED: "false" }) }));
+    await maintainIosPush(deps({ env: enabledEnv({ IOS_PUSH_ENABLED: "false",
+      IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: [h.owner.userId, h.caregiver.userId].join(",") }) }));
     for (const { bindingId } of [cg, owner]) expect((await device(bindingId)).revoked_at).not.toBeNull();
   });
 

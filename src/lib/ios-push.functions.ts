@@ -32,7 +32,7 @@ export const revokeIosPush = createServerFn({ method: "POST" })
 // No device token should cross the network while registration is disabled.
 export const iosPushRegistrationEnvironment = createServerFn({ method: "POST" })
   .middleware([requireVerifiedAccount])
-  .handler(async () => {
-    const { iosRegistrationConfig } = await import("@/lib/ios-push.server");
-    return iosRegistrationConfig()?.environment ?? null;
+  .handler(async ({ context }) => {
+    const { registrationEnvironmentFor } = await import("@/lib/ios-push.server");
+    return registrationEnvironmentFor(context.userId);
   });

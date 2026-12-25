@@ -59,26 +59,51 @@ function decodeBase64(value: string | undefined): Uint8Array | null {
   }
 }
 
-export function iosRegistrationConfig(env: Env = process.env) {
+// Keep the list internal. A bad entry invalidates the entire QA configuration.
+const QA_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function iosRegistrationConfig(env: Env = process.env) {
   if (env["IOS_PUSH_REGISTRATION_ENABLED"] !== "true") return null;
+  const mode = env["IOS_PUSH_REGISTRATION_MODE"];
+  const raw = env["IOS_PUSH_QA_USER_IDS"];
+  let allowed: Set<string> | undefined;
+  if (mode === "qa") {
+    const ids = raw?.split(",").map(id => id.trim().toLowerCase());
+    if (!ids || !ids.every(id => QA_UUID.test(id))) return null;
+    allowed = new Set(ids);
+  } else if (mode !== "live" || raw !== undefined || env["IOS_PUSH_ENABLED"] !== "true") {
+    // Never interpret a missing mode or a leftover QA list as unrestricted access.
+    return null;
+  }
   const environment = env["APNS_ENVIRONMENT"];
   const encryptionKey = decodeBase64(env["PUSH_TOKEN_ENCRYPTION_KEY"]);
   const hmacKey = decodeBase64(env["PUSH_TOKEN_HMAC_KEY"]);
   if (environment !== "sandbox" && environment !== "production") return null;
   if (!encryptionKey || encryptionKey.length !== 32 || !hmacKey || hmacKey.length < 32) return null;
   if (hmacKey.length === encryptionKey.length && encryptionKey.every((v, i) => hmacKey[i] === v)) return null;
-  return { environment, encryptionKey, hmacKey } as const;
+  return { mode, allowed, environment, encryptionKey, hmacKey } as const;
+}
+
+// Both handlers use only the user ID supplied by verified-account middleware.
+function allowsRegistration(config: NonNullable<ReturnType<typeof iosRegistrationConfig>>, userId: string) {
+  return config.mode === "live" || config.allowed?.has(userId.toLowerCase()) === true;
+}
+
+export function registrationEnvironmentFor(userId: string, env: Env = process.env): IosPushEnvironment | null {
+  const config = iosRegistrationConfig(env);
+  return config && allowsRegistration(config, userId) ? config.environment : null;
 }
 
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
   const registration = iosRegistrationConfig(env);
-  if (!registration || env["IOS_PUSH_ENABLED"] !== "true" || !supportsPushHttp2()) return null;
+  if (registration?.mode !== "live" || env["IOS_PUSH_ENABLED"] !== "true" || !supportsPushHttp2()) return null;
   const teamId = env["APNS_TEAM_ID"]?.trim() ?? "";
   const keyId = env["APNS_KEY_ID"]?.trim() ?? "";
   const privateKeyP8 = env["APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId)) return null;
   if (!/^-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/.test(privateKeyP8)) return null;
-  return { teamId, keyId, privateKeyP8, ...registration };
+  const { environment, encryptionKey, hmacKey } = registration;
+  return { teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
 }
 
 /* ------------------------------------------------------------------ crypto */
@@ -172,6 +197,7 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
   const config = iosRegistrationConfig(deps.env);
   if (!config) throw new PushError("retryable"); // push is off: no device token is stored
   if (!caller.sessionId || !UUID.test(caller.sessionId)) throw new PushError("unauthenticated");
+  if (!allowsRegistration(config, caller.userId)) throw new PushError("forbidden");
   if (input.environment !== config.environment) throw new PushError("conflict");
   const db = await database(deps);
   await assertPushScope(db, caller.userId, input.familyId);
