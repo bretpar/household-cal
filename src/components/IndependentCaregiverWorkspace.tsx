@@ -463,7 +463,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
       if (getVerifiedMembership() !== scope) throw new Error("stale session");
       return results.reduce((total, result) => total + result.count, 0);
     }, staleTime: 30_000, refetchInterval: 60_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true });
-  useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError));
+  useNativeReviewBadge(actions.data ?? 0, Boolean(identity.data && households.some(h => h.timesheets_active) && !connected.isError), "workspace");
   // Resume rejects pending inactive month prefetches before refetching, so they cannot restore obsolete events.
   useAppResume(() => { void families.refetch(); void actions.refetch(); void (async () => {
     rangeFence.bump();

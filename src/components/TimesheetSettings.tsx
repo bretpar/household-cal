@@ -5,12 +5,14 @@ import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
 import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS, ownerActualSummary, ownerEntryActualRecorded } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
+import { pushAvailable, pushCommand, takePushTap, type PushScreen } from "@/lib/native-push";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { useAppResume } from "@/lib/use-app-resume";
 import {
+  appBadgePermission,
   appBadgePreference,
   appBadgeSupported,
   reconcileAppBadge,
@@ -164,7 +166,8 @@ export function usePendingTimesheetCount(enabled: boolean) {
 }
 
 /** Mirrors the authorized timesheet action count to the native app icon (absolute, 0 clears). */
-export function useNativeReviewBadge(count: number, eligible: boolean) {
+export function useNativeReviewBadge(count: number, eligible: boolean, screen?: PushScreen) {
+  const navigate = useNavigate();
   const enabled = useSyncExternalStore(subscribeAppBadgePreference, appBadgePreference, () => false);
   const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
   const current = useRef<() => void>(() => {});
@@ -175,30 +178,86 @@ export function useNativeReviewBadge(count: number, eligible: boolean) {
     reconcile();
     return () => { active = false; };
   }, [enabled, count, scope, eligible]);
-  useAppResume(() => current.current(), 0);
+  useEffect(() => {
+    if (!scope || !screen || !eligible || !pushAvailable()) return;
+    let mounted = true;
+    const currentScope = () => mounted && getVerifiedMembership() === scope;
+    const drain = async () => {
+      const target = await takePushTap(scope, screen, currentScope);
+      if (target && currentScope()) await navigate(target).catch(() => {});
+    };
+    window.addEventListener("ofc-push-changed", drain);
+    void Promise.resolve().then(drain);
+    return () => {
+      mounted = false;
+      window.removeEventListener("ofc-push-changed", drain);
+    };
+  }, [scope, eligible, screen, navigate]);
+  useAppResume(() => {
+    current.current();
+    if (scope && scope === getVerifiedMembership()) void pushCommand("sync", scope);
+  }, 0);
 }
 
-/** Settings control: badge-only permission, never banners or sounds. */
+function PushToggle({ onPermission }: { onPermission: () => void }) {
+  const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const refresh = async () => {
+    const status = await pushCommand("status", scope);
+    if (scope === getVerifiedMembership() && status) setEnabled(!!status.enabled);
+  };
+  useEffect(() => { void refresh(); }, [scope]);
+  useAppResume(() => void refresh(), 0);
+  if (!scope || !pushAvailable()) return null;
+  const change = async (on: boolean) => {
+    if (scope !== getVerifiedMembership()) return;
+    setBusy(true);
+    const result = await pushCommand(on ? "enable" : "clear", scope);
+    setBusy(false);
+    if (scope !== getVerifiedMembership()) return;
+    if (!result) return void toast.error("Notification settings are unavailable.");
+    setEnabled(!!result.enabled);
+    onPermission();
+    if (on && !result.enabled) toast.error("Turn on alerts in iPhone Settings › Notifications.");
+  };
+  return (
+    <label className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+      <span>
+        <span className="block font-semibold">Timesheet notifications</span>
+        <span className="block text-xs text-muted-foreground">Allow alerts on this iPhone. Delivery is not available yet.</span>
+      </span>
+      <Switch checked={enabled} disabled={busy} onCheckedChange={(v) => void change(v)} />
+    </label>
+  );
+}
+
 export function AppBadgeToggle() {
+  const [granted, setGranted] = useState(false);
+  const check = () => void appBadgePermission().then(value => setGranted(value === "granted"));
+  useEffect(check, []);
+  useAppResume(check, 0);
   const enabled = useSyncExternalStore(subscribeAppBadgePreference, appBadgePreference, () => false);
   const [busy, setBusy] = useState(false);
   if (!appBadgeSupported()) return null;
   const change = async (v: boolean) => {
     setBusy(true);
     const state = await setAppBadgePreference(v);
+    setGranted(state === "granted");
     setBusy(false);
     if (v && state === "denied") toast.error("Badges are off for this app. Turn them on in iPhone Settings › Notifications.");
     else if (v && state !== "granted") toast.error("Could not turn on app icon badges.");
   };
-  return (
+  return (<>
+    <PushToggle onPermission={check} />
     <label className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
       <span className="min-w-0">
         <span className="block font-semibold">App icon badge</span>
         <span className="block text-xs text-muted-foreground">Show the number of timesheets waiting for your review.</span>
       </span>
-      <Switch checked={enabled} disabled={busy} onCheckedChange={(v) => void change(v)} />
+      <Switch checked={enabled && granted} disabled={busy} onCheckedChange={(v) => void change(v)} />
     </label>
-  );
+  </>);
 }
 
 export const MY_TIMESHEET_ACTIONS_KEY = ["timesheet-my-actions"] as const;

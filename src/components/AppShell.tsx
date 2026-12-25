@@ -184,7 +184,7 @@ function ShellFrame({
   // Owners mirror submitted reviews; caregivers mirror only their actionable timesheets.
   const badgeEligible = active && timesheetsActive && (isOwner || isCaregiver);
   const actionableCount = isCaregiver ? myActions : ownerPending;
-  useNativeReviewBadge(badgeEligible ? actionableCount : 0, badgeEligible);
+  useNativeReviewBadge(badgeEligible ? actionableCount : 0, badgeEligible, caregiverResolved && !lockChrome ? (isCaregiver ? "caregiver" : "owner") : undefined);
   const badgeTo = isCaregiver ? "/timesheet" : "/activities";
   const pendingReview = isCaregiver ? myActions : ownerPending;
   return <ShellChrome active={active} fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape}

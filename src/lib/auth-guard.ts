@@ -1,3 +1,4 @@
+import { pushCommand } from "@/lib/native-push";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureFamilyMembership } from "@/lib/calendar.functions";
 import { withTimeout } from "@/lib/with-timeout";
@@ -44,6 +45,7 @@ function setVerifiedMembership(next: typeof verifiedMembership, access?: Verifie
     return;
   }
   verifiedMembership = next;
+  void pushCommand(next ? "sync" : "clear", next);
   verifiedAccess = next ? access ?? null : null;
   membershipListeners.forEach((l) => l());
 }
@@ -108,6 +110,9 @@ let nativeSignedOut = false;
 if (typeof window !== "undefined") {
   supabase.auth.onAuthStateChange((event, session) => {
     sessionUserId = session?.user.id ?? null;
+    if (!session && !verifiedMembership && (event === "SIGNED_OUT" || event === "INITIAL_SESSION")) {
+      void pushCommand("clear", null);
+    }
     if (event !== "TOKEN_REFRESHED" && event !== "INITIAL_SESSION") {
       const sameVerifiedUser = event === "SIGNED_IN" && session?.user.id != null && session.user.id === verifiedMembership?.userId;
       nativeSignedOut = event === "SIGNED_OUT" && isNativeApp();

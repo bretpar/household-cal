@@ -27,6 +27,8 @@ public class AppBadgePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func requestPermission(_ call: CAPPluginCall) {
+        // Older hosted builds used to request automatically during startup.
+        guard call.getBool("userInitiated") == true else { checkPermission(call); return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.badge]) { granted, _ in
             call.resolve(["badge": granted ? "granted" : "denied"])
         }
@@ -74,6 +76,8 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppBadgePlugin())
+        bridge?.notificationRouter.pushNotificationHandler = NativePush.shared
+        NativePush.shared.install(webView)
         bridge?.registerPluginInstance(AppleSignInPlugin())
         bridge?.registerPluginInstance(CalendarCachePlugin())
         // Install before the first navigation: neither this timer nor recovery
