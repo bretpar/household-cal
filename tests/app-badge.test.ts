@@ -14,7 +14,7 @@ vi.mock("@/lib/auth-guard", () => ({
   subscribeVerifiedMembership: vi.fn(),
 }));
 
-import { reconcileAppBadge } from "@/lib/app-badge";
+import { reconcileAppBadge, setAppBadgePreference } from "@/lib/app-badge";
 
 describe("absolute native timesheet badge reconciliation", () => {
   let storage: Map<string, string>;
@@ -85,6 +85,11 @@ describe("absolute native timesheet badge reconciliation", () => {
     expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
   });
 
+  it("marks only an explicit badge opt-in as user initiated", async () => {
+    expect(await setAppBadgePreference(true)).toBe("granted");
+    expect(state.requestPermission).toHaveBeenCalledWith({ userInitiated: true });
+  });
+
   it("defaults to enabled without prompting when system permission is already granted", async () => {
     storage.delete("ofc-app-badge-enabled");
     await reconcileAppBadge(7, () => true);
@@ -92,13 +97,13 @@ describe("absolute native timesheet badge reconciliation", () => {
     expect(state.setCount).toHaveBeenCalledWith({ count: 7 });
   });
 
-  it("automatically requests permission once for an eligible user without a preference", async () => {
+  it("never prompts on startup or resume for an eligible user", async () => {
     storage.delete("ofc-app-badge-enabled");
-    state.checkPermission.mockResolvedValueOnce({ badge: "prompt" }).mockResolvedValue({ badge: "granted" });
+    state.checkPermission.mockResolvedValue({ badge: "prompt" });
     await reconcileAppBadge(7, () => true);
     await reconcileAppBadge(7, () => true);
-    expect(state.requestPermission).toHaveBeenCalledTimes(1);
-    expect(state.setCount.mock.calls).toEqual([[{ count: 7 }], [{ count: 7 }]]);
+    expect(state.requestPermission).not.toHaveBeenCalled();
+    expect(state.setCount.mock.calls).toEqual([[{ count: 0 }], [{ count: 0 }]]);
   });
 
   it("does not automatically prompt after denial or an explicit opt-out", async () => {
@@ -120,13 +125,13 @@ describe("absolute native timesheet badge reconciliation", () => {
     expect(state.setCount).toHaveBeenCalledWith({ count: 0 });
   });
 
-  it("scopes the one-time automatic request to the verified user and household", async () => {
+  it("does not prompt on account switches", async () => {
     storage.delete("ofc-app-badge-enabled");
     state.checkPermission.mockResolvedValue({ badge: "prompt" });
     await reconcileAppBadge(7, () => true);
     state.scope = { userId: "owner-2", family_id: "family-2", role: "owner" };
     await reconcileAppBadge(3, () => true);
-    expect(state.requestPermission).toHaveBeenCalledTimes(2);
+    expect(state.requestPermission).not.toHaveBeenCalled();
   });
 
   it("does not call native plugins on web", async () => {

@@ -1,11 +1,11 @@
 /**
  * iOS push notifications (APNs), server-only.
  *
- * Fail closed: unless IOS_PUSH_ENABLED is exactly "true" and every credential is present
- * and well formed, nothing is registered, queued or sent, and no push table is touched.
+ * Registration and delivery are separately gated. Delivery also requires registration.
  * Device tokens are stored AES-GCM encrypted with a separate keyed HMAC for lookup; they
  * are never logged or returned. All database work goes through service-only functions.
  */
+import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
 import { hasFeature } from "@/lib/features";
 import { IOS_PUSH_TOPIC, iosPushPayload, type IosPushEnvironment, type IosPushKind, type RegisterIosPushInput } from "@/lib/ios-push";
 
@@ -59,20 +59,26 @@ function decodeBase64(value: string | undefined): Uint8Array | null {
   }
 }
 
-/** The complete delivery configuration, or null when push is off or anything is missing/invalid. */
+export function iosRegistrationConfig(env: Env = process.env) {
+  if (env["IOS_PUSH_REGISTRATION_ENABLED"] !== "true") return null;
+  const environment = env["APNS_ENVIRONMENT"];
+  const encryptionKey = decodeBase64(env["PUSH_TOKEN_ENCRYPTION_KEY"]);
+  const hmacKey = decodeBase64(env["PUSH_TOKEN_HMAC_KEY"]);
+  if (environment !== "sandbox" && environment !== "production") return null;
+  if (!encryptionKey || encryptionKey.length !== 32 || !hmacKey || hmacKey.length < 32) return null;
+  if (hmacKey.length === encryptionKey.length && encryptionKey.every((v, i) => hmacKey[i] === v)) return null;
+  return { environment, encryptionKey, hmacKey } as const;
+}
+
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
-  if (env["IOS_PUSH_ENABLED"] !== "true") return null;
+  const registration = iosRegistrationConfig(env);
+  if (!registration || env["IOS_PUSH_ENABLED"] !== "true" || !supportsPushHttp2()) return null;
   const teamId = env["APNS_TEAM_ID"]?.trim() ?? "";
   const keyId = env["APNS_KEY_ID"]?.trim() ?? "";
   const privateKeyP8 = env["APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
-  const environment = env["APNS_ENVIRONMENT"]?.trim();
-  const encryptionKey = decodeBase64(env["PUSH_TOKEN_ENCRYPTION_KEY"]);
-  const hmacKey = decodeBase64(env["PUSH_TOKEN_HMAC_KEY"]);
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId)) return null;
-  if (!/-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----/.test(privateKeyP8)) return null;
-  if (environment !== "sandbox" && environment !== "production") return null;
-  if (!encryptionKey || encryptionKey.length !== 32 || !hmacKey || hmacKey.length < 32) return null;
-  return { teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
+  if (!/^-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/.test(privateKeyP8)) return null;
+  return { teamId, keyId, privateKeyP8, ...registration };
 }
 
 /* ------------------------------------------------------------------ crypto */
@@ -118,6 +124,7 @@ function rpcFailure(message: string | undefined): PushError {
   const text = message ?? "";
   if (text.includes("push_conflict")) return new PushError("conflict");
   if (text.includes("push_unauthenticated")) return new PushError("unauthenticated");
+  if (text.includes("push_forbidden")) return new PushError("forbidden");
   if (text.includes("push_invalid")) return new PushError("validation");
   return new PushError("retryable"); // includes push_rate_limited and any infrastructure problem
 }
@@ -134,19 +141,25 @@ export async function assertPushScope(db: AnyDb, userId: string, familyId: strin
     if (!own.data) throw new PushError("forbidden");
     return;
   }
-  const link = await db.from("family_users").select("role, family_member_id").eq("family_id", familyId).eq("user_id", userId).maybeSingle();
+  const link = await db.from("family_users").select("id, role, family_member_id").eq("family_id", familyId).eq("user_id", userId).maybeSingle();
   if (link.error) throw new PushError("retryable");
   if (!link.data) throw new PushError("forbidden");
   const family = await db.from("families").select("timesheets_enabled").eq("id", familyId).maybeSingle();
   if (family.error) throw new PushError("retryable");
   if (!hasFeature("timesheets", { familyId }) || family.data?.timesheets_enabled !== true) throw new PushError("forbidden");
   if (link.data.role === "owner") return;
-  if (!link.data.family_member_id) throw new PushError("forbidden");
+  if (!(await hasCaregiverProfile(db, link.data, familyId)) || !link.data.family_member_id) throw new PushError("forbidden");
   const member = await db.from("family_members").select("role, active, removed_at, timesheets_enabled")
     .eq("id", link.data.family_member_id).eq("family_id", familyId).maybeSingle();
   if (member.error) throw new PushError("retryable");
   const m = member.data;
   if (!m || m.role !== "caregiver" || !m.active || m.removed_at || m.timesheets_enabled !== true) throw new PushError("forbidden");
+}
+
+async function hasCaregiverProfile(db: AnyDb, link: { id: string; role: string }, familyId: string) {
+  if (link.role !== "viewer" || !link.id) return false;
+  const profile = await db.from("babysitter_access_profiles").select("family_user_id").eq("family_user_id", link.id).eq("family_id", familyId).maybeSingle();
+  return !profile.error && !!profile.data;
 }
 
 export interface PushCaller {
@@ -156,9 +169,10 @@ export interface PushCaller {
 }
 
 export async function registerIosPushDevice(caller: PushCaller, input: RegisterIosPushInput, deps: PushDeps = {}) {
-  const config = iosPushConfig(deps.env);
+  const config = iosRegistrationConfig(deps.env);
   if (!config) throw new PushError("retryable"); // push is off: no device token is stored
   if (!caller.sessionId || !UUID.test(caller.sessionId)) throw new PushError("unauthenticated");
+  if (input.environment !== config.environment) throw new PushError("conflict");
   const db = await database(deps);
   await assertPushScope(db, caller.userId, input.familyId);
   const { data, error } = await db.rpc("register_ios_push_device", {
@@ -168,6 +182,7 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
     _hmac: await pushTokenHmac(input.environment, input.token, config.hmacKey),
   });
   if (error) throw rpcFailure(error.message);
+  if (data?.conflict === true) throw new PushError("conflict");
   const revision = Number((data as { revision?: unknown } | null)?.revision);
   if (!Number.isSafeInteger(revision)) throw new PushError("retryable");
   return { bindingId: input.bindingId, revision };
@@ -189,7 +204,7 @@ const PROVIDER_TOKEN_TTL_MS = 30 * 60_000;
 
 /** Apple ES256 provider token, reused for 30 minutes (Apple accepts 20 to 60). */
 export async function apnsProviderToken(config: PushConfig, nowMs: number): Promise<string> {
-  const id = `${config.teamId}:${config.keyId}`;
+  const id = `${config.teamId}:${config.keyId}:${config.privateKeyP8}`;
   if (cachedProviderToken && cachedProviderToken.id === id && nowMs - cachedProviderToken.issuedAt < PROVIDER_TOKEN_TTL_MS && nowMs >= cachedProviderToken.issuedAt) {
     return cachedProviderToken.token;
   }
@@ -239,7 +254,7 @@ export function interpretApnsResponse(status: number, apnsId: string | null, bod
 async function sendToApns(config: PushConfig, deviceToken: string, binding: string, expiresAtMs: number, deps: PushDeps): Promise<ApnsResult> {
   const now = (deps.now ?? Date.now)();
   const host = config.environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
-  const send = deps.fetch ?? (fetch as unknown as FetchLike);
+  const send: FetchLike = deps.fetch ?? postPushHttp2;
   let response: Awaited<ReturnType<FetchLike>>;
   try {
     response = await send(`https://${host}/3/device/${deviceToken}`, {
@@ -286,7 +301,7 @@ export async function timesheetPushStillEligible(db: AnyDb, claim: Pick<Claim, "
     db.from("families").select("timesheets_enabled").eq("id", familyId).maybeSingle(),
     db.from("timesheet_settings").select("notify_ready, notify_reminder, notify_owner_submit, notify_correction, notify_approved").eq("family_id", familyId).maybeSingle(),
     db.from("timesheets").select("id, family_id, family_member_id, status, submitted_at, reviewed_at").eq("id", claim.timesheet_id).maybeSingle(),
-    db.from("family_users").select("role, family_member_id").eq("family_id", familyId).eq("user_id", claim.recipient_user_id).maybeSingle(),
+    db.from("family_users").select("id, role, family_member_id").eq("family_id", familyId).eq("user_id", claim.recipient_user_id).maybeSingle(),
   ]);
   if (family.error || settings.error || sheet.error || link.error) return false;
   if (family.data?.timesheets_enabled !== true) return false;
@@ -297,14 +312,15 @@ export async function timesheetPushStillEligible(db: AnyDb, claim: Pick<Claim, "
   if (claim.kind === "submitted") {
     return link.data.role === "owner" && t.status === "submitted" && claim.version_key === `${t.id}:${t.submitted_at}`;
   }
-  if (link.data.family_member_id !== t.family_member_id) return false;
+  if (link.data.family_member_id !== t.family_member_id || !(await hasCaregiverProfile(db, link.data, familyId))) return false;
   const member = await db.from("family_members").select("role, active, removed_at, timesheets_enabled").eq("id", t.family_member_id).eq("family_id", familyId).maybeSingle();
   const m = member.data;
   if (member.error || !m || m.role !== "caregiver" || !m.active || m.removed_at || m.timesheets_enabled !== true) return false;
   if (claim.kind === "approved") return t.status === "approved" && claim.version_key === `${t.id}:${t.reviewed_at}`;
   if (claim.kind === "correction") return t.status === "needs_correction" && claim.version_key === `${t.id}:${t.reviewed_at}`;
   if (claim.kind === "ready") return t.status === "draft" && claim.version_key === t.id;
-  return t.status === "draft" || t.status === "needs_correction"; // reminder
+  return (t.status === "draft" && claim.version_key === `ready:${t.id}`) ||
+    (t.status === "needs_correction" && claim.version_key === `correction:${t.id}:${t.reviewed_at}`);
 }
 
 const MAX_PASSES = 3;
@@ -314,6 +330,7 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
   const totals = { sent: 0, failed: 0 };
   const config = iosPushConfig(deps.env);
   if (!config) return totals;
+  try { await apnsProviderToken(config, (deps.now ?? Date.now)()); } catch { return totals; }
   const db = await database(deps);
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
@@ -342,6 +359,12 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           continue;
         }
         const token = await decryptPushToken(claim.token_ciphertext, config.encryptionKey);
+        // A batch may sit behind other requests while the session, lease or device changes.
+        const live = await db.rpc("ios_push_lease_live", { _id: claim.id, _lease: claim.lease_token });
+        if (live.error || live.data !== true) {
+          await finish("cancelled", { code: "stale_binding" });
+          continue;
+        }
         const result = await sendToApns(config, token, claim.binding_id, new Date(claim.expires_at).getTime(), deps);
         if (result.outcome === "sent") {
           await finish("sent", { apnsId: result.apnsId });
@@ -388,7 +411,10 @@ async function recipientsFor(db: AnyDb, event: TimesheetPushEvent): Promise<stri
  */
 export async function pushTimesheetEvent(event: TimesheetPushEvent, deps: PushDeps = {}): Promise<number> {
   try {
-    if (!iosPushConfig(deps.env)) return 0;
+    const config = iosPushConfig(deps.env);
+    if (!config) return 0;
+    // A malformed or unusable signing key must not build a backlog.
+    await apnsProviderToken(config, (deps.now ?? Date.now)());
     const db = await database(deps);
     let queued = 0;
     for (const userId of await recipientsFor(db, event)) {
@@ -410,7 +436,7 @@ export async function pushTimesheetEvent(event: TimesheetPushEvent, deps: PushDe
 /** Hourly upkeep: retire devices that lost their session, access or lease, then drain anything due. */
 export async function maintainIosPush(deps: PushDeps = {}): Promise<void> {
   try {
-    if (!iosPushConfig(deps.env)) return;
+    if (!iosRegistrationConfig(deps.env)) return;
     const db = await database(deps);
     await db.rpc("retire_undeliverable_ios_push_devices", {});
     await deliverPendingIosPushes(deps);

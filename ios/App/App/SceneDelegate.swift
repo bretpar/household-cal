@@ -29,6 +29,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 webView.underPageBackgroundColor = launchBackground
             }
         }
+        if let response = connectionOptions.notificationResponse {
+            NativePush.shared.didReceive(response: response)
+        }
         // Cold launch via custom scheme or Universal Link.
         if let urlContext = connectionOptions.urlContexts.first {
             forward(urlContext)

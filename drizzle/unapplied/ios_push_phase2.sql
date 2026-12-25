@@ -1,7 +1,7 @@
 -- UNAPPLIED (staged) migration: iOS push devices and delivery outbox.
 -- This file is deliberately outside drizzle/migrations and has no journal entry, so
 -- nothing applies it automatically. Apply it byte for byte, only after explicit
--- authorization, before IOS_PUSH_ENABLED is ever set to true.
+-- authorization, before IOS_PUSH_REGISTRATION_ENABLED is ever set to true.
 -- Everything here is service-role only: clients have no table access and cannot call
 -- any of these functions.
 
@@ -68,19 +68,31 @@ GRANT ALL ON public.push_notification_outbox TO service_role;
 -- A device may receive pushes only while its sign-in session still exists, the account is
 -- not being deleted, its scope is still authorized and its 30-day lease was renewed.
 CREATE FUNCTION public.ios_push_device_deliverable(d public.ios_push_devices) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT d.revoked_at IS NULL
     AND d.last_seen_at > now() - interval '30 days'
-    AND EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = d.session_id AND s.user_id = d.user_id)
+    AND coalesce(public.session_trusted_for(d.user_id, d.session_id::text) = 'trusted', false)
+    AND EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = d.session_id AND s.user_id = d.user_id
+                AND (s.not_after IS NULL OR s.not_after > now()))
+    AND d.last_error_code IS DISTINCT FROM 'account_conflict'
     AND NOT COALESCE(public.account_deletion_blocked(d.user_id), true)
     AND CASE WHEN d.family_id IS NULL
           THEN EXISTS (SELECT 1 FROM public.caregiver_workspaces w WHERE w.user_id = d.user_id)
-          ELSE EXISTS (SELECT 1 FROM public.family_users fu WHERE fu.family_id = d.family_id AND fu.user_id = d.user_id) END
+          ELSE EXISTS (
+            SELECT 1 FROM public.family_users fu JOIN public.families f ON f.id = fu.family_id
+            WHERE fu.family_id = d.family_id AND fu.user_id = d.user_id AND f.timesheets_enabled
+              AND (fu.role = 'owner' OR (fu.role = 'viewer' AND EXISTS (
+                SELECT 1 FROM public.babysitter_access_profiles p
+                JOIN public.family_members m ON m.id = fu.family_member_id AND m.family_id = f.id
+                WHERE p.family_user_id = fu.id AND p.family_id = fu.family_id AND m.role = 'caregiver' AND m.active
+                  AND m.removed_at IS NULL AND m.timesheets_enabled
+              )))
+          ) END
 $$;
 
 -- Tombstone a binding: the token is deleted, the revision moves on and queued sends stop.
 CREATE FUNCTION public.ios_push_retire(_binding uuid, _code text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.ios_push_devices SET revoked_at = now(), token_ciphertext = NULL, token_hmac = NULL,
     revision = revision + 1, last_error_code = left(_code, 40)
@@ -90,21 +102,23 @@ BEGIN
 END $$;
 
 CREATE FUNCTION public.register_ios_push_device(_user uuid, _session uuid, _binding uuid, _environment text, _family uuid, _ciphertext text, _hmac text) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d public.ios_push_devices; o public.ios_push_devices; k1 bigint; k2 bigint;
 BEGIN
   IF _user IS NULL OR _session IS NULL OR _binding IS NULL OR _environment IS NULL OR _environment NOT IN ('sandbox', 'production')
      OR COALESCE(_ciphertext, '') = '' OR COALESCE(_hmac, '') = '' THEN RAISE EXCEPTION 'push_invalid'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('ios_push_user:' || _user::text, 0));
   -- Binding and token are locked together, always in the same order.
   k1 := hashtextextended('ios_push_binding:' || _binding::text, 0);
   k2 := hashtextextended('ios_push_token:' || _environment || ':' || _hmac, 0);
   PERFORM pg_advisory_xact_lock(least(k1, k2));
   IF k1 <> k2 THEN PERFORM pg_advisory_xact_lock(greatest(k1, k2)); END IF;
-  IF NOT EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = _session AND s.user_id = _user) THEN RAISE EXCEPTION 'push_unauthenticated'; END IF;
+  IF public.session_trusted_for(_user, _session::text) IS DISTINCT FROM 'trusted'
+     OR NOT EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = _session AND s.user_id = _user AND (s.not_after IS NULL OR s.not_after > now())) THEN RAISE EXCEPTION 'push_unauthenticated'; END IF;
 
   SELECT * INTO d FROM public.ios_push_devices WHERE binding_id = _binding FOR UPDATE;
   -- Another account, another session, another environment or a tombstone: refuse, change nothing.
-  IF d.binding_id IS NOT NULL AND (d.user_id <> _user OR d.session_id <> _session OR d.revoked_at IS NOT NULL OR d.environment <> _environment) THEN
+  IF d.binding_id IS NOT NULL AND (d.user_id <> _user OR d.session_id <> _session OR d.revoked_at IS NOT NULL OR d.environment <> _environment OR d.last_error_code = 'account_conflict') THEN
     RAISE EXCEPTION 'push_conflict';
   END IF;
 
@@ -113,7 +127,12 @@ BEGIN
   FOR UPDATE;
   IF o.binding_id IS NOT NULL THEN
     -- A device never moves between accounts; the same account replaces its own older opt-in.
-    IF o.user_id <> _user THEN RAISE EXCEPTION 'push_conflict'; END IF;
+    IF o.user_id <> _user THEN
+      -- Commit the quarantine. Raising here would roll back the safety fence.
+      UPDATE public.ios_push_devices SET last_error_code = 'account_conflict', revision = revision + 1
+      WHERE binding_id = o.binding_id AND last_error_code IS DISTINCT FROM 'account_conflict';
+      RETURN jsonb_build_object('conflict', true);
+    END IF;
     PERFORM public.ios_push_retire(o.binding_id, 'superseded');
   END IF;
 
@@ -127,25 +146,27 @@ BEGIN
   IF d.binding_id IS NULL THEN
     INSERT INTO public.ios_push_devices (binding_id, user_id, session_id, family_id, environment, token_ciphertext, token_hmac)
     VALUES (_binding, _user, _session, _family, _environment, _ciphertext, _hmac) RETURNING * INTO d;
-  ELSIF d.token_hmac = _hmac THEN
+  ELSIF d.token_hmac = _hmac AND d.family_id IS NOT DISTINCT FROM _family THEN
     -- Identical registration: renew the lease only.
     UPDATE public.ios_push_devices SET last_seen_at = now(), family_id = _family WHERE binding_id = _binding RETURNING * INTO d;
   ELSE
-    -- Token rotation: the previous token and anything queued for it are invalidated.
+    -- Token rotation or scope change: the previous token and anything queued for it are invalidated.
     UPDATE public.push_notification_outbox SET status = 'cancelled', lease_token = NULL, error_code = 'token_rotated', updated_at = now()
     WHERE binding_id = _binding AND status IN ('pending', 'sending');
     UPDATE public.ios_push_devices SET token_ciphertext = _ciphertext, token_hmac = _hmac, revision = revision + 1,
       registered_at = now(), last_seen_at = now(), family_id = _family, last_error_code = NULL
     WHERE binding_id = _binding RETURNING * INTO d;
   END IF;
+  IF NOT public.ios_push_device_deliverable(d) THEN RAISE EXCEPTION 'push_forbidden'; END IF;
   RETURN jsonb_build_object('binding_id', d.binding_id, 'revision', d.revision);
 END $$;
 
 CREATE FUNCTION public.revoke_ios_push_device(_user uuid, _session uuid, _binding uuid) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d public.ios_push_devices;
 BEGIN
   IF _user IS NULL OR _session IS NULL OR _binding IS NULL THEN RAISE EXCEPTION 'push_invalid'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('ios_push_user:' || _user::text, 0));
   PERFORM pg_advisory_xact_lock(hashtextextended('ios_push_binding:' || _binding::text, 0));
   SELECT * INTO d FROM public.ios_push_devices WHERE binding_id = _binding FOR UPDATE;
   IF d.binding_id IS NULL THEN
@@ -163,7 +184,7 @@ END $$;
 
 -- One outbox row per currently deliverable device of the recipient in exactly this scope.
 CREATE FUNCTION public.enqueue_ios_push(_family uuid, _kind text, _version_key text, _recipient uuid, _timesheet uuid) RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE n integer;
 BEGIN
   INSERT INTO public.push_notification_outbox (family_id, kind, version_key, recipient_user_id, binding_id, device_revision, timesheet_id)
@@ -177,7 +198,7 @@ END $$;
 
 -- Lease due rows. Rows whose device changed, was revoked or lost access are cancelled here, never sent.
 CREATE FUNCTION public.claim_ios_push_deliveries(_limit integer, _lease_seconds integer) RETURNS SETOF jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE r public.push_notification_outbox; d public.ios_push_devices; tok uuid;
 BEGIN
   UPDATE public.push_notification_outbox o SET status = 'expired', lease_token = NULL, updated_at = now()
@@ -209,10 +230,24 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Recheck immediately before transport, including leases claimed earlier in a batch.
+CREATE FUNCTION public.ios_push_lease_live(_id uuid, _lease uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.push_notification_outbox o JOIN public.ios_push_devices d ON d.binding_id = o.binding_id
+    WHERE o.id = _id AND o.lease_token = _lease AND o.status = 'sending'
+      AND o.expires_at > now() AND o.lease_expires_at > now() AND o.device_revision = d.revision
+      AND o.recipient_user_id = d.user_id AND o.family_id IS NOT DISTINCT FROM d.family_id
+      AND public.ios_push_device_deliverable(d)
+  )
+$$;
+REVOKE ALL ON FUNCTION public.ios_push_lease_live(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ios_push_lease_live(uuid, uuid) TO service_role;
+
 -- Record one delivery result. Only the current, unexpired lease may change anything, and a
 -- failure retires the device only when it still holds the very token revision that was sent.
 CREATE FUNCTION public.complete_ios_push_delivery(_id uuid, _lease uuid, _outcome text, _apns_id text, _error_code text, _retry_at timestamptz, _invalidated_at timestamptz) RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE o public.push_notification_outbox; d public.ios_push_devices; b uuid;
 BEGIN
   SELECT binding_id INTO b FROM public.push_notification_outbox WHERE id = _id;
@@ -243,10 +278,13 @@ END $$;
 
 -- Scheduled upkeep: tombstone devices whose session, access or 30-day lease is gone.
 CREATE FUNCTION public.retire_undeliverable_ios_push_devices() RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d public.ios_push_devices; n integer := 0;
 BEGIN
   FOR d IN SELECT * FROM public.ios_push_devices WHERE revoked_at IS NULL FOR UPDATE SKIP LOCKED LOOP
+    IF d.last_error_code = 'account_conflict' AND d.last_seen_at > now() - interval '30 days'
+       AND public.session_trusted_for(d.user_id, d.session_id::text) = 'trusted'
+       AND NOT public.account_deletion_blocked(d.user_id) THEN CONTINUE; END IF;
     IF NOT public.ios_push_device_deliverable(d) THEN
       PERFORM public.ios_push_retire(d.binding_id, CASE WHEN d.last_seen_at <= now() - interval '30 days' THEN 'lease_expired' ELSE 'access_lost' END);
       n := n + 1;

@@ -1,23 +1,41 @@
-# iOS push, Phase 2 (backend) — integration notes
+# iOS push integration and release gates
 
-Status: source only. Delivery is off, the database change is **not applied**, no APNs request has ever been made.
+This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Source only. The staged SQL is unapplied. Registration and delivery default off. Do not enable production delivery as part of registration QA.
+
+## Server-only configuration
+
+| Setting | Registration QA | Live delivery |
+| --- | --- | --- |
+| `IOS_PUSH_REGISTRATION_ENABLED` | Exactly `true` only in an authorized isolated target | Required |
+| `IOS_PUSH_ENABLED` | `false` or absent | Requires a separate release decision |
+| `APNS_ENVIRONMENT` | `sandbox` for a development-signed Debug app | Must match signing and device environment |
+| `PUSH_TOKEN_ENCRYPTION_KEY` | Independent base64-encoded 32 random bytes | Required |
+| `PUSH_TOKEN_HMAC_KEY` | Separate base64-encoded 32 or more random bytes | Required |
+| `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_PRIVATE_KEY_P8` | Leave unset | Apple Team ID, Key ID and original multiline PEM |
+
+Keep secrets in the server secret manager. Never put them in the WebView, VITE variables, Git, test reports or request logs. Keep storage keys stable while registrations exist. Key changes need an explicit re-encryption or re-enrollment plan.
+
+With registration off, the authenticated environment preflight returns null. No token is uploaded or registered. With registration alone, device leases can be renewed or retired, with no enqueue, claims or provider requests. Revocation remains available independently. Clearing native consent does not wait for the server. Registration alone does not require an Apple provider key. The web switch reflects device consent, not a backend acknowledgement.
 
 ## Unapplied database change
 
-`drizzle/unapplied/ios_push_phase2.sql` is deliberately outside `drizzle/migrations` and has no journal entry, so nothing applies it automatically. Apply it byte for byte (as one migration) only after explicit authorization and before `IOS_PUSH_ENABLED` is set to `true`.
+Use only the integrated `drizzle/unapplied/ios_push_phase2.sql`, SHA-256 `4dabbd2e9e05ffcebe73e440e6db0b874bd0341d303937914a96050eb7019260`. It is deliberately outside the migration journal. Do not also apply the earlier Phase 2 copy.
 
-## Server configuration (all server-only)
-
-`IOS_PUSH_ENABLED` (must be exactly `true`), `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_PRIVATE_KEY_P8` (PEM), `APNS_ENVIRONMENT` (`sandbox` | `production`), `PUSH_TOKEN_ENCRYPTION_KEY` (base64, 32 bytes), `PUSH_TOKEN_HMAC_KEY` (base64, 32+ bytes). The topic is fixed in code: `com.ourfamilycalendar.app`. If the flag is not `true` or any value is missing or malformed, registration returns the retryable error, nothing is queued and nothing is sent.
+1. Obtain separate database authorization, verify the target project and backup, and leave both flags off. Rehearse first on an isolated Supabase clone with matching schema. Confirm neither table nor any of the nine new function signatures already exists. Stop on drift or partial application.
+2. Verify `auth.users`, `auth.sessions(id,user_id,not_after)`, `public.session_trusted()`, `public.session_trusted_for(uuid,text)`, `public.account_deletion_blocked(uuid)`, and the app's families, family_users, family_members, babysitter_access_profiles, caregiver_workspaces, timesheets and timesheet_settings schemas. The migration owner must be trusted and able to read the Auth and app tables under RLS. Check that the service role is server-only.
+3. After approval, use a secure database connection profile for the confirmed target. Run the file once, atomically, from the repository root. For example, use `psql -X --set ON_ERROR_STOP=1 --single-transaction --dbname='service=ofc_isolated_qa' --file=drizzle/unapplied/ios_push_phase2.sql` only after configuring that local profile. Record the applied checksum. Do not add a duplicate automatic migration.
+4. Before committing a rehearsal, or immediately after the isolated application, check both tables have RLS and no direct anon/authenticated grants. Check that PUBLIC, anon and authenticated cannot execute any new RPC, service_role can execute them, and both tables start empty. Confirm PostgREST sees the signatures. Use disposable credentials to check session expiry and privilege denial. Do not select token material into reports.
+5. On error keep both flags off, roll back the transaction and investigate. After a committed application, disable both flags and retain tombstones for investigation. Do not drop tables or replay the file as a rollback.
 
 ## Server functions (`src/lib/ios-push.functions.ts`)
 
+- `iosPushRegistrationEnvironment() -> "sandbox" | "production" | null` uses the same verified-account middleware.
 - `registerIosPush({ bindingId, environment, token, familyId }) -> { bindingId, revision }`
 - `revokeIosPush({ bindingId }) -> { ok: true }` (works even while delivery is off)
 
 Unknown fields are rejected. Errors are generic messages: `Invalid request`, `Not allowed`, `Please sign in again`, `This device registration can't be used` (conflict: never retry with the same binding ID), `Try again later` (retryable; also returned while push is off or the hourly registration cap is reached).
 
-## Rules the native client (Phase 1, Codex) must follow
+## Integrated client contract
 
 1. Call only from the production iOS WebView, after verified membership and explicit consent; use `src/lib/native-push.ts` `readPushRegistration(scope, getVerifiedMembership)` after sync, after enabling notifications and on `ofc-push-changed`; attach listeners before the first read.
 2. A binding ID is a lowercase UUID created once per device opt-in. It belongs to one account, one sign-in session and one APNs environment. A new sign-in session, account or environment needs a **new** binding ID; reusing one returns the conflict error. Revoked binding IDs are permanent tombstones.
@@ -34,6 +52,12 @@ Unknown fields are rejected. Errors are generic messages: `Invalid request`, `No
 
 Timesheet kinds only: ready, reminder, submitted (owners), correction and approved (assigned caregiver), using the existing version keys. Email claims in `timesheet_notifications` and the app badge are unchanged. Reminder pushes follow the existing email reminder schedule, so a caregiver who turned timesheet emails off gets ready/correction/approved pushes but no reminder push.
 
-## Before signed-device QA
+## Apple and signed-device QA
 
-Apply the staged database change, add the secrets, confirm the hosting runtime reaches Apple over HTTP/2 (unverified: no request to Apple was allowed in this phase), verify the signed `aps-environment` per build type, then enable the flag for the authorized QA stage only.
+1. In Apple Developer, Certificates, Identifiers & Profiles, select the existing explicit App ID `com.ourfamilycalendar.app`, enable Push Notifications and save. Preserve Associated Domains and Sign in with Apple. Register the QA iPhone for development. In Xcode, open `ios/App/App.xcodeproj`, select App → Signing & Capabilities and the existing team. Confirm Push Notifications. Refresh automatic signing or regenerate and install the matching development and distribution profiles. Preserve local release version, build and signing edits. Visible alerts do not require the background remote notification mode.
+2. For a separately authorized installation, generate native resources with the repository's installed `cap copy ios`. Build Debug for the registered iPhone. Inspect the signed app with `codesign -d --entitlements :- "$APP_PATH"` and the embedded profile with `security cms -D -i "$APP_PATH/embedded.mobileprovision" | plutil -extract Entitlements.aps-environment raw -`. Verify the team, application identifier and matching entitlement. Debug reports sandbox and Release reports production. Stop on any mismatch, including a development-signed Release build.
+3. Confirm the updated web code and server are available in the authorized QA environment. The shell loads the live site and the bridge trusts only the HTTPS main frame on ourfamilycalendar.com or www.ourfamilycalendar.com. A local checkout or preview URL alone cannot test this integration. Arrange an isolated, trusted QA route and backend before writing registrations. Do not widen the origin allowlist or point QA at production by default.
+4. Start with both flags off. Verify ordinary launch, recovery, login and resume without automatic permission prompts. Then authorize registration only in the isolated environment. Keep the provider key absent. Exercise explicit opt-in and denial, Settings permission loss, foreground renewal, two devices, token rotation when available, offline logout, sign-in under a new session, account switching and household removal. Check redacted counts, lease timestamps, revisions and tombstones. Require zero delivery rows and zero provider sends. Test owner, viewer with active caregiver profile, unrelated viewer, editor and private workspace. Private registrations receive no household alerts.
+5. Use controlled synthetic tap fixtures to verify warm and cold routing. A matching owner opens Activities → Timesheets. A connected caregiver opens the verified household's timesheet list. Ignore foreign, expired, signed-out, duplicate and malformed intents. Live receipt and cold starts from real APNs require a later explicitly authorized sandbox-only exercise. Keep production disabled.
+6. Before any provider exercise, demonstrate that the actual deployed worker supports `process.getBuiltinModule("node:http2").connect` and negotiates TLS ALPN `h2` against a controlled non-Apple test endpoint. A local Node test does not verify the hosting runtime. There is no HTTP/1 fallback. If the runtime lacks this capability, hold delivery and use a compatible runtime after review.
+7. For a later authorized sandbox provider exercise only, use Apple Developer → Keys to create or select an APNs key scoped to the correct environment and topic. Store the single-download .p8 privately with its Key ID and Team ID. Never reuse a sandbox registration for production. Require signed-device QA, runtime verification and separate explicit release approval before enabling production delivery. Re-disable registration after QA, revoke disposable registrations and check that queued work remains empty.

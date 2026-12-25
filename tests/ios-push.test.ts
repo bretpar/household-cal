@@ -57,7 +57,7 @@ const one = async <T = any>(sql: string, params: unknown[] = []) => (await pg.qu
 const token = () => randomBytes(32).toString("hex");
 const ENC = randomBytes(32).toString("base64"), MAC = randomBytes(32).toString("base64");
 const enabledEnv = (over: Record<string, string | undefined> = {}) => ({
-  IOS_PUSH_ENABLED: "true", APNS_TEAM_ID: "TEAM123456", APNS_KEY_ID: "KEY1234567", APNS_PRIVATE_KEY_P8: p8, APNS_ENVIRONMENT: "sandbox",
+  IOS_PUSH_REGISTRATION_ENABLED: "true", IOS_PUSH_ENABLED: "true", APNS_TEAM_ID: "TEAM123456", APNS_KEY_ID: "KEY1234567", APNS_PRIVATE_KEY_P8: p8, APNS_ENVIRONMENT: "sandbox",
   PUSH_TOKEN_ENCRYPTION_KEY: ENC, PUSH_TOKEN_HMAC_KEY: MAC, ...over,
 });
 
@@ -88,6 +88,7 @@ async function household() {
   await pg.query("insert into family_members(id,family_id) values ($1,$2)", [member, family]);
   await pg.query("insert into family_users(family_id,user_id,role) values ($1,$2,'owner')", [family, owner.userId]);
   await pg.query("insert into family_users(family_id,user_id,role,family_member_id) values ($1,$2,'viewer',$3)", [family, caregiver.userId, member]);
+  await pg.query("insert into babysitter_access_profiles select id, family_id from family_users where user_id=$1", [caregiver.userId]);
   await pg.query("insert into timesheets(id,family_id,family_member_id,status,submitted_at) values ($1,$2,$3,'submitted',now())", [sheet, family, member]);
   return { family, member, sheet, owner, caregiver };
 }
@@ -129,7 +130,7 @@ describe("request contract", () => {
 
   it("server functions use the verified-account guard and take identity only from the token", () => {
     const src = readFileSync(new URL("../src/lib/ios-push.functions.ts", import.meta.url), "utf8");
-    expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(2);
+    expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(3);
     expect(src).toContain("userId: context.userId");
     expect(src).not.toMatch(/data\.(userId|user_id|sessionId|topic)/);
     const start = readFileSync(new URL("../src/start.ts", import.meta.url), "utf8");
@@ -158,7 +159,7 @@ describe("disabled delivery and missing configuration", () => {
 
   it("stores no token, queues nothing and calls nothing while off", async () => {
     const h = await household();
-    const off = deps({ env: enabledEnv({ IOS_PUSH_ENABLED: "false" }), fetch: apns([{ status: 200 }]).fetch });
+    const off = deps({ env: enabledEnv({ IOS_PUSH_REGISTRATION_ENABLED: "false", IOS_PUSH_ENABLED: "false" }), fetch: apns([{ status: 200 }]).fetch });
     expect(await code(reg(h.owner, h.family, {}, off))).toBe("retryable");
     expect(await pushTimesheetEvent(await submittedEvent(h), off)).toBe(0);
     expect(await deliverPendingIosPushes(off)).toEqual({ sent: 0, failed: 0 });
@@ -217,7 +218,7 @@ describe("registration", () => {
     const before = await device(bindingId);
     expect(await code(reg(b.owner, b.family, { bindingId }))).toBe("conflict");
     expect(await code(reg(b.owner, b.family, { token: shared }))).toBe("conflict");
-    expect(await device(bindingId)).toEqual(before);
+    expect(await device(bindingId)).toMatchObject({ user_id: before.user_id, last_error_code: "account_conflict" });
     // Another session of the same account needs its own opt-in; the environment is fixed per binding.
     const session2 = randomUUID();
     await pg.query("insert into auth.sessions(id,user_id) values ($1,$2)", [session2, a.owner.userId]);
@@ -364,7 +365,7 @@ describe("timesheet delivery", () => {
   it("never sends to the other APNs environment", async () => {
     const h = await household();
     const bindingId = randomUUID();
-    await reg(h.owner, h.family, { bindingId, environment: "production" });
+    await reg(h.owner, h.family, { bindingId, environment: "production" }, deps({ env: enabledEnv({ APNS_ENVIRONMENT: "production" }) }));
     const mock = apns([{ status: 200 }]);
     await pushTimesheetEvent(await submittedEvent(h), deps({ fetch: mock.fetch }));
     expect(mock.sent).toHaveLength(0);
@@ -466,7 +467,7 @@ describe("provider token and isolation", () => {
     expect(stagedSql).toContain("REVOKE ALL ON public.ios_push_devices FROM PUBLIC, anon, authenticated;");
     expect(stagedSql).toContain("REVOKE ALL ON public.push_notification_outbox FROM PUBLIC, anon, authenticated;");
     const created = [...stagedSql.matchAll(/CREATE FUNCTION public\.(\w+)/g)].map(m => m[1]!);
-    expect(created.length).toBe(8);
+    expect(created.length).toBe(9);
     for (const fn of created) {
       expect(stagedSql).toMatch(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(.*\\) FROM PUBLIC, anon, authenticated;`));
       expect(stagedSql).not.toMatch(new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${fn}\\(.*\\) TO .*(anon|authenticated)`));
@@ -477,7 +478,7 @@ describe("provider token and isolation", () => {
   it("stays unapplied and independent of the native Phase 1 files", () => {
     expect(readdirSync(new URL("../drizzle/migrations/", import.meta.url)).some(f => /ios_push|push_notification/.test(f))).toBe(false);
     expect(readFileSync(new URL("../drizzle/migrations/meta/_journal.json", import.meta.url), "utf8")).not.toMatch(/push/);
-    expect(existsSync(new URL("../src/lib/native-push.ts", import.meta.url))).toBe(false);
+    expect(existsSync(new URL("../src/lib/native-push.ts", import.meta.url))).toBe(true);
     for (const f of ["ios-push.ts", "ios-push.server.ts", "ios-push.functions.ts", "timesheet-notify.server.ts"]) {
       expect(readFileSync(new URL(`../src/lib/${f}`, import.meta.url), "utf8")).not.toContain("native-push");
     }
@@ -489,5 +490,84 @@ describe("provider token and isolation", () => {
     expect(src).toContain('admin.from("timesheet_notifications").insert({ ...row, status: "claimed" })');
     expect(src).toContain("if (!who?.optedIn && !pushOn) continue;");
     expect(src.match(/pushFor\("(submitted|ready|reminder)"|pushFor\(isApproved/g)).toHaveLength(4);
+  });
+});
+
+describe("integrated registration and worker gates", () => {
+  it("registers without provider credentials and performs upkeep without claims or sends", async () => {
+    const h = await household(), bindingId = randomUUID();
+    const mock = apns([{ status: 200 }]);
+    const env = { APNS_ENVIRONMENT: "sandbox", IOS_PUSH_REGISTRATION_ENABLED: "true",
+      PUSH_TOKEN_ENCRYPTION_KEY: ENC, PUSH_TOKEN_HMAC_KEY: MAC };
+    const qa = deps({ env, fetch: mock.fetch });
+    expect(await code(reg(h.owner, h.family, { bindingId }, qa))).toBe("ok");
+    expect(await pushTimesheetEvent(await submittedEvent(h), qa)).toBe(0);
+    await maintainIosPush(qa);
+    expect(rpcCalls).toEqual(["register_ios_push_device", "retire_undeliverable_ios_push_devices"]);
+    expect(mock.sent).toHaveLength(0);
+    expect(await outbox(bindingId)).toHaveLength(0);
+    await revokeIosPushDevice(h.owner, bindingId, deps({ env: {} }));
+    expect((await device(bindingId)).token_ciphertext).toBeNull();
+  });
+
+  it("fails closed on either an absent gate, invalid key separation or mismatched environment", async () => {
+    const h = await household();
+    for (const env of [enabledEnv({ IOS_PUSH_REGISTRATION_ENABLED: undefined }),
+      enabledEnv({ IOS_PUSH_REGISTRATION_ENABLED: "TRUE" }), enabledEnv({ PUSH_TOKEN_HMAC_KEY: ENC })]) {
+      expect(iosPushConfig(env)).toBeNull();
+      expect(await code(reg(h.owner, h.family, {}, deps({ env })))).toBe("retryable");
+    }
+    expect(await code(reg(h.owner, h.family, { environment: "production" }))).toBe("conflict");
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("requires an active viewer profile and retires on profile loss or Auth expiry", async () => {
+    const h = await household();
+    const cg = await reg(h.caregiver, h.family), owner = await reg(h.owner, h.family);
+    await pg.query("update family_users set role='editor' where user_id=$1", [h.caregiver.userId]);
+    expect(await code(reg(h.caregiver, h.family))).toBe("forbidden");
+    await pg.query("update family_users set role='viewer' where user_id=$1", [h.caregiver.userId]);
+    await pg.query("update babysitter_access_profiles set family_id=$1 where family_user_id in (select id from family_users where user_id=$2)", [randomUUID(), h.caregiver.userId]);
+    expect(await code(reg(h.caregiver, h.family))).toBe("forbidden");
+    await pg.query("delete from babysitter_access_profiles where family_user_id in (select id from family_users where user_id=$1)", [h.caregiver.userId]);
+    expect(await code(reg(h.caregiver, h.family))).toBe("forbidden");
+    await pg.query("update auth.sessions set not_after=now() where id=$1", [h.owner.sessionId]);
+    await maintainIosPush(deps({ env: enabledEnv({ IOS_PUSH_ENABLED: "false" }) }));
+    for (const { bindingId } of [cg, owner]) expect((await device(bindingId)).revoked_at).not.toBeNull();
+  });
+
+  it("invalidates an outstanding lease on a household move, including a move back with the same token", async () => {
+    const h = await household(), other = await household(), db = makeDb();
+    const options = { bindingId: randomUUID(), token: token() };
+    await pg.query("insert into family_users(family_id,user_id,role) values ($1,$2,'owner')", [other.family, h.owner.userId]);
+    await reg(h.owner, h.family, options);
+    await db.rpc("enqueue_ios_push", { _family: h.family, _kind: "submitted", _version_key: "test", _recipient: h.owner.userId, _timesheet: h.sheet });
+    const claim = ((await db.rpc("claim_ios_push_deliveries", { _limit: 100, _lease_seconds: 60 })).data as any[]).find(c => c.binding_id === options.bindingId);
+    const check = async () => (await db.rpc("ios_push_lease_live", { _id: claim.id, _lease: claim.lease_token })).data;
+    expect(await check()).toBe(true);
+    await reg(h.owner, other.family, options);
+    expect((await reg(h.owner, h.family, options)).revision).toBe(3);
+    expect(await check()).toBe(false);
+  });
+
+  it("refuses dispatch if the session disappears after claiming", async () => {
+    const h = await household(), db = makeDb(), mock = apns([{ status: 200 }]);
+    await reg(h.owner, h.family);
+    const original = db.rpc;
+    db.rpc = async (fn, args) => {
+      if (fn === "ios_push_lease_live") await pg.query("delete from auth.sessions where id=$1", [h.owner.sessionId]);
+      return original(fn, args);
+    };
+    expect(await pushTimesheetEvent(await submittedEvent(h), deps({ db, fetch: mock.fetch }))).toBe(1);
+    expect(mock.sent).toHaveLength(0);
+  });
+
+  it("checks actual table and RPC grants in the staged schema", async () => {
+    for (const role of ["anon", "authenticated"]) {
+      expect((await one(`select count(*)::int as n from pg_proc where pronamespace='public'::regnamespace and proname like '%ios_push%' and has_function_privilege($1::name, oid, 'EXECUTE')`, [role])).n).toBe(0);
+      for (const table of ["ios_push_devices", "push_notification_outbox"]) {
+        expect((await one("select has_table_privilege($1::name, $2::text, 'SELECT, INSERT, UPDATE, DELETE') as allowed", [role, table])).allowed).toBe(false);
+      }
+    }
   });
 });

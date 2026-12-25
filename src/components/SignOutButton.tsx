@@ -1,3 +1,4 @@
+import { detachPush } from "@/lib/native-push-sync";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { LogOut } from "lucide-react";
@@ -29,6 +30,7 @@ export function SignOutButton() {
     if (data.user?.is_anonymous && !window.confirm(GUEST_SIGN_OUT_WARNING)) return;
     setBusy(true);
     try {
+      detachPush();
       await queryClient.cancelQueries();
       // scope "local": current device only.
       const { error } = await supabase.auth.signOut({ scope: "local" });

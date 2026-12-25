@@ -290,7 +290,7 @@ export async function runTimesheetNotifications(now = new Date()) {
     }
   }
 
-  if (pushOn) await (await import("@/lib/ios-push.server")).maintainIosPush();
+  await (await import("@/lib/ios-push.server")).maintainIosPush();
   if (failures.length) throw new Error(`${failures.length} timesheet notification(s) failed: ${failures[0]}`);
   return { ready, reminders };
 }

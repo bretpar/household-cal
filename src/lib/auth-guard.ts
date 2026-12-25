@@ -1,3 +1,4 @@
+import { detachPush, observePushSession, syncPush } from "@/lib/native-push-sync";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureFamilyMembership } from "@/lib/calendar.functions";
 import { withTimeout } from "@/lib/with-timeout";
@@ -44,6 +45,8 @@ function setVerifiedMembership(next: typeof verifiedMembership, access?: Verifie
     return;
   }
   verifiedMembership = next;
+  if (next) void syncPush(next, getVerifiedMembership);
+  else detachPush();
   verifiedAccess = next ? access ?? null : null;
   membershipListeners.forEach((l) => l());
 }
@@ -108,6 +111,10 @@ let nativeSignedOut = false;
 if (typeof window !== "undefined") {
   supabase.auth.onAuthStateChange((event, session) => {
     sessionUserId = session?.user.id ?? null;
+    if (session) observePushSession(session.access_token);
+    if (!session && !verifiedMembership && (event === "SIGNED_OUT" || event === "INITIAL_SESSION")) {
+      detachPush();
+    }
     if (event !== "TOKEN_REFRESHED" && event !== "INITIAL_SESSION") {
       const sameVerifiedUser = event === "SIGNED_IN" && session?.user.id != null && session.user.id === verifiedMembership?.userId;
       nativeSignedOut = event === "SIGNED_OUT" && isNativeApp();
@@ -117,7 +124,9 @@ if (typeof window !== "undefined") {
       if (sameVerifiedUser) {
         // Foreground tab switches can repeat SIGNED_IN. Keep the verified scope
         // mounted while stale results are invalidated and access is checked again.
-        void retryGuard(window.location.pathname).catch(() => {});
+        void retryGuard(window.location.pathname).then(() => {
+          if (verifiedMembership) void syncPush(verifiedMembership, getVerifiedMembership);
+        }).catch(() => {});
       } else {
         setVerifiedMembership(null);
       }

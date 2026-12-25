@@ -46,6 +46,23 @@ describe("native family sign-out guard navigation", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each(["SIGNED_OUT", "SIGNED_IN"])("detaches the verified push binding on %s with a changed identity", async event => {
+    const postMessage = vi.fn().mockRejectedValue(new Error("service unavailable"));
+    vi.stubGlobal("window", {
+      location: { pathname: "/today", origin: "https://ourfamilycalendar.com" },
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      webkit: { messageHandlers: { ofcPush: { postMessage } } },
+    });
+    const access_token = `test.${btoa(JSON.stringify({ sub: "owner", session_id: "session-1" }))}.test`;
+    state.getSession.mockResolvedValue({ data: { session: { user: { id: "owner" }, access_token } } });
+    const { retryGuard } = await guard();
+    state.getUser.mockResolvedValueOnce({ data: { user: { id: "owner" } }, error: null });
+    expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
+    expect(postMessage).toHaveBeenCalledWith({ op: "sync", scope: "owner:family:session-1" });
+    emit(event, event === "SIGNED_IN" ? "other" : undefined);
+    expect(postMessage).toHaveBeenLastCalledWith({ op: "clear", scope: "" });
+  });
+
   it("keeps family and caregiver rechecks on welcome after native sign-out", async () => {
     const { retryGuard } = await guard();
     emit("SIGNED_OUT");
