@@ -2403,6 +2403,64 @@ export type Database = {
           },
         ]
       }
+      ios_push_devices: {
+        Row: {
+          binding_id: string
+          environment: string | null
+          family_id: string | null
+          last_error_code: string | null
+          last_seen_at: string
+          registered_at: string
+          revision: number
+          revoked_at: string | null
+          session_id: string
+          token_ciphertext: string | null
+          token_hmac: string | null
+          topic: string
+          user_id: string
+          ios_push_device_deliverable: boolean | null
+        }
+        ComputedFields: "ios_push_device_deliverable"
+        Insert: {
+          binding_id: string
+          environment?: string | null
+          family_id?: string | null
+          last_error_code?: string | null
+          last_seen_at?: string
+          registered_at?: string
+          revision?: number
+          revoked_at?: string | null
+          session_id: string
+          token_ciphertext?: string | null
+          token_hmac?: string | null
+          topic?: string
+          user_id: string
+        }
+        Update: {
+          binding_id?: string
+          environment?: string | null
+          family_id?: string | null
+          last_error_code?: string | null
+          last_seen_at?: string
+          registered_at?: string
+          revision?: number
+          revoked_at?: string | null
+          session_id?: string
+          token_ciphertext?: string | null
+          token_hmac?: string | null
+          topic?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ios_push_devices_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       native_auth_handoffs: {
         Row: {
           challenge: string
@@ -2508,6 +2566,92 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      push_notification_outbox: {
+        Row: {
+          apns_id: string | null
+          attempt_count: number
+          binding_id: string
+          created_at: string
+          device_revision: number
+          error_code: string | null
+          expires_at: string
+          family_id: string | null
+          id: string
+          kind: string
+          lease_expires_at: string | null
+          lease_token: string | null
+          next_attempt_at: string
+          recipient_user_id: string
+          status: string
+          timesheet_id: string | null
+          updated_at: string
+          version_key: string
+        }
+        ComputedFields: never
+        Insert: {
+          apns_id?: string | null
+          attempt_count?: number
+          binding_id: string
+          created_at?: string
+          device_revision: number
+          error_code?: string | null
+          expires_at?: string
+          family_id?: string | null
+          id?: string
+          kind: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          next_attempt_at?: string
+          recipient_user_id: string
+          status?: string
+          timesheet_id?: string | null
+          updated_at?: string
+          version_key: string
+        }
+        Update: {
+          apns_id?: string | null
+          attempt_count?: number
+          binding_id?: string
+          created_at?: string
+          device_revision?: number
+          error_code?: string | null
+          expires_at?: string
+          family_id?: string | null
+          id?: string
+          kind?: string
+          lease_expires_at?: string | null
+          lease_token?: string | null
+          next_attempt_at?: string
+          recipient_user_id?: string
+          status?: string
+          timesheet_id?: string | null
+          updated_at?: string
+          version_key?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_notification_outbox_binding_id_fkey"
+            columns: ["binding_id"]
+            isOneToOne: false
+            referencedRelation: "ios_push_devices"
+            referencedColumns: ["binding_id"]
+          },
+          {
+            foreignKeyName: "push_notification_outbox_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "push_notification_outbox_timesheet_id_fkey"
+            columns: ["timesheet_id"]
+            isOneToOne: false
+            referencedRelation: "timesheets"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       schedule_publish_qa_gates: {
         Row: {
@@ -3283,7 +3427,10 @@ export type Database = {
       has_family_access: { Args: { _family_id: string }; Returns: boolean }
       ios_push_device_deliverable: {
         Args: {
-          d: Database["public"]["CompositeTypes"]["ios_push_devices"]
+          d: Omit<
+            Database["public"]["Tables"]["ios_push_devices"]["Row"],
+            Database["public"]["Tables"]["ios_push_devices"]["ComputedFields"]
+          >
         }
         Returns: boolean
       }
@@ -3608,21 +3755,7 @@ export type Database = {
       member_role: "parent" | "child" | "caregiver" | "other"
     }
     CompositeTypes: {
-      ios_push_devices: {
-        binding_id: string | null
-        environment: string | null
-        family_id: string | null
-        last_error_code: string | null
-        last_seen_at: string | null
-        registered_at: string | null
-        revision: number | null
-        revoked_at: string | null
-        session_id: string | null
-        token_ciphertext: string | null
-        token_hmac: string | null
-        topic: string | null
-        user_id: string | null
-      }
+      [_ in never]: never
     }
   }
 }
