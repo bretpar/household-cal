@@ -35,8 +35,18 @@ Keep `IOS_PUSH_REGISTRATION_ENABLED=false` and `IOS_PUSH_ENABLED=false`. No 0105
 
 - `sandbox_exec` has direct SELECT and INSERT on both tables and bypasses RLS. Neither table has additional column grants. The role has no push RPC execution rights.
 - `anon` and `authenticated` have no effective table, column or push function access. `service_role` retains schema usage, both tables’ CRUD rights and execution rights on all nine functions.
-- Ask Lovable support for a supported, auditable revocation limited to these two tables. Do not alter default privileges, role memberships or RLS. Do not use untracked DDL or replay 0104.
-- Before lifting the hold, verify the table ACLs and effective privileges with `has_table_privilege`, `has_any_column_privilege`, `pg_has_role` and `has_function_privilege`. Check inherited and assumable roles. Require zero access for the reserved and client roles, intact service rights, restrictive policies and empty tables. Repeat after a normal Lovable synchronization to detect re-grants. Keep activation on hold if the platform requires or restores the grants.
+
+### Proposed 0105 (unapplied)
+
+Lovable's stated tracked migration rules permit custom schemas. Approval for backward-incompatible migrations is checked at submission. The private schema is absent today. Current default grants are schema-specific and the catalog shows no trigger extending them to custom schemas. Future platform provisioning remains unverified.
+
+A schema move retains the original ACLs. The candidate instead locks both tables, fails on any row (including tombstones), recreates only these two tables in `ofc_push_private` and rejects unexpected direct grants. It preserves the helper's public argument as a standalone composite without storage. All nine public functions keep their signatures. The server uses the public RPCs and needs no private Data API client.
+
+1. Keep both gates off. Before a separately authorized application, confirm a recoverable backup, the unchanged 0104 ledger and functions, empty tables, no new dependencies, no conflicting schema or journal number, and unchanged role memberships and defaults. Stop on drift.
+2. Submit only `drizzle/unapplied/0105_ios_push_private.sql` through Lovable's tracked workflow. SHA-256 is `6fcb3dc32e1e643928b5197d73999d96c12649c0157c088c017c57a207024197`. Review the two restricted table drops and helper replacement. Let Lovable manage one transaction, journal, snapshot and type regeneration. If refused, stop. Never run this through the SQL console or change role defaults.
+3. Verify exactly one matching ledger and journal entry, compare the tracked SQL with the candidate, then remove the staged copy. Check regenerated types against the prepared public composite and RPCs. Require no public storage relations, both private tables empty with RLS and restrictive policies, and nine security-definer functions with pinned search paths.
+4. Run `docs/ios-push-private-check.sql` separately as a read-only catalog check. Require four rows. Only service_role should have usage, two readable and writable tables, CRUD on both and nine RPCs. All other results must be false or zero. Confirm the Data API still rejects `Accept-Profile: ofc_push_private` on GET /rest/v1/ with HTTP 406 PGRST106 and exposes only public and graphql_public.
+5. Repeat step 4 after normal Lovable synchronization and reprovisioning. Any missing evidence, restored access or new exposure keeps activation on HOLD. Registration QA requires a separate decision. Keep delivery disabled.
 
 ## Server functions (`src/lib/ios-push.functions.ts`)
 

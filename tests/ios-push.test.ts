@@ -11,6 +11,9 @@ import {
 
 // iOS push backend: tracked SQL run in an isolated in-memory database, APNs mocked.
 const migrationSql = readFileSync(new URL("../drizzle/migrations/0104_ios_push_phase2.sql", import.meta.url), "utf8");
+const candidate = "0105_ios_push_private.sql";
+const tracked = new URL("../drizzle/migrations/" + candidate, import.meta.url);
+const privateSql = readFileSync(existsSync(tracked) ? tracked : new URL("../drizzle/unapplied/" + candidate, import.meta.url), "utf8");
 const fixtureSql = readFileSync(new URL("./fixtures/ios-push-schema.sql", import.meta.url), "utf8");
 const SET_RETURNING = new Set(["claim_ios_push_deliveries"]);
 
@@ -44,7 +47,10 @@ function makeDb() {
     rpcCalls.push(fn);
     const keys = Object.keys(args);
     try {
-      const res = await pg.query<Record<string, unknown>>(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as out`, keys.map(k => args[k]));
+      const res = await pg.transaction(async tx => {
+        await tx.exec("set local role service_role");
+        return tx.query<Record<string, unknown>>(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as out`, keys.map(k => args[k]));
+      });
       return { data: SET_RETURNING.has(fn) ? res.rows.map(r => r["out"]) : res.rows[0]?.["out"] ?? null, error: null };
     } catch (e) {
       return { data: null, error: { message: (e as Error).message } };
@@ -108,7 +114,13 @@ const submittedEvent = async (h: H) => {
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec(fixtureSql);
+  // Mirror current public defaults in the disposable database only.
+  await pg.exec(`create role sandbox_exec bypassrls;
+    alter role service_role bypassrls;
+    alter default privileges in schema public grant select, insert on tables to sandbox_exec;`);
   await pg.exec(migrationSql);
+  await pg.transaction(tx => tx.exec(privateSql));
+  await pg.exec("set search_path = ofc_push_private, public");
   const pair = await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const der = Buffer.from(await webcrypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
   p8 = `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g)!.join("\n")}\n-----END PRIVATE KEY-----`;
@@ -223,7 +235,7 @@ describe("registration", () => {
       _family: a.family, _kind: event.kind, _version_key: event.versionKey, _recipient: a.owner.userId, _timesheet: a.sheet,
     });
     expect(queued.data).toBe(1);
-    const snapshot = () => one(`select to_jsonb(d) as device, public.ios_push_device_deliverable(d) as eligible,
+    const snapshot = () => one(`select to_jsonb(d) as device, public.ios_push_device_deliverable(ROW(d.*)::public.ios_push_devices) as eligible,
       (select jsonb_agg(to_jsonb(o)) from push_notification_outbox o where o.binding_id=d.binding_id) as queue
       from ios_push_devices d where d.binding_id=$1`, [bindingId]);
     const before = await snapshot();
@@ -645,11 +657,83 @@ describe("integrated registration and worker gates", () => {
   });
 
   it("checks actual table and RPC grants in the isolated schema", async () => {
-    for (const role of ["anon", "authenticated"]) {
+    for (const role of ["anon", "authenticated", "sandbox_exec"]) {
       expect((await one(`select count(*)::int as n from pg_proc where pronamespace='public'::regnamespace and proname like '%ios_push%' and has_function_privilege($1::name, oid, 'EXECUTE')`, [role])).n).toBe(0);
       for (const table of ["ios_push_devices", "push_notification_outbox"]) {
         expect((await one("select has_table_privilege($1::name, $2::text, 'SELECT, INSERT, UPDATE, DELETE') as allowed", [role, table])).allowed).toBe(false);
       }
+    }
+  });
+});
+
+describe("private push storage", () => {
+  const audit = readFileSync(new URL("../docs/ios-push-private-check.sql", import.meta.url), "utf8");
+  const denied = ["anon", "authenticated", "sandbox_exec"];
+  const tables = ["ios_push_devices", "push_notification_outbox"];
+
+  it("keeps the public signature without exposing storage and checks effective privileges", async () => {
+    expect(privateSql).not.toMatch(/sandbox_exec/i);
+    expect(await one(`select count(*)::int as n from pg_class where relnamespace='public'::regnamespace
+      and relname in ('ios_push_devices','push_notification_outbox') and relkind <> 'c'`)).toEqual({ n: 0 });
+    expect(await one(`select count(*)::int as n from pg_class where relnamespace='ofc_push_private'::regnamespace
+      and relkind='r' and relrowsecurity`)).toEqual({ n: 2 });
+    expect((await pg.query(audit)).rows).toEqual([
+      ...denied.map(rolname => ({ rolname, usage: false, can_create: false, readable: 0, writable: 0, crud: 0, rpc: 0 })),
+      { rolname: "service_role", usage: true, can_create: false, readable: 2, writable: 2, crud: 2, rpc: 9 },
+    ]);
+    for (const role of [...denied, "service_role"]) {
+      for (const table of tables) {
+        for (const sql of [`select * from ofc_push_private.${table} limit 0`,
+          `insert into ofc_push_private.${table} (binding_id) select gen_random_uuid() where false`]) {
+          const result = pg.transaction(async tx => {
+            await tx.exec(`set local role ${role}`);
+            await tx.exec(sql);
+          });
+          if (role === "service_role") await result;
+          else await expect(result).rejects.toMatchObject({ code: "42501" });
+        }
+      }
+    }
+  });
+
+  it("detects inherited and assumable column grants even without schema usage", async () => {
+    await pg.transaction(async tx => {
+      await tx.exec(`create role indirect;
+        grant select(binding_id), insert(binding_id) on ofc_push_private.ios_push_devices to indirect;
+        grant indirect to anon with inherit true, set false;
+        grant indirect to authenticated with inherit false, set true;`);
+      expect((await tx.query(audit)).rows.slice(0, 2)).toMatchObject([
+        { rolname: "anon", readable: 1, writable: 1 },
+        { rolname: "authenticated", readable: 1, writable: 1 },
+      ]);
+      await tx.rollback();
+    });
+  });
+
+  it("rolls back on nonempty storage, unexpected dependencies or new default grants", async () => {
+    const isolated = new PGlite();
+    try {
+      await isolated.exec(fixtureSql);
+      await isolated.exec(migrationSql);
+      for (const [setup, message] of [
+        [`insert into auth.users values (gen_random_uuid());
+          insert into public.ios_push_devices(binding_id,user_id,session_id,revoked_at)
+          select gen_random_uuid(),id,gen_random_uuid(),now() from auth.users`, /must both be empty/],
+        ["create view public.dependent as select binding_id from public.ios_push_devices", /depend on it/],
+        ["create role extra_reader; alter default privileges grant select on tables to extra_reader", /Unexpected APNs privileges/],
+      ] as const) {
+        await expect(isolated.transaction(async tx => {
+          await tx.exec(setup);
+          await tx.exec(privateSql);
+        })).rejects.toThrow(message);
+        expect((await isolated.query(`select to_regnamespace('ofc_push_private') is null
+          and to_regclass('public.ios_push_devices') is not null
+          and to_regclass('public.push_notification_outbox') is not null
+          and to_regprocedure('public.ios_push_device_deliverable(public.ios_push_devices)') is not null as intact`)).rows)
+          .toEqual([{ intact: true }]);
+      }
+    } finally {
+      await isolated.close();
     }
   });
 });
