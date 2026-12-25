@@ -182,7 +182,6 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
     _hmac: await pushTokenHmac(input.environment, input.token, config.hmacKey),
   });
   if (error) throw rpcFailure(error.message);
-  if (data?.conflict === true) throw new PushError("conflict");
   const revision = Number((data as { revision?: unknown } | null)?.revision);
   if (!Number.isSafeInteger(revision)) throw new PushError("retryable");
   return { bindingId: input.bindingId, revision };

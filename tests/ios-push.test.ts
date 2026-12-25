@@ -215,10 +215,26 @@ describe("registration", () => {
     const a = await household(), b = await household();
     const bindingId = randomUUID(), shared = token();
     await reg(a.owner, a.family, { bindingId, token: shared });
-    const before = await device(bindingId);
+    const db = makeDb();
+    const event = await submittedEvent(a);
+    const queued = await db.rpc("enqueue_ios_push", {
+      _family: a.family, _kind: event.kind, _version_key: event.versionKey, _recipient: a.owner.userId, _timesheet: a.sheet,
+    });
+    expect(queued.data).toBe(1);
+    const snapshot = () => one(`select to_jsonb(d) as device, public.ios_push_device_deliverable(d) as eligible,
+      (select jsonb_agg(to_jsonb(o)) from push_notification_outbox o where o.binding_id=d.binding_id) as queue
+      from ios_push_devices d where d.binding_id=$1`, [bindingId]);
+    const before = await snapshot();
+    expect(before.eligible).toBe(true);
+    expect(before.queue[0].status).toBe("pending");
+    const rejectedBinding = randomUUID();
     expect(await code(reg(b.owner, b.family, { bindingId }))).toBe("conflict");
-    expect(await code(reg(b.owner, b.family, { token: shared }))).toBe("conflict");
-    expect(await device(bindingId)).toMatchObject({ user_id: before.user_id, last_error_code: "account_conflict" });
+    expect(await code(reg(b.owner, b.family, { bindingId: rejectedBinding, token: shared }))).toBe("conflict");
+    expect(await device(rejectedBinding)).toBeUndefined();
+    expect(await snapshot()).toEqual(before);
+    const renewed = await reg(a.owner, a.family, { bindingId, token: shared });
+    expect(renewed).toEqual({ bindingId, revision: 1 });
+    expect(await snapshot()).toMatchObject({ eligible: true, queue: before.queue });
     // Another session of the same account needs its own opt-in; the environment is fixed per binding.
     const session2 = randomUUID();
     await pg.query("insert into auth.sessions(id,user_id) values ($1,$2)", [session2, a.owner.userId]);

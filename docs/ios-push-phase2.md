@@ -19,7 +19,7 @@ With registration off, the authenticated environment preflight returns null. No 
 
 ## Unapplied database change
 
-Use only the integrated `drizzle/unapplied/ios_push_phase2.sql`, SHA-256 `4dabbd2e9e05ffcebe73e440e6db0b874bd0341d303937914a96050eb7019260`. It is deliberately outside the migration journal. Do not also apply the earlier Phase 2 copy.
+Use only the integrated `drizzle/unapplied/ios_push_phase2.sql`, SHA-256 `843d5e69ebee89200161abdc0f99b71176fe022de8b1aad15bf155456842b08b`. It is deliberately outside the migration journal. Do not also apply the earlier Phase 2 copy.
 
 1. Obtain separate database authorization, verify the target project and backup, and leave both flags off. Rehearse first on an isolated Supabase clone with matching schema. Confirm neither table nor any of the nine new function signatures already exists. Stop on drift or partial application.
 2. Verify `auth.users`, `auth.sessions(id,user_id,not_after)`, `public.session_trusted()`, `public.session_trusted_for(uuid,text)`, `public.account_deletion_blocked(uuid)`, and the app's families, family_users, family_members, babysitter_access_profiles, caregiver_workspaces, timesheets and timesheet_settings schemas. The migration owner must be trusted and able to read the Auth and app tables under RLS. Check that the service role is server-only.
@@ -32,6 +32,8 @@ Use only the integrated `drizzle/unapplied/ios_push_phase2.sql`, SHA-256 `4dabbd
 - `iosPushRegistrationEnvironment() -> "sandbox" | "production" | null` uses the same verified-account middleware.
 - `registerIosPush({ bindingId, environment, token, familyId }) -> { bindingId, revision }`
 - `revokeIosPush({ bindingId }) -> { ok: true }` (works even while delivery is off)
+
+A conflicting token claim from another account aborts the transaction. The original binding, token, revision, eligibility and pending deliveries stay intact. There is no cross-account transfer or quarantine path.
 
 Unknown fields are rejected. Errors are generic messages: `Invalid request`, `Not allowed`, `Please sign in again`, `This device registration can't be used` (conflict: never retry with the same binding ID), `Try again later` (retryable; also returned while push is off or the hourly registration cap is reached).
 

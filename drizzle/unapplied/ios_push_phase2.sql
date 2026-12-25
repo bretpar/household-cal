@@ -74,7 +74,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND coalesce(public.session_trusted_for(d.user_id, d.session_id::text) = 'trusted', false)
     AND EXISTS (SELECT 1 FROM auth.sessions s WHERE s.id = d.session_id AND s.user_id = d.user_id
                 AND (s.not_after IS NULL OR s.not_after > now()))
-    AND d.last_error_code IS DISTINCT FROM 'account_conflict'
     AND NOT COALESCE(public.account_deletion_blocked(d.user_id), true)
     AND CASE WHEN d.family_id IS NULL
           THEN EXISTS (SELECT 1 FROM public.caregiver_workspaces w WHERE w.user_id = d.user_id)
@@ -118,7 +117,7 @@ BEGIN
 
   SELECT * INTO d FROM public.ios_push_devices WHERE binding_id = _binding FOR UPDATE;
   -- Another account, another session, another environment or a tombstone: refuse, change nothing.
-  IF d.binding_id IS NOT NULL AND (d.user_id <> _user OR d.session_id <> _session OR d.revoked_at IS NOT NULL OR d.environment <> _environment OR d.last_error_code = 'account_conflict') THEN
+  IF d.binding_id IS NOT NULL AND (d.user_id <> _user OR d.session_id <> _session OR d.revoked_at IS NOT NULL OR d.environment <> _environment) THEN
     RAISE EXCEPTION 'push_conflict';
   END IF;
 
@@ -127,12 +126,9 @@ BEGIN
   FOR UPDATE;
   IF o.binding_id IS NOT NULL THEN
     -- A device never moves between accounts; the same account replaces its own older opt-in.
-    IF o.user_id <> _user THEN
-      -- Commit the quarantine. Raising here would roll back the safety fence.
-      UPDATE public.ios_push_devices SET last_error_code = 'account_conflict', revision = revision + 1
-      WHERE binding_id = o.binding_id AND last_error_code IS DISTINCT FROM 'account_conflict';
-      RETURN jsonb_build_object('conflict', true);
-    END IF;
+    -- A matching token does not prove ownership. Abort the entire claim without
+    -- changing the incumbent device, its lease, or any in-flight deliveries.
+    IF o.user_id <> _user THEN RAISE EXCEPTION 'push_conflict'; END IF;
     PERFORM public.ios_push_retire(o.binding_id, 'superseded');
   END IF;
 
@@ -282,9 +278,6 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE d public.ios_push_devices; n integer := 0;
 BEGIN
   FOR d IN SELECT * FROM public.ios_push_devices WHERE revoked_at IS NULL FOR UPDATE SKIP LOCKED LOOP
-    IF d.last_error_code = 'account_conflict' AND d.last_seen_at > now() - interval '30 days'
-       AND public.session_trusted_for(d.user_id, d.session_id::text) = 'trusted'
-       AND NOT public.account_deletion_blocked(d.user_id) THEN CONTINUE; END IF;
     IF NOT public.ios_push_device_deliverable(d) THEN
       PERFORM public.ios_push_retire(d.binding_id, CASE WHEN d.last_seen_at <= now() - interval '30 days' THEN 'lease_expired' ELSE 'access_lost' END);
       n := n + 1;
