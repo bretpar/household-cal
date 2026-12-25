@@ -1,6 +1,6 @@
 # iOS push integration and release gates
 
-This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Source only. The staged SQL is unapplied. Registration and delivery default off. Do not enable production delivery as part of registration QA.
+This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Migration 0104 is applied to the shared database. Registration and delivery default off. Do not enable production delivery as part of registration QA.
 
 ## Server-only configuration
 
@@ -23,15 +23,20 @@ QA mode blocks enqueue, claims and provider requests even if the delivery flag i
 
 With registration off, the authenticated environment preflight returns null. No token is uploaded or registered. With registration alone, device leases can be renewed or retired, with no enqueue, claims or provider requests. Revocation remains available independently. Clearing native consent does not wait for the server. Registration alone does not require an Apple provider key. The web switch reflects device consent, not a backend acknowledgement.
 
-## Unapplied database change
+## Applied migration 0104
 
-Use only the integrated `drizzle/unapplied/ios_push_phase2.sql`, SHA-256 `843d5e69ebee89200161abdc0f99b71176fe022de8b1aad15bf155456842b08b`. It is deliberately outside the migration journal. Do not also apply the earlier Phase 2 copy.
+The shared database already has `drizzle/migrations/0104_ios_push_phase2.sql`. Do not replay it, edit it or recreate a staged copy. Use a new tracked migration for any subsequent change.
 
-1. Obtain separate database authorization, verify the target project and backup, and leave both flags off. Rehearse first on an isolated Supabase clone with matching schema. Confirm neither table nor any of the nine new function signatures already exists. Stop on drift or partial application.
-2. Verify `auth.users`, `auth.sessions(id,user_id,not_after)`, `public.session_trusted()`, `public.session_trusted_for(uuid,text)`, `public.account_deletion_blocked(uuid)`, and the app's families, family_users, family_members, babysitter_access_profiles, caregiver_workspaces, timesheets and timesheet_settings schemas. The migration owner must be trusted and able to read the Auth and app tables under RLS. Check that the service role is server-only.
-3. After approval, use a secure database connection profile for the confirmed target. Run the file once, atomically, from the repository root. For example, use `psql -X --set ON_ERROR_STOP=1 --single-transaction --dbname='service=ofc_isolated_qa' --file=drizzle/unapplied/ios_push_phase2.sql` only after configuring that local profile. Record the applied checksum. Do not add a duplicate automatic migration.
-4. Before committing a rehearsal, or immediately after the isolated application, check both tables have RLS and no direct anon/authenticated grants. Check that PUBLIC, anon and authenticated cannot execute any new RPC, service_role can execute them, and both tables start empty. Confirm PostgREST sees the signatures. Use disposable credentials to check session expiry and privilege denial. Do not select token material into reports.
-5. On error keep both flags off, roll back the transaction and investigate. After a committed application, disable both flags and retain tombstones for investigation. Do not drop tables or replay the file as a rollback.
+The journal and production ledger match at timestamp `1798235456496` with one entry for SHA-256 `843d5e69ebee89200161abdc0f99b71176fe022de8b1aad15bf155456842b08b`. Both tables, their restrictive policies and nine functions were created in the ledger transaction.
+
+### Privilege hold before registration QA
+
+Keep `IOS_PUSH_REGISTRATION_ENABLED=false` and `IOS_PUSH_ENABLED=false`. No 0105 permission migration has been applied. Lovable’s tracked migration workflow forbids naming its reserved `sandbox_exec` role, including in a table-specific revocation. The two platform default grants remain effective. No automatic re-grant check was possible.
+
+- `sandbox_exec` has direct SELECT and INSERT on both tables and bypasses RLS. Neither table has additional column grants. The role has no push RPC execution rights.
+- `anon` and `authenticated` have no effective table, column or push function access. `service_role` retains schema usage, both tables’ CRUD rights and execution rights on all nine functions.
+- Ask Lovable support for a supported, auditable revocation limited to these two tables. Do not alter default privileges, role memberships or RLS. Do not use untracked DDL or replay 0104.
+- Before lifting the hold, verify the table ACLs and effective privileges with `has_table_privilege`, `has_any_column_privilege`, `pg_has_role` and `has_function_privilege`. Check inherited and assumable roles. Require zero access for the reserved and client roles, intact service rights, restrictive policies and empty tables. Repeat after a normal Lovable synchronization to detect re-grants. Keep activation on hold if the platform requires or restores the grants.
 
 ## Server functions (`src/lib/ios-push.functions.ts`)
 

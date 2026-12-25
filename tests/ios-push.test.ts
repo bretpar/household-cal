@@ -1,5 +1,5 @@
-import { readFileSync, existsSync, readdirSync } from "node:fs";
-import { randomUUID, randomBytes, webcrypto } from "node:crypto";
+import { readFileSync, existsSync } from "node:fs";
+import { createHash, randomUUID, randomBytes, webcrypto } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -9,8 +9,8 @@ import {
   pushTimesheetEvent, registerIosPushDevice, registrationEnvironmentFor, resetApnsProviderTokenCache, revokeIosPushDevice, type PushDeps,
 } from "@/lib/ios-push.server";
 
-// iOS push backend: staged (unapplied) SQL run in an isolated in-memory database, APNs mocked.
-const stagedSql = readFileSync(new URL("../drizzle/unapplied/ios_push_phase2.sql", import.meta.url), "utf8");
+// iOS push backend: tracked SQL run in an isolated in-memory database, APNs mocked.
+const migrationSql = readFileSync(new URL("../drizzle/migrations/0104_ios_push_phase2.sql", import.meta.url), "utf8");
 const fixtureSql = readFileSync(new URL("./fixtures/ios-push-schema.sql", import.meta.url), "utf8");
 const SET_RETURNING = new Set(["claim_ios_push_deliveries"]);
 
@@ -108,7 +108,7 @@ const submittedEvent = async (h: H) => {
 beforeAll(async () => {
   pg = new PGlite();
   await pg.exec(fixtureSql);
-  await pg.exec(stagedSql);
+  await pg.exec(migrationSql);
   const pair = await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const der = Buffer.from(await webcrypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
   p8 = `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g)!.join("\n")}\n-----END PRIVATE KEY-----`;
@@ -482,20 +482,23 @@ describe("provider token and isolation", () => {
   });
 
   it("keeps both tables and every function away from app users", () => {
-    expect(stagedSql).toContain("REVOKE ALL ON public.ios_push_devices FROM PUBLIC, anon, authenticated;");
-    expect(stagedSql).toContain("REVOKE ALL ON public.push_notification_outbox FROM PUBLIC, anon, authenticated;");
-    const created = [...stagedSql.matchAll(/CREATE FUNCTION public\.(\w+)/g)].map(m => m[1]!);
+    expect(migrationSql).toContain("REVOKE ALL ON public.ios_push_devices FROM PUBLIC, anon, authenticated;");
+    expect(migrationSql).toContain("REVOKE ALL ON public.push_notification_outbox FROM PUBLIC, anon, authenticated;");
+    const created = [...migrationSql.matchAll(/CREATE FUNCTION public\.(\w+)/g)].map(m => m[1]!);
     expect(created.length).toBe(9);
     for (const fn of created) {
-      expect(stagedSql).toMatch(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(.*\\) FROM PUBLIC, anon, authenticated;`));
-      expect(stagedSql).not.toMatch(new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${fn}\\(.*\\) TO .*(anon|authenticated)`));
+      expect(migrationSql).toMatch(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(.*\\) FROM PUBLIC, anon, authenticated;`));
+      expect(migrationSql).not.toMatch(new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${fn}\\(.*\\) TO .*(anon|authenticated)`));
     }
-    expect(stagedSql.match(/ENABLE ROW LEVEL SECURITY/g)).toHaveLength(2);
+    expect(migrationSql.match(/ENABLE ROW LEVEL SECURITY/g)).toHaveLength(2);
   });
 
-  it("stays unapplied and independent of the native Phase 1 files", () => {
-    expect(readdirSync(new URL("../drizzle/migrations/", import.meta.url)).some(f => /ios_push|push_notification/.test(f))).toBe(false);
-    expect(readFileSync(new URL("../drizzle/migrations/meta/_journal.json", import.meta.url), "utf8")).not.toMatch(/push/);
+  it("tracks the reviewed SQL once and keeps the backend independent of native files", () => {
+    const journal = JSON.parse(readFileSync(new URL("../drizzle/migrations/meta/_journal.json", import.meta.url), "utf8"));
+    const matches = journal.entries.filter((entry: { tag: string }) => entry.tag.endsWith("_ios_push_phase2"));
+    expect(matches).toEqual([expect.objectContaining({ idx: 104, tag: "0104_ios_push_phase2", when: 1798235456496 })]);
+    expect(createHash("sha256").update(migrationSql).digest("hex")).toBe("843d5e69ebee89200161abdc0f99b71176fe022de8b1aad15bf155456842b08b");
+    expect(existsSync(new URL("../drizzle/unapplied/ios_push_phase2.sql", import.meta.url))).toBe(false);
     expect(existsSync(new URL("../src/lib/native-push.ts", import.meta.url))).toBe(true);
     for (const f of ["ios-push.ts", "ios-push.server.ts", "ios-push.functions.ts", "timesheet-notify.server.ts"]) {
       expect(readFileSync(new URL(`../src/lib/${f}`, import.meta.url), "utf8")).not.toContain("native-push");
@@ -641,7 +644,7 @@ describe("integrated registration and worker gates", () => {
     expect(mock.sent).toHaveLength(0);
   });
 
-  it("checks actual table and RPC grants in the staged schema", async () => {
+  it("checks actual table and RPC grants in the isolated schema", async () => {
     for (const role of ["anon", "authenticated"]) {
       expect((await one(`select count(*)::int as n from pg_proc where pronamespace='public'::regnamespace and proname like '%ios_push%' and has_function_privilege($1::name, oid, 'EXECUTE')`, [role])).n).toBe(0);
       for (const table of ["ios_push_devices", "push_notification_outbox"]) {
