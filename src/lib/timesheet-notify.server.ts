@@ -59,6 +59,15 @@ export function leaveEmailTotals(entries: LeaveTotalsEntry[]): { sickHours?: str
 const totalHours = (entries: { actual_start: string; actual_end: string; schedule_conflict_at?: string | null; schedule_conflict_reason?: string | null }[]) =>
   formatHours(countedNotificationEntries(entries).reduce((n, e) => n + hoursBetween(e.actual_start, e.actual_end), 0));
 
+/** iOS push for the same timesheet moment. Independent of the email claim; a no-op while push is off. */
+async function pushFor(kind: "ready" | "reminder" | "submitted" | "correction" | "approved", versionKey: string, t: { id: string; family_id: string; family_member_id: string }) {
+  const { pushTimesheetEvent } = await import("@/lib/ios-push.server");
+  await pushTimesheetEvent({ kind, versionKey, timesheet: { id: t.id, family_id: t.family_id, family_member_id: t.family_member_id } });
+}
+async function pushEnabled() {
+  return (await import("@/lib/ios-push.server")).iosPushConfig() !== null;
+}
+
 async function emailForUser(admin: AnyDb, userId: string): Promise<string | null> {
   const { data } = await (admin as any).auth.admin.getUserById(userId);
   return (data?.user?.email as string | undefined) ?? null;
@@ -131,6 +140,7 @@ export async function notifyTimesheetSubmitted(timesheetId: string) {
     if (!t || t.status !== "submitted") return;
     const settings = await loadNotifySettings(admin, t.family_id);
     if (!settings.notify_owner_submit) return;
+    await pushFor("submitted", `${t.id}:${t.submitted_at}`, t);
     for (const email of await ownerEmails(admin, t.family_id)) {
       await claimAndSend(
         admin,
@@ -157,6 +167,7 @@ export async function notifyTimesheetReviewed(timesheetId: string) {
     const settings = await loadNotifySettings(admin, t.family_id);
     const isApproved = t.status === "approved";
     if (isApproved ? !settings.notify_approved : t.status !== "needs_correction" || !settings.notify_correction) return;
+    await pushFor(isApproved ? "approved" : "correction", `${t.id}:${t.reviewed_at}`, t);
     const who = await caregiverRecipient(admin, t.family_id, t.family_member_id);
     if (!who?.optedIn) return;
     await claimAndSend(
@@ -202,6 +213,7 @@ export async function runTimesheetNotifications(now = new Date()) {
   let ready = 0;
   let reminders = 0;
   const failures: string[] = [];
+  const pushOn = await pushEnabled();
 
   const { data: links, error } = await admin
     .from("family_users")
@@ -218,12 +230,15 @@ export async function runTimesheetNotifications(now = new Date()) {
       const settings = await loadNotifySettings(admin, l.family_id);
       if (!settings.notify_ready) continue;
       const who = await caregiverRecipient(admin, l.family_id, l.family_member_id);
-      if (!who?.optedIn) continue;
+      // Email opt-out only skips the email; with push off this is the original early exit.
+      if (!who?.optedIn && !pushOn) continue;
       // offset -1 = the most recently ended pay period; creates/refreshes the draft.
       const { sheet, timeZone } = await ensureTimesheet(admin, l.family_id, l.family_member_id, -1);
       if (sheet.status !== "draft") continue;
       const entries = countedNotificationEntries(await loadEntries(admin, sheet.id, timeZone));
       if (entries.length === 0) continue;
+      if (pushOn) await pushFor("ready", sheet.id, { id: sheet.id, family_id: l.family_id, family_member_id: l.family_member_id });
+      if (!who?.optedIn) continue;
       const scheduled = entries.reduce(
         (n: number, e: any) => n + (e.scheduled_start && e.scheduled_end ? hoursBetween(e.scheduled_start, e.scheduled_end) : 0), 0,
       );
@@ -260,6 +275,7 @@ export async function runTimesheetNotifications(now = new Date()) {
       if (n.kind === "correction" && n.version_key !== `${t.id}:${t.reviewed_at}`) continue;
       const settings = await loadNotifySettings(admin, n.family_id);
       if (!settings.notify_reminder) continue;
+      if (pushOn) await pushFor("reminder", `${n.kind}:${n.version_key}`, t);
       const who = await caregiverRecipient(admin, n.family_id, t.family_member_id);
       if (!who?.optedIn) continue;
       const sent = await claimAndSend(
@@ -274,6 +290,7 @@ export async function runTimesheetNotifications(now = new Date()) {
     }
   }
 
+  if (pushOn) await (await import("@/lib/ios-push.server")).maintainIosPush();
   if (failures.length) throw new Error(`${failures.length} timesheet notification(s) failed: ${failures[0]}`);
   return { ready, reminders };
 }
