@@ -65,7 +65,8 @@ async function pushFor(kind: "ready" | "reminder" | "submitted" | "correction" |
   await pushTimesheetEvent({ kind, versionKey, timesheet: { id: t.id, family_id: t.family_id, family_member_id: t.family_member_id } });
 }
 async function pushEnabled() {
-  return (await import("@/lib/ios-push.server")).iosPushConfig() !== null;
+  const config = (await import("@/lib/ios-push.server")).iosPushConfig();
+  return !!config && !config.sandbox; // Scheduled ready/reminder work stays out of controlled QA.
 }
 
 async function emailForUser(admin: AnyDb, userId: string): Promise<string | null> {

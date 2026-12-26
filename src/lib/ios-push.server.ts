@@ -5,6 +5,7 @@
  * Device tokens are stored AES-GCM encrypted with a separate keyed HMAC for lookup; they
  * are never logged or returned. All database work goes through service-only functions.
  */
+import { sandboxPolicy, sandboxRecipient, type SandboxPolicy } from "./ios-push-sandbox.server";
 import { postSandboxPushFetch } from "./ios-push-fetch.server";
 import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
 import { hasFeature } from "@/lib/features";
@@ -41,6 +42,7 @@ export class PushError extends Error {
 /* ------------------------------------------------------------------ config */
 
 export interface PushConfig {
+  sandbox: SandboxPolicy | null;
   transport: "node-http2" | "cloudflare-fetch";
   teamId: string;
   keyId: string;
@@ -69,11 +71,18 @@ function iosRegistrationConfig(env: Env = process.env) {
   const mode = env["IOS_PUSH_REGISTRATION_MODE"];
   const raw = env["IOS_PUSH_QA_USER_IDS"];
   let allowed: Set<string> | undefined;
-  if (mode === "qa") {
+  const sandbox = sandboxPolicy(env);
+  if (mode === "sandbox_qa") {
+    if (!sandbox) return null;
+    allowed = new Set(Object.values(sandbox.devices).map(d => d.user));
+  } else if (mode === "qa") {
+    if (env["APNS_ENVIRONMENT"] !== "sandbox") return null;
     const ids = raw?.split(",").map(id => id.trim().toLowerCase());
     if (!ids || !ids.every(id => QA_UUID.test(id))) return null;
     allowed = new Set(ids);
-  } else if (mode !== "live" || raw !== undefined || env["IOS_PUSH_ENABLED"] !== "true") {
+  } else if (mode !== "live" || raw !== undefined || env["IOS_PUSH_ENABLED"] !== "true" ||
+      env["IOS_PUSH_QA_HOUSEHOLD_IDS"] !== undefined || env["IOS_PUSH_QA_BINDINGS"] !== undefined ||
+      ![undefined, "false"].includes(env["IOS_PUSH_SANDBOX_QA_ENABLED"])) {
     // Never interpret a missing mode or a leftover QA list as unrestricted access.
     return null;
   }
@@ -83,7 +92,7 @@ function iosRegistrationConfig(env: Env = process.env) {
   if (environment !== "sandbox" && environment !== "production") return null;
   if (!encryptionKey || encryptionKey.length !== 32 || !hmacKey || hmacKey.length < 32) return null;
   if (hmacKey.length === encryptionKey.length && encryptionKey.every((v, i) => hmacKey[i] === v)) return null;
-  return { mode, allowed, environment, encryptionKey, hmacKey } as const;
+  return { mode, sandbox, allowed, environment, encryptionKey, hmacKey } as const;
 }
 
 // Both handlers use only the user ID supplied by verified-account middleware.
@@ -98,10 +107,10 @@ export function registrationEnvironmentFor(userId: string, env: Env = process.en
 
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
   const registration = iosRegistrationConfig(env);
-  if (registration?.mode !== "live" || env["IOS_PUSH_ENABLED"] !== "true") return null;
+  if (!registration || (registration.mode !== "live" && !registration.sandbox)) return null;
   const transport = env["APNS_TRANSPORT"] ?? "node-http2";
   if (transport === "cloudflare-fetch") {
-    if (registration.environment !== "sandbox" || typeof globalThis.fetch !== "function" ||
+    if (!registration.sandbox || registration.environment !== "sandbox" || typeof globalThis.fetch !== "function" ||
         typeof globalThis.AbortSignal?.timeout !== "function") return null;
   } else if (transport !== "node-http2" || !supportsPushHttp2()) return null;
   const teamId = env["APNS_TEAM_ID"]?.trim() ?? "";
@@ -110,7 +119,7 @@ export function iosPushConfig(env: Env = process.env): PushConfig | null {
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId)) return null;
   if (!/^-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/.test(privateKeyP8)) return null;
   const { environment, encryptionKey, hmacKey } = registration;
-  return { transport, teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
+  return { sandbox: registration.sandbox, transport, teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
 }
 
 /* ------------------------------------------------------------------ crypto */
@@ -208,10 +217,15 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
   if (input.environment !== config.environment) throw new PushError("conflict");
   const db = await database(deps);
   await assertPushScope(db, caller.userId, input.familyId);
-  const { data, error } = await db.rpc("register_ios_push_device", {
+  // Never enroll or rotate an unapproved token during the delivery window.
+  const policy = config.sandbox;
+  if (policy && (policy.family !== input.familyId || policy.devices[input.bindingId]?.user !== caller.userId)) {
+    throw new PushError("forbidden");
+  }
+  const { data, error } = await db.rpc(policy ? "renew_ios_push_sandbox" : "register_ios_push_device", {
     _user: caller.userId, _session: caller.sessionId, _binding: input.bindingId, _environment: input.environment,
     _family: input.familyId,
-    _ciphertext: await encryptPushToken(input.token, config.encryptionKey),
+    ...(policy ? { _policy: policy } : { _ciphertext: await encryptPushToken(input.token, config.encryptionKey) }),
     _hmac: await pushTokenHmac(input.environment, input.token, config.hmacKey),
   });
   if (error) throw rpcFailure(error.message);
@@ -312,7 +326,7 @@ async function sendToApns(config: PushConfig, deviceToken: string, binding: stri
 /* --------------------------------------------------------------- delivery */
 
 interface Claim {
-  id: string; lease_token: string; binding_id: string; environment: string; token_ciphertext: string;
+  device_revision: number; id: string; lease_token: string; binding_id: string; environment: string; token_ciphertext: string;
   family_id: string | null; kind: IosPushKind; version_key: string; recipient_user_id: string;
   timesheet_id: string | null; attempt_count: number; expires_at: string;
 }
@@ -363,13 +377,18 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
   const config = iosPushConfig(deps.env);
   if (!config) return totals;
   try { await apnsProviderToken(config, (deps.now ?? Date.now)()); } catch { return totals; }
+  const policy = config.sandbox;
+  const stillAuthorized = () => !policy || JSON.stringify(iosPushConfig(deps.env)?.sandbox) === JSON.stringify(policy);
   const db = await database(deps);
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const random = deps.random ?? Math.random;
 
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
-    const { data, error } = await db.rpc("claim_ios_push_deliveries", { _limit: 25, _lease_seconds: 60 });
+    if (!stillAuthorized()) break;
+    const { data, error } = policy
+      ? await db.rpc("claim_ios_push_sandbox", { _policy: policy })
+      : await db.rpc("claim_ios_push_deliveries", { _limit: 25, _lease_seconds: 60 });
     if (error) throw new Error("push claim failed");
     const claims = (data ?? []) as Claim[];
     let waitMs = 0;
@@ -380,6 +399,13 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           _error_code: extra.code ?? null, _retry_at: extra.retryAt ?? null, _invalidated_at: extra.invalidatedAt ?? null,
         });
       try {
+        if (policy && (!sandboxRecipient(policy, claim.family_id, claim.kind, claim.recipient_user_id) ||
+            policy.devices[claim.binding_id]?.user !== claim.recipient_user_id ||
+            policy.devices[claim.binding_id]?.revision !== claim.device_revision ||
+            claim.environment !== "sandbox")) {
+          await finish("cancelled", { code: "sandbox_denied" });
+          continue;
+        }
         if (!(await timesheetPushStillEligible(db, claim))) {
           await finish("cancelled", { code: "no_longer_eligible" });
           continue;
@@ -392,8 +418,11 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
         }
         const token = await decryptPushToken(claim.token_ciphertext, config.encryptionKey);
         // A batch may sit behind other requests while the session, lease or device changes.
-        const live = await db.rpc("ios_push_lease_live", { _id: claim.id, _lease: claim.lease_token });
-        if (live.error || live.data !== true) {
+        const live = policy
+          ? await db.rpc("ios_push_sandbox_lease_live", { _policy: policy, _id: claim.id, _lease: claim.lease_token,
+              _binding: claim.binding_id, _revision: claim.device_revision, _recipient: claim.recipient_user_id })
+          : await db.rpc("ios_push_lease_live", { _id: claim.id, _lease: claim.lease_token });
+        if (live.error || live.data !== true || !stillAuthorized()) {
           await finish("cancelled", { code: "stale_binding" });
           continue;
         }
@@ -445,14 +474,19 @@ export async function pushTimesheetEvent(event: TimesheetPushEvent, deps: PushDe
   try {
     const config = iosPushConfig(deps.env);
     if (!config) return 0;
+    const policy = config.sandbox;
+    if (policy && (event.timesheet.family_id !== policy.family ||
+        (event.kind !== "submitted" && event.kind !== "approved"))) return 0;
     // A malformed or unusable signing key must not build a backlog.
     await apnsProviderToken(config, (deps.now ?? Date.now)());
     const db = await database(deps);
     let queued = 0;
     for (const userId of await recipientsFor(db, event)) {
+      if (policy && !sandboxRecipient(policy, event.timesheet.family_id, event.kind, userId)) continue;
       const claim = { family_id: event.timesheet.family_id, kind: event.kind, version_key: event.versionKey, recipient_user_id: userId, timesheet_id: event.timesheet.id };
       if (!(await timesheetPushStillEligible(db, claim))) continue;
-      const { data, error } = await db.rpc("enqueue_ios_push", {
+      const { data, error } = await db.rpc(policy ? "enqueue_ios_push_sandbox" : "enqueue_ios_push", {
+        ...(policy ? { _policy: policy } : {}),
         _family: event.timesheet.family_id, _kind: event.kind, _version_key: event.versionKey, _recipient: userId, _timesheet: event.timesheet.id,
       });
       if (!error) queued += Number(data ?? 0);

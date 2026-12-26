@@ -17,7 +17,7 @@ const candidate = "0105_ios_push_private.sql";
 const tracked = new URL("../drizzle/migrations/" + candidate, import.meta.url);
 const privateSql = readFileSync(existsSync(tracked) ? tracked : new URL("../drizzle/unapplied/" + candidate, import.meta.url), "utf8");
 const fixtureSql = readFileSync(new URL("./fixtures/ios-push-schema.sql", import.meta.url), "utf8");
-const SET_RETURNING = new Set(["claim_ios_push_deliveries"]);
+const SET_RETURNING = new Set(["claim_ios_push_deliveries", "claim_ios_push_sandbox"]);
 
 let pg: PGlite;
 let p8 = "";
@@ -31,7 +31,7 @@ function makeDb() {
     const run = async () => {
       const where = filters.map(([c], i) => `${c} = $${i + 1}`).join(" and ");
       try {
-        const res = await pg.query(`select ${columns} from ${table}${where ? ` where ${where}` : ""}`, filters.map(f => f[1]));
+        const res = await pg.query(`select ${columns.replace(/\b(submitted_at|reviewed_at)\b/g, "to_jsonb($1)#>>'{}' as $1")} from ${table}${where ? ` where ${where}` : ""}`, filters.map(f => f[1]));
         return { data: res.rows as any[], error: null };
       } catch (e) {
         return { data: null, error: { message: (e as Error).message } };
@@ -110,7 +110,7 @@ const outbox = async (binding: string) => (await pg.query<{ id: string; status: 
   "select id, status, error_code, attempt_count, apns_id from push_notification_outbox where binding_id=$1 order by created_at", [binding])).rows;
 const code = async (p: Promise<unknown>) => p.then(() => "ok", e => (e instanceof PushError ? e.code : `other:${(e as Error).message}`));
 const submittedEvent = async (h: H) => {
-  const t = await one<{ submitted_at: string }>("select submitted_at from timesheets where id=$1", [h.sheet]);
+  const t = await one<{ submitted_at: string }>("select to_jsonb(submitted_at)#>>'{}' as submitted_at from timesheets where id=$1", [h.sheet]);
   return { kind: "submitted" as const, versionKey: `${h.sheet}:${t.submitted_at}`, timesheet: { id: h.sheet, family_id: h.family, family_member_id: h.member } };
 };
 
@@ -332,7 +332,7 @@ describe("timesheet delivery", () => {
     await reg(h.caregiver, h.family, { bindingId: cg });
     await reg(h.owner, h.family, { bindingId: own });
     await pg.query("update timesheets set status='approved', reviewed_at=now() where id=$1", [h.sheet]);
-    const t = await one<{ reviewed_at: string }>("select reviewed_at from timesheets where id=$1", [h.sheet]);
+    const t = await one<{ reviewed_at: string }>("select to_jsonb(reviewed_at)#>>'{}' as reviewed_at from timesheets where id=$1", [h.sheet]);
     const mock = apns([{ status: 200 }]);
     const event = { kind: "approved" as const, versionKey: `${h.sheet}:${t.reviewed_at}`, timesheet: { id: h.sheet, family_id: h.family, family_member_id: h.member } };
     expect(await pushTimesheetEvent(event, deps({ fetch: mock.fetch }))).toBe(1);
@@ -741,9 +741,33 @@ describe("private push storage", () => {
   });
 });
 
+const sandboxEnv = (h: H, ownerBinding: string, caregiverBinding?: string) => enabledEnv({
+  IOS_PUSH_REGISTRATION_MODE: "sandbox_qa", IOS_PUSH_ENABLED: "false", IOS_PUSH_SANDBOX_QA_ENABLED: "true",
+  APNS_TRANSPORT: "cloudflare-fetch", IOS_PUSH_QA_HOUSEHOLD_IDS: h.family,
+  IOS_PUSH_QA_USER_IDS: [h.owner.userId, h.caregiver.userId].join(","),
+  IOS_PUSH_QA_BINDINGS: [h.owner.userId + ":" + ownerBinding + ":1",
+    ...(caregiverBinding ? [h.caregiver.userId + ":" + caregiverBinding + ":1"] : [])].join(","),
+});
+
 describe("Cloudflare fetch transport", () => {
-  const env = (over: Record<string, string | undefined> = {}) =>
-    enabledEnv({ APNS_TRANSPORT: "cloudflare-fetch", ...over });
+  let h: H;
+  const bindingId = randomUUID();
+  const env = (over: Record<string, string | undefined> = {}) => ({ ...sandboxEnv(h, bindingId), ...over });
+  const path = "0106_ios_push_sandbox.sql";
+  const trackedFile = new URL("../drizzle/migrations/" + path, import.meta.url);
+  const sql = readFileSync(existsSync(trackedFile) ? trackedFile : new URL("../drizzle/unapplied/" + path, import.meta.url), "utf8");
+  beforeAll(async () => {
+    h = await household();
+    await pg.exec(`alter table auth.users add column email_confirmed_at timestamptz default now(),
+      add column is_anonymous boolean default false, add column deleted_at timestamptz, add column banned_until timestamptz;`);
+    // The deployed tuple is private. Replace only its pin in this in-memory fixture.
+    const pin = createHash("sha256").update([h.family, h.owner.userId, h.caregiver.userId].join(":")).digest("hex");
+    await pg.transaction(tx => tx.exec(sql.replace(/'[0-9a-f]{64}'/, "'" + pin + "'")));
+  });
+  beforeEach(async () => {
+    await pg.exec("truncate ofc_push_private.ios_push_devices cascade");
+    await pg.query("update timesheets set status='submitted', reviewed_at=null where id=$1", [h.sheet]);
+  });
   const url = "https://api.sandbox.push.apple.com/3/device/aabb";
   const init = { headers: { "content-type": "application/json" }, body: "{}" };
   beforeEach(() => {
@@ -761,7 +785,7 @@ describe("Cloudflare fetch transport", () => {
     expect(iosPushConfig(env())?.transport).toBe("cloudflare-fetch");
     for (const e of [
       env({ APNS_TRANSPORT: "other" }), env({ APNS_ENVIRONMENT: "production" }),
-      env({ IOS_PUSH_ENABLED: "false" }), env({ IOS_PUSH_REGISTRATION_ENABLED: "false" }),
+      env({ IOS_PUSH_ENABLED: "true" }), env({ IOS_PUSH_REGISTRATION_ENABLED: "false" }),
       env({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: randomUUID() }),
       env({ IOS_PUSH_QA_USER_IDS: randomUUID() }), env({ APNS_PRIVATE_KEY_P8: undefined }),
     ]) expect(iosPushConfig(e)).toBeNull();
@@ -805,9 +829,9 @@ describe("Cloudflare fetch transport", () => {
   });
 
   it("uses the original retry loop and preserves provider headers and receipt", async () => {
-    const h = await household(), bindingId = randomUUID(), t = token();
+    const t = token();
     const d = deps({ env: env(), now: () => Date.now() - 60_000 });
-    await reg(h.owner, h.family, { bindingId, token: t }, d);
+    await reg(h.owner, h.family, { bindingId, token: t });
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
       .mockResolvedValueOnce(new Response(null, { headers: { "apns-id": "abc-123" } }));
@@ -822,5 +846,107 @@ describe("Cloudflare fetch transport", () => {
     }
     expect((await outbox(bindingId))[0]).toMatchObject({ status: "sent", attempt_count: 3, apns_id: "abc-123" });
     expect(http2.postPushHttp2).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on incomplete or ambiguous scope and rejects production registration", () => {
+    for (const over of [
+      { IOS_PUSH_SANDBOX_QA_ENABLED: undefined }, { IOS_PUSH_ENABLED: undefined },
+      { IOS_PUSH_QA_HOUSEHOLD_IDS: "" }, { IOS_PUSH_QA_HOUSEHOLD_IDS: h.family + "," + randomUUID() },
+      { IOS_PUSH_QA_USER_IDS: [h.owner.userId,h.owner.userId].join(",") },
+      { IOS_PUSH_QA_BINDINGS: undefined }, { IOS_PUSH_QA_BINDINGS: randomUUID() + ":" + bindingId + ":1" },
+      { IOS_PUSH_QA_BINDINGS: h.owner.userId + ":" + bindingId + ":0" },
+      { IOS_PUSH_QA_BINDINGS: Array(2).fill(h.owner.userId + ":" + bindingId + ":1").join(",") },
+      { APNS_TRANSPORT: "node-http2" }, { APNS_ENVIRONMENT: "production" },
+      { IOS_PUSH_REGISTRATION_MODE: "qa", APNS_ENVIRONMENT: "production" },
+    ]) {
+      expect(iosPushConfig(env(over))).toBeNull();
+      expect(registrationEnvironmentFor(h.owner.userId, env(over))).toBeNull();
+    }
+  });
+
+  it("only renews the approved session, token and revision", async () => {
+    const opts = { bindingId, token: token() }, d = deps({ env: env() });
+    await reg(h.owner, h.family, opts);
+    expect((await reg(h.owner, h.family, opts, d)).revision).toBe(1);
+    expect(await code(reg(h.owner, h.family, { bindingId }, d))).toBe("forbidden");
+    expect(await code(reg(h.owner, h.family, {}, d))).toBe("forbidden");
+    expect(await code(reg(h.owner, h.family, { ...opts, environment: "production" }, d))).toBe("conflict");
+    expect(registrationEnvironmentFor(h.caregiver.userId, d.env)).toBeNull();
+    expect((await device(bindingId)).revision).toBe("1");
+  });
+
+  it("delivers only to the pinned recipient on each transition and deduplicates", async () => {
+    const cg = randomUUID(), other = randomUUID(), d = deps({ env: sandboxEnv(h, bindingId, cg) });
+    await reg(h.owner, h.family, { bindingId });
+    await reg(h.owner, h.family, { bindingId: other });
+    await reg(h.caregiver, h.family, { bindingId: cg });
+    vi.mocked(fetch).mockResolvedValue(new Response(null));
+    const event = await submittedEvent(h);
+    expect(await pushTimesheetEvent(event, d)).toBe(1);
+    expect(await pushTimesheetEvent(event, d)).toBe(0);
+    const row = await one("update timesheets set status='approved', reviewed_at=now() where id=$1 returning to_jsonb(reviewed_at)#>>'{}' as ts", [h.sheet]);
+    expect(await pushTimesheetEvent({ ...event, kind: "approved", versionKey: h.sheet + ":" + row.ts }, d)).toBe(1);
+    expect(await outbox(other)).toEqual([]);
+    expect(vi.mocked(fetch).mock.calls.map(c => c[1]?.body)).toEqual([bindingId,cg].map(id => JSON.stringify(iosPushPayload(id))));
+  });
+
+  it("rejects a different household even if both allowlists are misconfigured to match it", async () => {
+    const other = await household();
+    await reg(other.owner, other.family, { bindingId });
+    const event = await submittedEvent(other);
+    for (const config of [env(), sandboxEnv(other,bindingId)]) {
+      expect(await pushTimesheetEvent(event, deps({ env: config }))).toBe(0);
+    }
+    expect(await outbox(bindingId)).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("excludes production devices before enqueue", async () => {
+    await reg(h.owner,h.family,{ bindingId, environment: "production" },deps({ env: enabledEnv({ APNS_ENVIRONMENT: "production" }) }));
+    expect(await pushTimesheetEvent(await submittedEvent(h), deps({ env: env() }))).toBe(0);
+    expect(await outbox(bindingId)).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("isolates normal claims and rejects a stale approval before taking a lease", async () => {
+    const db = makeDb(), policy = iosPushConfig(env())!.sandbox!;
+    await reg(h.owner,h.family,{ bindingId });
+    const args = { _family: h.family, _kind: "submitted", _version_key: (await submittedEvent(h)).versionKey,
+      _recipient: h.owner.userId, _timesheet: h.sheet };
+    expect((await db.rpc("enqueue_ios_push_sandbox",{ ...args, _policy: policy })).data).toBe(1);
+    expect((await db.rpc("claim_ios_push_deliveries",{ _limit: 25, _lease_seconds: 60 })).data).toEqual([]);
+    policy.devices[bindingId]!.revision++;
+    expect((await db.rpc("claim_ios_push_sandbox",{ _policy: policy })).data).toEqual([]);
+    expect((await outbox(bindingId))[0]).toMatchObject({ status: "pending", attempt_count: 0 });
+  });
+
+  it.each(["membership", "switch", "missing RPC"])("fails closed on changed %s without fallback", async change => {
+    const db = makeDb(), rpc = db.rpc, config = env();
+    await reg(h.owner,h.family,{ bindingId });
+    db.rpc = async (fn,args) => {
+      if (change === "missing RPC") return { data: null, error: { message: "missing function" } };
+      if (fn === "ios_push_sandbox_lease_live") {
+        if (change === "membership") await pg.query("update family_members set active=false where id=$1",[h.member]);
+        else config.IOS_PUSH_REGISTRATION_ENABLED = "false";
+      }
+      return rpc(fn,args);
+    };
+    try {
+      expect(await pushTimesheetEvent(await submittedEvent(h), deps({ db, env: config }))).toBe(change === "missing RPC" ? 0 : 1);
+      if (change !== "missing RPC") expect((await outbox(bindingId))[0]?.status).toBe("cancelled");
+      expect(fetch).not.toHaveBeenCalled();
+      expect(http2.postPushHttp2).not.toHaveBeenCalled();
+    } finally {
+      await pg.query("update family_members set active=true where id=$1",[h.member]);
+    }
+  });
+
+  it("grants only the service access to all four sandbox RPCs", async () => {
+    for (const role of ["anon","authenticated","sandbox_exec","service_role"]) {
+      const row = await one(`select count(*)::int as n from pg_proc where
+        (proname like '%ios_push_sandbox%' or proname in ('qa_device','qa_event'))
+        and has_function_privilege($1::name,oid,'execute')`,[role]);
+      expect(row.n).toBe(role === "service_role" ? 4 : 0);
+    }
   });
 });

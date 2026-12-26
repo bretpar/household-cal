@@ -1,6 +1,6 @@
 -- Read-only after 0105 and after platform sync. Never include in migration SQL.
 -- Expect four rows. Only service_role should have USAGE, two readable and
--- writable tables and nine functions. Every other capability must be zero.
+-- writable tables and nine functions after 0105 or 13 after 0106. Every other capability must be zero.
 WITH principals AS (
   SELECT oid, rolname FROM pg_roles
   WHERE rolname IN ('anon', 'authenticated', 'sandbox_exec', 'service_role')
@@ -25,5 +25,6 @@ FROM paths p CROSS JOIN targets t CROSS JOIN pg_proc f
 WHERE f.pronamespace = 'public'::regnamespace AND f.proname IN (
   'ios_push_device_deliverable', 'ios_push_retire', 'register_ios_push_device',
   'revoke_ios_push_device', 'enqueue_ios_push', 'claim_ios_push_deliveries',
-  'ios_push_lease_live', 'complete_ios_push_delivery', 'retire_undeliverable_ios_push_devices')
+  'ios_push_lease_live', 'complete_ios_push_delivery', 'retire_undeliverable_ios_push_devices',
+  'renew_ios_push_sandbox', 'enqueue_ios_push_sandbox', 'claim_ios_push_sandbox', 'ios_push_sandbox_lease_live')
 GROUP BY p.rolname ORDER BY p.rolname;
