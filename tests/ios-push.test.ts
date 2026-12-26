@@ -753,9 +753,7 @@ describe("Cloudflare fetch transport", () => {
   let h: H;
   const bindingId = randomUUID();
   const env = (over: Record<string, string | undefined> = {}) => ({ ...sandboxEnv(h, bindingId), ...over });
-  const path = "0106_ios_push_sandbox.sql";
-  const trackedFile = new URL("../drizzle/migrations/" + path, import.meta.url);
-  const sql = readFileSync(existsSync(trackedFile) ? trackedFile : new URL("../drizzle/unapplied/" + path, import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../drizzle/migrations/0106_0106_ios_push_sandbox.sql", import.meta.url), "utf8");
   beforeAll(async () => {
     h = await household();
     await pg.exec(`alter table auth.users add column email_confirmed_at timestamptz default now(),

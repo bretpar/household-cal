@@ -1,6 +1,6 @@
 # iOS push integration and release gates
 
-This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Migrations 0104 and 0105 are applied to the shared database. Registration and delivery default off. Do not enable production delivery as part of registration QA.
+This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Migrations 0104 through 0106 are applied to the shared database. Registration and delivery default off. Do not enable production delivery as part of registration QA.
 
 ## Server-only configuration
 
@@ -29,15 +29,15 @@ The shared database already has `drizzle/migrations/0104_ios_push_phase2.sql`. D
 
 The journal and production ledger match at timestamp `1798235456496` with one entry for SHA-256 `843d5e69ebee89200161abdc0f99b71176fe022de8b1aad15bf155456842b08b`. Both tables, their restrictive policies and nine functions were created in the ledger transaction.
 
-### Applied 0105 and proposed 0106
+### Applied 0105 and 0106
 
 0105 isolated both storage tables in the unexposed ofc_push_private schema. The nine server RPCs remain public with restricted execution. Permission checks passed after synchronization. Do not replay either migration.
 
-0105 queues every eligible binding for a recipient and claims globally. The sandbox worker requires the separate RPCs in [the staged migration](../drizzle/unapplied/0106_ios_push_sandbox.sql). Missing RPCs fail closed. Publishing code does not apply this file.
+0105 queues every eligible binding for a recipient and claims globally. The sandbox worker requires the separate RPCs in [migration 0106](../drizzle/migrations/0106_0106_ios_push_sandbox.sql). Missing RPCs fail closed. Publishing code does not apply this file.
 
-1. Obtain separate migration approval. Keep all switches off. Verify a recoverable backup, the 0105 ledger, next journal number, no active devices and an empty outbox. Preserve revoked rows. Recheck the exact QA identities and their exclusive memberships.
-2. Review SHA-256 `daaeb151f39ffb3024400e9a3382fa9ba6e2b84a13d5ee1c868fdf8ef4fdf7f5`. Use only Lovable's tracked runner, one transaction. Check the resulting ledger and journal once, compare SQL, regenerate types and remove the staged copy after promotion.
-3. Run `docs/ios-push-private-check.sql` before and after synchronization. Expect service_role usage, two CRUD tables and 13 executable public RPCs after 0106 (nine before). Require zero rights for anon, authenticated and sandbox_exec including inherited and assumable roles. Check that neither private helper is executable by these roles or service_role. Verify RLS, restrictive policies and rejection of the private Data API profile with HTTP 406 PGRST106. Stop on any drift.
+0106 is recorded once at timestamp `1798302884250` with SHA-256 `daaeb151f39ffb3024400e9a3382fa9ba6e2b84a13d5ee1c868fdf8ef4fdf7f5`. Preserve the doubled journal prefix. Do not rename or replay it.
+
+Run `docs/ios-push-private-check.sql` before and after synchronization. Expect service_role usage, two CRUD tables and 13 executable public RPCs after 0106 (nine before). Require zero rights for anon, authenticated and sandbox_exec including inherited and assumable roles. Check that neither private helper is executable by these roles or service_role. Verify RLS, restrictive policies and rejection of the private Data API profile with HTTP 406 PGRST106. Stop on any drift.
 
 ### Controlled sandbox window
 
