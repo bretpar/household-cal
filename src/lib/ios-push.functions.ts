@@ -33,6 +33,8 @@ export const revokeIosPush = createServerFn({ method: "POST" })
 export const iosPushRegistrationEnvironment = createServerFn({ method: "POST" })
   .middleware([requireVerifiedAccount])
   .handler(async ({ context }) => {
+    const { checkTransport } = await import("./ofc-transport-check.server");
+    await checkTransport(context.userId);
     const { registrationEnvironmentFor } = await import("@/lib/ios-push.server");
     return registrationEnvironmentFor(context.userId);
   });
