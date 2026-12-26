@@ -1,8 +1,10 @@
 import { readFileSync, existsSync } from "node:fs";
 import { createHash, randomUUID, randomBytes, webcrypto } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 
+import * as http2 from "@/lib/ios-push-http2.server";
+import { postSandboxPushFetch } from "@/lib/ios-push-fetch.server";
 import { IOS_PUSH_TOPIC, iosPushPayload, registerIosPushInput, revokeIosPushInput } from "@/lib/ios-push";
 import {
   PushError, apnsProviderToken, decryptPushToken, deliverPendingIosPushes, interpretApnsResponse, iosPushConfig, maintainIosPush,
@@ -43,13 +45,14 @@ function makeDb() {
     };
     return q;
   };
-  const rpc = async (fn: string, args: Record<string, unknown>) => {
+  const rpc = async (fn: string, args: unknown) => {
     rpcCalls.push(fn);
+    if (!args || typeof args !== "object") throw new Error("Expected named RPC arguments");
     const keys = Object.keys(args);
     try {
       const res = await pg.transaction(async tx => {
         await tx.exec("set local role service_role");
-        return tx.query<Record<string, unknown>>(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as out`, keys.map(k => args[k]));
+        return tx.query<Record<string, unknown>>(`select public.${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")}) as out`, Object.values(args));
       });
       return { data: SET_RETURNING.has(fn) ? res.rows.map(r => r["out"]) : res.rows[0]?.["out"] ?? null, error: null };
     } catch (e) {
@@ -735,5 +738,89 @@ describe("private push storage", () => {
     } finally {
       await isolated.close();
     }
+  });
+});
+
+describe("Cloudflare fetch transport", () => {
+  const env = (over: Record<string, string | undefined> = {}) =>
+    enabledEnv({ APNS_TRANSPORT: "cloudflare-fetch", ...over });
+  const url = "https://api.sandbox.push.apple.com/3/device/aabb";
+  const init = { headers: { "content-type": "application/json" }, body: "{}" };
+  beforeEach(() => {
+    vi.spyOn(http2, "supportsPushHttp2").mockReturnValue(false);
+    vi.spyOn(http2, "postPushHttp2").mockRejectedValue(new Error("unexpected fallback"));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("unexpected request")));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("requires explicit selection and keeps all existing gates closed", () => {
+    expect(iosPushConfig(enabledEnv())).toBeNull();
+    expect(iosPushConfig(env())?.transport).toBe("cloudflare-fetch");
+    for (const e of [
+      env({ APNS_TRANSPORT: "other" }), env({ APNS_ENVIRONMENT: "production" }),
+      env({ IOS_PUSH_ENABLED: "false" }), env({ IOS_PUSH_REGISTRATION_ENABLED: "false" }),
+      env({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: randomUUID() }),
+      env({ IOS_PUSH_QA_USER_IDS: randomUUID() }), env({ APNS_PRIVATE_KEY_P8: undefined }),
+    ]) expect(iosPushConfig(e)).toBeNull();
+    vi.stubGlobal("fetch", undefined);
+    expect(iosPushConfig(env())).toBeNull();
+  });
+
+  it("cannot enqueue, claim or send for an allowlisted registration-only QA user", async () => {
+    const h = await household(), bindingId = randomUUID();
+    const qa = deps({ env: env({ IOS_PUSH_REGISTRATION_MODE: "qa", IOS_PUSH_QA_USER_IDS: h.owner.userId }) });
+    await reg(h.owner, h.family, { bindingId }, qa);
+    expect(await pushTimesheetEvent(await submittedEvent(h), qa)).toBe(0);
+    expect(await deliverPendingIosPushes(qa)).toEqual({ sent: 0, failed: 0 });
+    expect(await outbox(bindingId)).toHaveLength(0);
+    expect(rpcCalls).toEqual(["register_ios_push_device"]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("pins the exact sandbox destination and does not follow redirects or expose network errors", async () => {
+    for (const bad of [url.replace("sandbox.", ""), url.replace("https:", "http:"),
+      url.replace(".com/", ".com.example/"), url + "?a=b", url + "/extra", url + "a"]) {
+      await expect(postSandboxPushFetch(bad, init)).rejects.toThrow("Invalid sandbox destination");
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    vi.mocked(fetch).mockRejectedValueOnce(new Error(url));
+    await expect(postSandboxPushFetch(url, init)).rejects.toThrow(/^Push transport failed$/);
+    expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({
+      method: "POST", redirect: "error", credentials: "omit", signal: expect.any(AbortSignal),
+    }));
+    expect(http2.postPushHttp2).not.toHaveBeenCalled();
+  });
+
+  it("bounds the response stream and preserves rejection metadata", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("x".repeat(8193)))
+      .mockResolvedValueOnce(Response.json({ reason: "Unregistered", timestamp: 42 }, { status: 410 }));
+    await expect(postSandboxPushFetch(url, init)).rejects.toThrow("Push transport failed");
+    const r = await postSandboxPushFetch(url, init);
+    expect(interpretApnsResponse(r.status, null, await r.text())).toEqual({
+      outcome: "unregistered", code: "Unregistered", invalidatedAt: new Date(42).toISOString(),
+    });
+  });
+
+  it("uses the original retry loop and preserves provider headers and receipt", async () => {
+    const h = await household(), bindingId = randomUUID(), t = token();
+    const d = deps({ env: env(), now: () => Date.now() - 60_000 });
+    await reg(h.owner, h.family, { bindingId, token: t }, d);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new DOMException("timeout", "TimeoutError"))
+      .mockResolvedValueOnce(new Response(null, { headers: { "apns-id": "abc-123" } }));
+    await pushTimesheetEvent(await submittedEvent(h), d);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    for (const [target, options] of vi.mocked(fetch).mock.calls) {
+      expect(target).toBe("https://api.sandbox.push.apple.com/3/device/" + t);
+      const headers = new Headers(options?.headers);
+      expect(headers.get("apns-topic")).toBe(IOS_PUSH_TOPIC);
+      expect(headers.get("authorization")?.startsWith("bearer ")).toBe(true);
+      expect(options?.body).toBe(JSON.stringify(iosPushPayload(bindingId)));
+    }
+    expect((await outbox(bindingId))[0]).toMatchObject({ status: "sent", attempt_count: 3, apns_id: "abc-123" });
+    expect(http2.postPushHttp2).not.toHaveBeenCalled();
   });
 });

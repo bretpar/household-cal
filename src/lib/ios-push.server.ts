@@ -5,6 +5,7 @@
  * Device tokens are stored AES-GCM encrypted with a separate keyed HMAC for lookup; they
  * are never logged or returned. All database work goes through service-only functions.
  */
+import { postSandboxPushFetch } from "./ios-push-fetch.server";
 import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
 import { hasFeature } from "@/lib/features";
 import { IOS_PUSH_TOPIC, iosPushPayload, type IosPushEnvironment, type IosPushKind, type RegisterIosPushInput } from "@/lib/ios-push";
@@ -40,6 +41,7 @@ export class PushError extends Error {
 /* ------------------------------------------------------------------ config */
 
 export interface PushConfig {
+  transport: "node-http2" | "cloudflare-fetch";
   teamId: string;
   keyId: string;
   privateKeyP8: string;
@@ -96,14 +98,19 @@ export function registrationEnvironmentFor(userId: string, env: Env = process.en
 
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
   const registration = iosRegistrationConfig(env);
-  if (registration?.mode !== "live" || env["IOS_PUSH_ENABLED"] !== "true" || !supportsPushHttp2()) return null;
+  if (registration?.mode !== "live" || env["IOS_PUSH_ENABLED"] !== "true") return null;
+  const transport = env["APNS_TRANSPORT"] ?? "node-http2";
+  if (transport === "cloudflare-fetch") {
+    if (registration.environment !== "sandbox" || typeof globalThis.fetch !== "function" ||
+        typeof globalThis.AbortSignal?.timeout !== "function") return null;
+  } else if (transport !== "node-http2" || !supportsPushHttp2()) return null;
   const teamId = env["APNS_TEAM_ID"]?.trim() ?? "";
   const keyId = env["APNS_KEY_ID"]?.trim() ?? "";
   const privateKeyP8 = env["APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId)) return null;
   if (!/^-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/.test(privateKeyP8)) return null;
   const { environment, encryptionKey, hmacKey } = registration;
-  return { teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
+  return { transport, teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
 }
 
 /* ------------------------------------------------------------------ crypto */
@@ -279,7 +286,7 @@ export function interpretApnsResponse(status: number, apnsId: string | null, bod
 async function sendToApns(config: PushConfig, deviceToken: string, binding: string, expiresAtMs: number, deps: PushDeps): Promise<ApnsResult> {
   const now = (deps.now ?? Date.now)();
   const host = config.environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
-  const send: FetchLike = deps.fetch ?? postPushHttp2;
+  const send: FetchLike = deps.fetch ?? (config.transport === "cloudflare-fetch" ? postSandboxPushFetch : postPushHttp2);
   let response: Awaited<ReturnType<FetchLike>>;
   try {
     response = await send(`https://${host}/3/device/${deviceToken}`, {
