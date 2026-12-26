@@ -743,6 +743,13 @@
       "when": 1798242129642,
       "tag": "0105_ios_push_private",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798302884250,
+      "tag": "0106_0106_ios_push_sandbox",
+      "breakpoints": true
     }
   ]
 }

@@ -3120,6 +3120,7 @@ export type Database = {
         Args: { _lease_seconds: number; _limit: number }
         Returns: Json[]
       }
+      claim_ios_push_sandbox: { Args: { _policy: Json }; Returns: Json[] }
       complete_google_reconciliation: {
         Args: { _family_id: string; _started_at: string; _token: string }
         Returns: boolean
@@ -3217,6 +3218,17 @@ export type Database = {
         }
         Returns: number
       }
+      enqueue_ios_push_sandbox: {
+        Args: {
+          _family: string
+          _kind: string
+          _policy: Json
+          _recipient: string
+          _timesheet: string
+          _version_key: string
+        }
+        Returns: number
+      }
       family_role_of: {
         Args: { _family_id: string }
         Returns: Database["public"]["Enums"]["family_role"]
@@ -3292,6 +3304,17 @@ export type Database = {
       ios_push_retire: {
         Args: { _binding: string; _code: string }
         Returns: undefined
+      }
+      ios_push_sandbox_lease_live: {
+        Args: {
+          _binding: string
+          _id: string
+          _lease: string
+          _policy: Json
+          _recipient: string
+          _revision: number
+        }
+        Returns: boolean
       }
       is_babysitter: { Args: { _family_id: string }; Returns: boolean }
       is_family_owner: { Args: { _family_id: string }; Returns: boolean }
@@ -3455,6 +3478,18 @@ export type Database = {
       renew_google_sync_runner: {
         Args: { _family_id: string; _token: string }
         Returns: boolean
+      }
+      renew_ios_push_sandbox: {
+        Args: {
+          _binding: string
+          _environment: string
+          _family: string
+          _hmac: string
+          _policy: Json
+          _session: string
+          _user: string
+        }
+        Returns: Json
       }
       resolve_timesheet_conflict_atomic: {
         Args: {
