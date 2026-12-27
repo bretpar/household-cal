@@ -583,13 +583,6 @@ export const reviewTimesheet = createServerFn({ method: "POST" })
     const familyId = await s.currentFamilyId(db, context.userId);
     await s.assertOwner(db, familyId);
     const admin = await s.adminDb();
-    const gate = await import("./ios-push-single.server");
-    if (await gate.testSheet(data.timesheet_id)) {
-      const { iosPushConfig } = await import("./ios-push.server");
-      const config = iosPushConfig();
-      if (data.action !== "approve" || !config || config.sandbox?.family !== familyId ||
-          !(await gate.permitted(config.sandbox, data.timesheet_id, "approved"))) throw new Error("QA window closed");
-    }
     const { error } = await admin.rpc("transition_timesheet_atomic", {
       _family: familyId, _sheet: data.timesheet_id, _actor: context.userId,
       _action: data.action, _note: data.note,
