@@ -142,6 +142,7 @@ export async function notifyTimesheetSubmitted(timesheetId: string) {
     const settings = await loadNotifySettings(admin, t.family_id);
     if (!settings.notify_owner_submit) return;
     await pushFor("submitted", `${t.id}:${t.submitted_at}`, t);
+    if (await (await import("./ios-push-single.server")).testSheet(t.id)) return;
     for (const email of await ownerEmails(admin, t.family_id)) {
       await claimAndSend(
         admin,
