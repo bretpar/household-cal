@@ -23,13 +23,35 @@ export function parseCachedPreferences(raw: string | null): UserPreferences | nu
     const weekStart = parseWeekStart(parsed.weekStart);
     const view = parseView(parsed.defaultView);
     if (weekStart === null && view === null) return null;
+    const mobileView = parseView(parsed.mobileDefaultView);
     return {
       weekStart: weekStart ?? DEFAULT_PREFERENCES.weekStart,
       defaultView: view ?? DEFAULT_PREFERENCES.defaultView,
+      ...(mobileView ? { mobileDefaultView: mobileView } : {}),
     };
   } catch {
     return null;
   }
+}
+
+type ViewDefaults = Pick<UserPreferences, "defaultView" | "mobileDefaultView">;
+
+/** The saved default for this screen size; phones follow the larger-screen
+ * choice until a phone default has been saved. */
+export function defaultViewForScreen(prefs: ViewDefaults, isPhoneScreen: boolean): CalendarViewMode {
+  return isPhoneScreen ? prefs.mobileDefaultView ?? prefs.defaultView : prefs.defaultView;
+}
+
+/** Change the default for one screen size only. The first larger-screen change
+ * pins the phone to the view it was already using, so it does not follow. */
+export function defaultViewPatch(
+  prefs: ViewDefaults,
+  isPhoneScreen: boolean,
+  next: CalendarViewMode,
+): Partial<UserPreferences> {
+  return isPhoneScreen
+    ? { mobileDefaultView: next }
+    : { defaultView: next, mobileDefaultView: defaultViewForScreen(prefs, true) };
 }
 
 /**

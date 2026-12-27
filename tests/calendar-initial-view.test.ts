@@ -4,6 +4,8 @@ import { isPhoneLandscapeViewport } from "@/hooks/use-mobile";
 import {
   DEFAULT_PREFERENCES,
   PREFERENCES_CACHE_KEY,
+  defaultViewForScreen,
+  defaultViewPatch,
   parseCachedPreferences,
   resolveInitialCalendarView,
 } from "@/lib/calendar-initial-view";
@@ -77,5 +79,41 @@ describe("resolveInitialCalendarView", () => {
     expect(
       resolveInitialCalendarView({ defaultView: null, isPhoneScreen: true, isLandscape: false }),
     ).toBe("month");
+  });
+});
+
+describe("separate phone and larger-screen defaults", () => {
+  it("keeps an existing user's saved view on both sizes until a phone default is chosen", () => {
+    const existing = parseCachedPreferences(JSON.stringify({ weekStart: 1, defaultView: "week" }));
+    expect(existing).toEqual({ weekStart: 1, defaultView: "week" });
+    expect(defaultViewForScreen(existing!, true)).toBe("week");
+    expect(defaultViewForScreen(existing!, false)).toBe("week");
+  });
+
+  it("saving on a phone changes only the phone default", () => {
+    const prefs = { defaultView: "week" as const };
+    const next = { ...prefs, ...defaultViewPatch(prefs, true, "day") };
+    expect(defaultViewForScreen(next, true)).toBe("day");
+    expect(defaultViewForScreen(next, false)).toBe("week");
+  });
+
+  it("saving on a larger screen leaves the phone on the view it already used", () => {
+    const inherited = { defaultView: "day" as const };
+    const first = { ...inherited, ...defaultViewPatch(inherited, false, "month") };
+    expect(defaultViewForScreen(first, false)).toBe("month");
+    expect(defaultViewForScreen(first, true)).toBe("day");
+
+    const chosen = { defaultView: "month" as const, mobileDefaultView: "week" as const };
+    const second = { ...chosen, ...defaultViewPatch(chosen, false, "day") };
+    expect(second).toEqual({ defaultView: "day", mobileDefaultView: "week" });
+  });
+
+  it("reads a cached phone default and drops an unknown one", () => {
+    expect(
+      parseCachedPreferences(JSON.stringify({ weekStart: 0, defaultView: "month", mobileDefaultView: "day" })),
+    ).toEqual({ weekStart: 0, defaultView: "month", mobileDefaultView: "day" });
+    expect(
+      parseCachedPreferences(JSON.stringify({ weekStart: 0, defaultView: "month", mobileDefaultView: "year" })),
+    ).toEqual({ weekStart: 0, defaultView: "month" });
   });
 });

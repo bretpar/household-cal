@@ -3,7 +3,7 @@ import { CalendarCog } from "lucide-react";
 
 import { AppShell } from "@/components/AppShell";
 import { ParentOnly } from "@/components/CaregiverGate";
-import { CALENDAR_VIEW_LABEL, type CalendarViewMode } from "@/lib/calendar-view-preference";
+import { CALENDAR_VIEW_LABEL, useDefaultCalendarView, type CalendarViewMode } from "@/lib/calendar-view-preference";
 import { cn } from "@/lib/utils";
 import { useUserPreferences, type WeekStart } from "@/lib/user-preferences";
 
@@ -74,7 +74,8 @@ function PreferencesPageRoute() {
 }
 
 function PreferencesPage() {
-  const { weekStart, defaultView, ready, savePreferences } = useUserPreferences();
+  const { weekStart, ready, savePreferences } = useUserPreferences();
+  const { defaultView, isPhoneScreen, setDefaultView } = useDefaultCalendarView();
 
   return (
     <AppShell>
@@ -121,7 +122,9 @@ function PreferencesPage() {
               <div className="min-w-0">
                 <p className="text-sm font-bold">Default calendar view</p>
                 <p className="text-xs text-muted-foreground">
-                  The Calendar page opens on this view.
+                  {isPhoneScreen
+                    ? "Calendar opens on this view on phones. Larger screens keep their own."
+                    : "Calendar opens on this view on larger screens. Phones keep their own."}
                 </p>
               </div>
               <OptionGroup
@@ -130,9 +133,9 @@ function PreferencesPage() {
                   value,
                   label: CALENDAR_VIEW_LABEL[value],
                 }))}
-                current={defaultView}
+                current={defaultView ?? "month"}
                 disabled={!ready}
-                onSelect={(value) => void savePreferences({ defaultView: value })}
+                onSelect={setDefaultView}
               />
             </div>
           </div>

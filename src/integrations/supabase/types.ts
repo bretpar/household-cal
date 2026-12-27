@@ -2943,6 +2943,7 @@ export type Database = {
         Row: {
           created_at: string
           default_calendar_view: string
+          default_calendar_view_mobile: string | null
           updated_at: string
           user_id: string
           week_start: number
@@ -2951,6 +2952,7 @@ export type Database = {
         Insert: {
           created_at?: string
           default_calendar_view?: string
+          default_calendar_view_mobile?: string | null
           updated_at?: string
           user_id: string
           week_start?: number
@@ -2958,6 +2960,7 @@ export type Database = {
         Update: {
           created_at?: string
           default_calendar_view?: string
+          default_calendar_view_mobile?: string | null
           updated_at?: string
           user_id?: string
           week_start?: number

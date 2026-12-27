@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 /** Which view the Calendar page opens on for this user. */
 export function CalendarDefaultViewSetting() {
   const { family } = useCalendar();
-  const { defaultView, ready, setDefaultView } = useDefaultCalendarView(family?.id ?? null);
+  const { defaultView, ready, isPhoneScreen, setDefaultView } = useDefaultCalendarView(family?.id ?? null);
   const current: CalendarViewMode = defaultView ?? "month";
 
   return (
@@ -17,7 +17,9 @@ export function CalendarDefaultViewSetting() {
       <div className="min-w-0">
         <p className="text-sm font-bold">Calendar default view</p>
         <p className="text-xs text-muted-foreground">
-          The Calendar page opens on this view, on every device.
+          {isPhoneScreen
+            ? "Calendar opens on this view on phones. Larger screens keep their own."
+            : "Calendar opens on this view on larger screens. Phones keep their own."}
         </p>
       </div>
       <div className="flex rounded-full bg-surface-muted p-1" role="group" aria-label="Calendar default view">

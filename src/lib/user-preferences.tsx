@@ -76,7 +76,7 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
       }
       const { data } = await supabase
         .from("user_preferences")
-        .select("week_start, default_calendar_view")
+        .select("week_start, default_calendar_view, default_calendar_view_mobile")
         .eq("user_id", userId)
         .maybeSingle();
       if (cancelled) return;
@@ -84,6 +84,9 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
         const next: UserPreferences = {
           weekStart: data.week_start === 0 ? 0 : 1,
           defaultView: (data.default_calendar_view as CalendarViewMode) ?? "month",
+          ...(data.default_calendar_view_mobile
+            ? { mobileDefaultView: data.default_calendar_view_mobile as CalendarViewMode }
+            : {}),
         };
         setPrefs(next);
         writeCache(next);
@@ -111,6 +114,7 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
           user_id: userId,
           week_start: next.weekStart,
           default_calendar_view: next.defaultView,
+          default_calendar_view_mobile: next.mobileDefaultView ?? null,
         },
         { onConflict: "user_id" },
       );
