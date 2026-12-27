@@ -36,3 +36,13 @@ export const iosPushRegistrationEnvironment = createServerFn({ method: "POST" })
     const { registrationEnvironmentFor } = await import("@/lib/ios-push.server");
     return registrationEnvironmentFor(context.userId);
   });
+
+// Temporary. Remove immediately after the authorized offline-only worker check.
+export const auditSandboxSigner = createServerFn({ method: "POST" })
+  .middleware([requireVerifiedAccount])
+  .handler(async ({ context }) => {
+    const { setResponseHeader } = await import("@tanstack/react-start/server");
+    setResponseHeader("Cache-Control", "private, no-store");
+    const { inspectSigner } = await import("./ofc-signing-check.server");
+    return inspectSigner(context);
+  });

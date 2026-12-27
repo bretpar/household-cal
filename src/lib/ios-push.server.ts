@@ -249,7 +249,7 @@ let cachedProviderToken: { id: string; token: string; issuedAt: number } | null 
 const PROVIDER_TOKEN_TTL_MS = 30 * 60_000;
 
 /** Apple ES256 provider token, reused for 30 minutes (Apple accepts 20 to 60). */
-export async function apnsProviderToken(config: PushConfig, nowMs: number): Promise<string> {
+export async function apnsProviderToken(config: Pick<PushConfig,"teamId"|"keyId"|"privateKeyP8">, nowMs: number): Promise<string> {
   const id = `${config.teamId}:${config.keyId}:${config.privateKeyP8}`;
   if (cachedProviderToken && cachedProviderToken.id === id && nowMs - cachedProviderToken.issuedAt < PROVIDER_TOKEN_TTL_MS && nowMs >= cachedProviderToken.issuedAt) {
     return cachedProviderToken.token;
