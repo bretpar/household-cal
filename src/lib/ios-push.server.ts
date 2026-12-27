@@ -100,7 +100,10 @@ function iosRegistrationConfig(env: Env = process.env) {
   if (environment !== "sandbox" && environment !== "production") return null;
   if (!encryptionKey || encryptionKey.length !== 32 || !hmacKey || hmacKey.length < 32) return null;
   if (hmacKey.length === encryptionKey.length && encryptionKey.every((v, i) => hmacKey[i] === v)) return null;
-  return { mode, qa, fixture, allowed, environment, encryptionKey, hmacKey } as const;
+  const liveProduction = mode === "live" && environment === "production";
+  const provider = liveProduction ? providerConfig(env, environment, qa) : null;
+  if (liveProduction && !provider) return null;
+  return { mode, provider, qa, fixture, allowed, environment, encryptionKey, hmacKey } as const;
 }
 
 // Both handlers use only the user ID supplied by verified-account middleware.
@@ -116,21 +119,26 @@ export function registrationEnvironmentFor(userId: string, env: Env = process.en
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
   const registration = iosRegistrationConfig(env);
   if (!registration || (registration.mode !== "live" && !registration.qa)) return null;
-  const transport = env["APNS_TRANSPORT"] ?? "node-http2";
+  const { environment, encryptionKey, hmacKey, qa } = registration;
+  const provider = registration.provider ?? providerConfig(env, environment, qa);
+  return provider && { ...provider, environment, encryptionKey, hmacKey, qa };
+}
+
+// Called only after the explicit live or controlled QA gates have passed.
+function providerConfig(env: Env, environment: IosPushEnvironment, qa: QaPolicy | null) {
+  const production = environment === "production";
+  const transport = env["APNS_TRANSPORT"] ?? (production ? undefined : "node-http2");
   if (transport === "cloudflare-fetch") {
-    if (!registration.qa || registration.environment !== registration.qa.environment || typeof globalThis.fetch !== "function" ||
+    if ((qa ? environment !== qa.environment : !production) || typeof globalThis.fetch !== "function" ||
         typeof globalThis.AbortSignal?.timeout !== "function") return null;
   } else if (transport !== "node-http2" || !supportsPushHttp2()) return null;
   const teamId = env["APNS_TEAM_ID"]?.trim() ?? "";
-  // Never fall back to sandbox credentials for TestFlight.
-  const testFlight = registration.mode === "testflight_qa";
-  const keyId = env[testFlight ? "APNS_PRODUCTION_KEY_ID" : "APNS_KEY_ID"]?.trim() ?? "";
-  const privateKeyP8 = env[testFlight ? "APNS_PRODUCTION_PRIVATE_KEY_P8" : "APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
-  if (testFlight && (keyId === env["APNS_KEY_ID"]?.trim() || privateKeyP8.replace(/\s/g, "") === env["APNS_PRIVATE_KEY_P8"]?.replace(/\s/g, ""))) return null;
+  const keyId = env[production ? "APNS_PRODUCTION_KEY_ID" : "APNS_KEY_ID"]?.trim() ?? "";
+  const privateKeyP8 = env[production ? "APNS_PRODUCTION_PRIVATE_KEY_P8" : "APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
+  if (production && (keyId === env["APNS_KEY_ID"]?.trim() || privateKeyP8.replace(/\s/g, "") === env["APNS_PRIVATE_KEY_P8"]?.replace(/\s/g, ""))) return null;
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId)) return null;
   if (!/^-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/.test(privateKeyP8)) return null;
-  const { environment, encryptionKey, hmacKey } = registration;
-  return { qa: registration.qa, transport, teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
+  return { transport, teamId, keyId, privateKeyP8 } as const;
 }
 
 /* ------------------------------------------------------------------ crypto */
@@ -391,7 +399,12 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
   if (!config) return totals;
   try { await apnsProviderToken(config, (deps.now ?? Date.now)()); } catch { return totals; }
   const policy = config.qa;
-  const stillAuthorized = () => !policy || JSON.stringify(iosPushConfig(deps.env)?.qa) === JSON.stringify(policy);
+  const stillAuthorized = () => {
+    const current = iosPushConfig(deps.env);
+    return current && current.environment === config.environment && current.transport === config.transport &&
+      current.teamId === config.teamId && current.keyId === config.keyId && current.privateKeyP8 === config.privateKeyP8 &&
+      JSON.stringify(current.qa) === JSON.stringify(policy);
+  };
   const db = await database(deps);
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));

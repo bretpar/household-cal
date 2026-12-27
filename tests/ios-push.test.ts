@@ -1,5 +1,5 @@
 import { readFileSync, existsSync } from "node:fs";
-import { createHash, randomUUID, randomBytes, webcrypto } from "node:crypto";
+import { generateKeyPairSync, verify, createHash, randomUUID, randomBytes, webcrypto } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 
@@ -69,6 +69,14 @@ const ENC = randomBytes(32).toString("base64"), MAC = randomBytes(32).toString("
 const enabledEnv = (over: Record<string, string | undefined> = {}) => ({
   IOS_PUSH_REGISTRATION_MODE: "live", IOS_PUSH_REGISTRATION_ENABLED: "true", IOS_PUSH_ENABLED: "true", APNS_TEAM_ID: "TEAM123456", APNS_KEY_ID: "KEY1234567", APNS_PRIVATE_KEY_P8: p8, APNS_ENVIRONMENT: "sandbox",
   PUSH_TOKEN_ENCRYPTION_KEY: ENC, PUSH_TOKEN_HMAC_KEY: MAC, ...over,
+});
+
+const productionPair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const liveEnv = (over: Record<string, string | undefined> = {}) => enabledEnv({
+  APNS_ENVIRONMENT: "production", APNS_TRANSPORT: "cloudflare-fetch",
+  APNS_PRODUCTION_KEY_ID: "LIVE123456",
+  APNS_PRODUCTION_PRIVATE_KEY_P8: productionPair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  IOS_PUSH_SANDBOX_QA_ENABLED: "false", IOS_PUSH_TESTFLIGHT_QA_ENABLED: "false", ...over,
 });
 
 type Sent = { url: string; headers: Record<string, string>; body: string };
@@ -399,7 +407,7 @@ describe("timesheet delivery", () => {
   it("never sends to the other APNs environment", async () => {
     const h = await household();
     const bindingId = randomUUID();
-    await reg(h.owner, h.family, { bindingId, environment: "production" }, deps({ env: enabledEnv({ APNS_ENVIRONMENT: "production" }) }));
+    await reg(h.owner, h.family, { bindingId, environment: "production" }, deps({ env: liveEnv() }));
     const mock = apns([{ status: 200 }]);
     await pushTimesheetEvent(await submittedEvent(h), deps({ fetch: mock.fetch }));
     expect(mock.sent).toHaveLength(0);
@@ -781,6 +789,87 @@ describe("Cloudflare fetch transport", () => {
     vi.restoreAllMocks();
   });
 
+  describe("live production", () => {
+    it("signs with the dedicated key and sends once to an opted-in owner via production fetch", async () => {
+      const family = await household(), d = deps({ env: liveEnv() });
+      const event = await submittedEvent(family);
+      expect(registrationEnvironmentFor(family.owner.userId, d.env)).toBe("production");
+      expect(await pushTimesheetEvent(event, d)).toBe(0);
+      await reg(family.owner, family.family, { bindingId, environment: "production" }, d);
+      vi.mocked(fetch).mockResolvedValue(new Response(null));
+      expect(await pushTimesheetEvent(event, d)).toBe(1);
+      expect(await pushTimesheetEvent(event, d)).toBe(0);
+      expect(await outbox(bindingId)).toMatchObject([{ status: "sent", attempt_count: 1 }]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [target, options] = vi.mocked(fetch).mock.calls[0]!;
+      expect(target).toMatch(/^https:\/\/api\.push\.apple\.com\/3\/device\/[0-9a-f]+$/);
+      expect(options).toMatchObject({ method: "POST", redirect: "error", credentials: "omit" });
+      const headers = new Headers(options?.headers);
+      expect(headers.get("apns-topic")).toBe(IOS_PUSH_TOPIC);
+      const [header, claims, sig] = headers.get("authorization")!.replace(/^bearer /, "").split(".");
+      expect(JSON.parse(Buffer.from(header!, "base64url").toString()).kid).toBe("LIVE123456");
+      expect(verify("sha256", Buffer.from(header + "." + claims),
+        { key: productionPair.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(sig!, "base64url"))).toBe(true);
+      expect(http2.postPushHttp2).not.toHaveBeenCalled();
+    });
+
+    it("requires explicit gates and distinct production credentials without any generic fallback", async () => {
+      const event = await submittedEvent(h);
+      expect(iosPushConfig(liveEnv({ APNS_KEY_ID: undefined, APNS_PRIVATE_KEY_P8: undefined }))?.transport).toBe("cloudflare-fetch");
+      for (const bad of [
+        { APNS_PRODUCTION_KEY_ID: undefined }, { APNS_PRODUCTION_PRIVATE_KEY_P8: undefined },
+        { APNS_PRODUCTION_KEY_ID: "KEY1234567" }, { APNS_PRODUCTION_PRIVATE_KEY_P8: p8 },
+        { APNS_TRANSPORT: undefined }, { APNS_TRANSPORT: "other" }, { APNS_ENVIRONMENT: "sandbox" },
+        { IOS_PUSH_REGISTRATION_MODE: undefined }, { IOS_PUSH_ENABLED: "false" }, { IOS_PUSH_REGISTRATION_ENABLED: "false" },
+        { IOS_PUSH_QA_BINDINGS: "" }, { IOS_PUSH_QA_HOUSEHOLD_IDS: h.family }, { IOS_PUSH_QA_USER_IDS: h.owner.userId },
+        { IOS_PUSH_TESTFLIGHT_QA_ENABLED: "true" }, { IOS_PUSH_SANDBOX_QA_ENABLED: "true" },
+      ]) {
+        const d = deps({ env: liveEnv(bad) });
+        expect(iosPushConfig(d.env)).toBeNull();
+        expect(await pushTimesheetEvent(event, d)).toBe(0);
+        await deliverPendingIosPushes(d);
+      }
+      expect(registrationEnvironmentFor(h.owner.userId, liveEnv({ APNS_PRODUCTION_KEY_ID: undefined }))).toBeNull();
+      expect(rpcCalls).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(http2.postPushHttp2).not.toHaveBeenCalled();
+    });
+
+    it("cancels if delivery is disabled after claiming", async () => {
+      const db = makeDb(), config = liveEnv(), rpc = db.rpc;
+      db.rpc = async (name, args) => {
+        const result = await rpc(name, args);
+        if (name === "ios_push_lease_live") config.IOS_PUSH_ENABLED = "false";
+        return result;
+      };
+      const d = deps({ db, env: config });
+      await reg(h.owner, h.family, { bindingId, environment: "production" }, d);
+      expect(await pushTimesheetEvent(await submittedEvent(h), d)).toBe(1);
+      expect(await outbox(bindingId)).toMatchObject([{ status: "cancelled" }]);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("deduplicates ready and reminder pushes and rechecks caregiver eligibility", async () => {
+      const family = await household(), d = deps({ env: liveEnv() });
+      await reg(family.caregiver, family.family, { bindingId, environment: "production" }, d);
+      const { timesheet } = await submittedEvent(family);
+      const ready = { timesheet, kind: "ready" as const, versionKey: family.sheet };
+      const reminder = { timesheet, kind: "reminder" as const, versionKey: "ready:" + family.sheet };
+      vi.mocked(fetch).mockResolvedValue(new Response(null));
+      expect(await pushTimesheetEvent(reminder, d)).toBe(0);
+      await pg.query("update timesheets set status='draft' where id=$1", [family.sheet]);
+      expect(await pushTimesheetEvent(ready, d)).toBe(1);
+      expect(await pushTimesheetEvent(ready, d)).toBe(0);
+      await pg.query("update timesheet_settings set notify_reminder=false where family_id=$1", [family.family]);
+      expect(await pushTimesheetEvent(reminder, d)).toBe(0);
+      await pg.query("update timesheet_settings set notify_reminder=true where family_id=$1", [family.family]);
+      expect(await pushTimesheetEvent(reminder, d)).toBe(1);
+      expect(await pushTimesheetEvent(reminder, d)).toBe(0);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(await outbox(bindingId)).toMatchObject([{ status: "sent" }, { status: "sent" }]);
+    });
+  });
+
   describe("TestFlight", () => {
     const productionUrl = "https://api.push.apple.com/3/device/aabb";
     const production = (over: Record<string, string | undefined> = {}) =>
@@ -804,7 +893,7 @@ describe("Cloudflare fetch transport", () => {
     // Replace the deployment-specific identity pin only. The SQL fixture pins the same random trio.
     function pinFixture() {
       vi.spyOn(scope, "testFlightFixture").mockImplementation((e) =>
-        e.IOS_PUSH_QA_HOUSEHOLD_IDS === h.family && e.IOS_PUSH_QA_USER_IDS === [h.owner.userId, h.caregiver.userId].join(",")
+        e["IOS_PUSH_QA_HOUSEHOLD_IDS"] === h.family && e["IOS_PUSH_QA_USER_IDS"] === [h.owner.userId, h.caregiver.userId].join(",")
           ? { family: h.family, owner: h.owner.userId, caregiver: h.caregiver.userId }
           : null,
       );
@@ -916,7 +1005,7 @@ describe("Cloudflare fetch transport", () => {
 
     it.each(["gate", "membership", "revision"])("rechecks TestFlight %s immediately before sending", async (change) => {
       pinFixture();
-      const config = production(),
+      const config: Record<string, string | undefined> = production(),
         db = makeDb(),
         rpc = db.rpc;
       await reg(h.owner, h.family, { bindingId, environment: "production" }, deps({ env: enroll() }));
@@ -1107,7 +1196,7 @@ describe("Cloudflare fetch transport", () => {
   });
 
   it("excludes production devices before enqueue", async () => {
-    await reg(h.owner,h.family,{ bindingId, environment: "production" },deps({ env: enabledEnv({ APNS_ENVIRONMENT: "production" }) }));
+    await reg(h.owner,h.family,{ bindingId, environment: "production" },deps({ env: liveEnv() }));
     expect(await pushTimesheetEvent(await submittedEvent(h), deps({ env: env() }))).toBe(0);
     expect(await outbox(bindingId)).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();

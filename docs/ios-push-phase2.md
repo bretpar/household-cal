@@ -12,10 +12,11 @@ For the separately gated production endpoint, see [controlled TestFlight QA](ios
 | `IOS_PUSH_REGISTRATION_MODE` | Exactly `qa` | Explicit `live` only after separate approval |
 | `IOS_PUSH_QA_USER_IDS` | Comma-separated verified Supabase user UUIDs | Must be unset |
 | `IOS_PUSH_ENABLED` | `false` or absent | Requires a separate release decision |
-| `APNS_ENVIRONMENT` | `sandbox` for a development-signed Debug app | Must match signing and device environment |
+| `APNS_ENVIRONMENT` | `sandbox` for a development-signed Debug app | `production` for App Store and TestFlight |
 | `PUSH_TOKEN_ENCRYPTION_KEY` | Independent base64-encoded 32 random bytes | Required |
 | `PUSH_TOKEN_HMAC_KEY` | Separate base64-encoded 32 or more random bytes | Required |
-| `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_PRIVATE_KEY_P8` | Leave unset | Apple Team ID, Key ID and original multiline PEM |
+| `APNS_TRANSPORT` | Not required | `cloudflare-fetch` on the hosted worker |
+| `APNS_TEAM_ID`, `APNS_PRODUCTION_KEY_ID`, `APNS_PRODUCTION_PRIVATE_KEY_P8` | Not required | Apple Team ID, production-only topic key ID and original multiline PEM |
 
 Keep secrets in the server secret manager. Never put them in the WebView, VITE variables, Git, test reports or request logs. Keep storage keys stable while registrations exist. Key changes need an explicit re-encryption or re-enrollment plan.
 
@@ -77,7 +78,19 @@ Unknown fields are rejected. Errors are generic messages: `Invalid request`, `No
 
 ## Triggers
 
-Timesheet kinds only: ready, reminder, submitted (owners), correction and approved (assigned caregiver), using the existing version keys. Email claims in `timesheet_notifications` and the app badge are unchanged. Reminder pushes follow the existing email reminder schedule, so a caregiver who turned timesheet emails off gets ready/correction/approved pushes but no reminder push.
+Timesheet kinds only: ready, reminder, submitted (owners), correction and approved (assigned caregiver), using the existing version keys. Email claims in `timesheet_notifications` and the app badge are unchanged.
+### Hourly scheduling and email preferences
+
+The most recently ended pay period can generate a ready push for an eligible draft with counted entries even when caregiver email is off. A reminder requires an existing ready or correction email row marked `sent` with a creation time strictly over 24 hours and under 14 days ago. This records email service success, without proving inbox receipt. Missing, suppressed or merely claimed emails cannot trigger a reminder. Push alone never starts a reminder timer.
+
+The scheduler considers reminder push before checking the caregiver's current email preference. Turning off email after a qualifying send stops reminder email but can still leave a reminder push eligible. Delivery requires the current draft or matching correction version, household settings, caregiver access and an opted-in device. Repeat runs use the same version key per binding. The first hourly run after opt-in can include existing drafts and qualifying email history from before enrollment.
+
+### Production deployment and rollback
+
+1. Deploy the reviewed backend with `IOS_PUSH_REGISTRATION_ENABLED`, `IOS_PUSH_ENABLED`, `IOS_PUSH_SANDBOX_QA_ENABLED` and `IOS_PUSH_TESTFLIGHT_QA_ENABLED` all `false`. Verify authenticated preflight returns null, QA bindings are revoked and no outstanding deliveries remain. No migration or native update is needed for this correction.
+2. With switches still off, set `IOS_PUSH_REGISTRATION_MODE=live`, `APNS_ENVIRONMENT=production` and `APNS_TRANSPORT=cloudflare-fetch`. Remove `IOS_PUSH_QA_USER_IDS`, `IOS_PUSH_QA_HOUSEHOLD_IDS` and `IOS_PUSH_QA_BINDINGS` entirely, including empty values. Verify the dedicated production credentials above and preserve both storage keys. Generic sandbox credentials cannot substitute for either production secret. Reuse of a configured sandbox key ID or PEM fails closed.
+3. Only after separate authorization, publish registration and general delivery true together. Keep both QA switches false. Live scope includes eligible TestFlight and App Store installations. Confirm explicit opt-in, production binding, normal delivery counts and hourly results without logging payloads or tokens.
+4. To roll back, publish all four switches false immediately. Verify null preflight, no new claims or sends and inspect outstanding leases and retries before reopening. In-flight requests cannot be recalled. Authenticated revocation remains available.
 
 ## Apple and signed-device QA
 
@@ -86,5 +99,5 @@ Timesheet kinds only: ready, reminder, submitted (owners), correction and approv
 3. Confirm the updated web code and server are available in the authorized QA environment. The shell loads the live site and the bridge trusts only the HTTPS main frame on ourfamilycalendar.com or www.ourfamilycalendar.com. A local checkout or preview URL alone cannot test this integration. Arrange an isolated, trusted QA route and backend before writing registrations. Do not widen the origin allowlist or point QA at production by default.
 4. Start with both flags off. Verify ordinary launch, recovery, login and resume without automatic permission prompts. Then set QA mode and the approved user UUIDs before authorizing registration in the isolated environment. Confirm an unlisted eligible account receives a null preflight and cannot register directly. Keep the provider key absent. Exercise explicit opt-in and denial, Settings permission loss, foreground renewal, two devices, token rotation when available, offline logout, sign-in under a new session, account switching and household removal. Check redacted counts, lease timestamps, revisions and tombstones. Require zero delivery rows and zero provider sends. Test owner, viewer with active caregiver profile, unrelated viewer, editor and private workspace. Private registrations receive no household alerts.
 5. Use controlled synthetic tap fixtures to verify warm and cold routing. A matching owner opens Activities → Timesheets. A connected caregiver opens the verified household's timesheet list. Ignore foreign, expired, signed-out, duplicate and malformed intents. Live receipt and cold starts from real APNs require a later explicitly authorized sandbox-only exercise. Keep production disabled.
-6. Verify each transport from the deployed worker. The default Node transport requires negotiated ALPN `h2`. The explicit server setting `APNS_TRANSPORT=cloudflare-fetch` is restricted to allowlisted sandbox or TestFlight QA. Unknown transports fail closed. There is no automatic fallback. On 2026-12-26, the temporary authenticated production check at `d81d5bbb` confirmed both gates were false. A fixed non-Apple receiver reported HTTP/2 frames for the native fetch POST. The separate Node request failed. Cleanup revision `528ed612` removed the check. Fetch cannot enforce or inspect ALPN directly, and the result is destination-specific. Sandbox acceptance, physical receipt and tap navigation passed for both QA roles. Production acceptance is untested.
+6. Verify each transport from the deployed worker. The Node transport requires negotiated ALPN `h2`. The explicit server setting `APNS_TRANSPORT=cloudflare-fetch` supports controlled sandbox and TestFlight QA and separately authorized live production. Unknown transports fail closed. There is no automatic fallback. On 2026-12-26, the temporary authenticated production check at `d81d5bbb` confirmed both gates were false. A fixed non-Apple receiver reported HTTP/2 frames for the native fetch POST. The separate Node request failed. Cleanup revision `528ed612` removed the check. Fetch cannot enforce or inspect ALPN directly, and the result is destination-specific. Sandbox acceptance, physical receipt and tap navigation passed for both QA roles. TestFlight 3.1 (7) also passed production endpoint delivery and tap routing for both roles under QA restrictions.
    Use only the separately authorized QA window for the relevant environment. Never use live mode for QA.
