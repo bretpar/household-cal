@@ -169,7 +169,6 @@ export async function notifyTimesheetReviewed(timesheetId: string) {
     const isApproved = t.status === "approved";
     if (isApproved ? !settings.notify_approved : t.status !== "needs_correction" || !settings.notify_correction) return;
     await pushFor(isApproved ? "approved" : "correction", `${t.id}:${t.reviewed_at}`, t);
-    if (isApproved && await (await import("./ios-push-single.server")).testSheet(t.id)) return;
     const who = await caregiverRecipient(admin, t.family_id, t.family_member_id);
     if (!who?.optedIn) return;
     await claimAndSend(
