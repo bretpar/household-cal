@@ -66,7 +66,7 @@ async function pushFor(kind: "ready" | "reminder" | "submitted" | "correction" |
 }
 async function pushEnabled() {
   const config = (await import("@/lib/ios-push.server")).iosPushConfig();
-  return !!config && !config.sandbox; // Scheduled ready/reminder work stays out of controlled QA.
+  return !!config && !config.qa; // Scheduled ready/reminder work stays out of controlled QA.
 }
 
 async function emailForUser(admin: AnyDb, userId: string): Promise<string | null> {
