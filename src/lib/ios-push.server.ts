@@ -5,8 +5,8 @@
  * Device tokens are stored AES-GCM encrypted with a separate keyed HMAC for lookup; they
  * are never logged or returned. All database work goes through service-only functions.
  */
-import { sandboxPolicy, sandboxRecipient, type SandboxPolicy } from "./ios-push-sandbox.server";
-import { postSandboxPushFetch } from "./ios-push-fetch.server";
+import { qaPolicy, qaRecipient, testFlightFixture, type QaPolicy } from "./ios-push-sandbox.server";
+import { postPushFetch } from "./ios-push-fetch.server";
 import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
 import { hasFeature } from "@/lib/features";
 import { IOS_PUSH_TOPIC, iosPushPayload, type IosPushEnvironment, type IosPushKind, type RegisterIosPushInput } from "@/lib/ios-push";
@@ -42,7 +42,7 @@ export class PushError extends Error {
 /* ------------------------------------------------------------------ config */
 
 export interface PushConfig {
-  sandbox: SandboxPolicy | null;
+  qa: QaPolicy | null;
   transport: "node-http2" | "cloudflare-fetch";
   teamId: string;
   keyId: string;
@@ -71,10 +71,17 @@ function iosRegistrationConfig(env: Env = process.env) {
   const mode = env["IOS_PUSH_REGISTRATION_MODE"];
   const raw = env["IOS_PUSH_QA_USER_IDS"];
   let allowed: Set<string> | undefined;
-  const sandbox = sandboxPolicy(env);
-  if (mode === "sandbox_qa") {
-    if (!sandbox) return null;
-    allowed = new Set(Object.values(sandbox.devices).map(d => d.user));
+  const testFlight = mode === "testflight_enroll" || mode === "testflight_qa";
+  if (testFlight && (env["APNS_ENVIRONMENT"] !== "production" || env["APNS_TRANSPORT"] !== "cloudflare-fetch" ||
+      env["IOS_PUSH_ENABLED"] !== "false" || env["IOS_PUSH_SANDBOX_QA_ENABLED"] !== "false")) return null;
+  const fixture = testFlight ? testFlightFixture(env) : null;
+  const qa = qaPolicy(env, fixture);
+  if (mode === "testflight_enroll") {
+    if (!fixture || env["IOS_PUSH_TESTFLIGHT_QA_ENABLED"] !== "false") return null;
+    allowed = new Set([fixture.owner, fixture.caregiver]);
+  } else if (mode === "sandbox_qa" || mode === "testflight_qa") {
+    if (!qa) return null;
+    allowed = new Set(Object.values(qa.devices).map(d => d.user));
   } else if (mode === "qa") {
     if (env["APNS_ENVIRONMENT"] !== "sandbox") return null;
     const ids = raw?.split(",").map(id => id.trim().toLowerCase());
@@ -82,6 +89,7 @@ function iosRegistrationConfig(env: Env = process.env) {
     allowed = new Set(ids);
   } else if (mode !== "live" || raw !== undefined || env["IOS_PUSH_ENABLED"] !== "true" ||
       env["IOS_PUSH_QA_HOUSEHOLD_IDS"] !== undefined || env["IOS_PUSH_QA_BINDINGS"] !== undefined ||
+      ![undefined, "false"].includes(env["IOS_PUSH_TESTFLIGHT_QA_ENABLED"]) ||
       ![undefined, "false"].includes(env["IOS_PUSH_SANDBOX_QA_ENABLED"])) {
     // Never interpret a missing mode or a leftover QA list as unrestricted access.
     return null;
@@ -92,7 +100,7 @@ function iosRegistrationConfig(env: Env = process.env) {
   if (environment !== "sandbox" && environment !== "production") return null;
   if (!encryptionKey || encryptionKey.length !== 32 || !hmacKey || hmacKey.length < 32) return null;
   if (hmacKey.length === encryptionKey.length && encryptionKey.every((v, i) => hmacKey[i] === v)) return null;
-  return { mode, sandbox, allowed, environment, encryptionKey, hmacKey } as const;
+  return { mode, qa, fixture, allowed, environment, encryptionKey, hmacKey } as const;
 }
 
 // Both handlers use only the user ID supplied by verified-account middleware.
@@ -107,19 +115,22 @@ export function registrationEnvironmentFor(userId: string, env: Env = process.en
 
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
   const registration = iosRegistrationConfig(env);
-  if (!registration || (registration.mode !== "live" && !registration.sandbox)) return null;
+  if (!registration || (registration.mode !== "live" && !registration.qa)) return null;
   const transport = env["APNS_TRANSPORT"] ?? "node-http2";
   if (transport === "cloudflare-fetch") {
-    if (!registration.sandbox || registration.environment !== "sandbox" || typeof globalThis.fetch !== "function" ||
+    if (!registration.qa || registration.environment !== registration.qa.environment || typeof globalThis.fetch !== "function" ||
         typeof globalThis.AbortSignal?.timeout !== "function") return null;
   } else if (transport !== "node-http2" || !supportsPushHttp2()) return null;
   const teamId = env["APNS_TEAM_ID"]?.trim() ?? "";
-  const keyId = env["APNS_KEY_ID"]?.trim() ?? "";
-  const privateKeyP8 = env["APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
+  // Never fall back to sandbox credentials for TestFlight.
+  const testFlight = registration.mode === "testflight_qa";
+  const keyId = env[testFlight ? "APNS_PRODUCTION_KEY_ID" : "APNS_KEY_ID"]?.trim() ?? "";
+  const privateKeyP8 = env[testFlight ? "APNS_PRODUCTION_PRIVATE_KEY_P8" : "APNS_PRIVATE_KEY_P8"]?.trim() ?? "";
+  if (testFlight && (keyId === env["APNS_KEY_ID"]?.trim() || privateKeyP8.replace(/\s/g, "") === env["APNS_PRIVATE_KEY_P8"]?.replace(/\s/g, ""))) return null;
   if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId)) return null;
   if (!/^-----BEGIN PRIVATE KEY-----[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/.test(privateKeyP8)) return null;
   const { environment, encryptionKey, hmacKey } = registration;
-  return { sandbox: registration.sandbox, transport, teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
+  return { qa: registration.qa, transport, teamId, keyId, privateKeyP8, environment, encryptionKey, hmacKey };
 }
 
 /* ------------------------------------------------------------------ crypto */
@@ -214,11 +225,12 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
   if (!config) throw new PushError("retryable"); // push is off: no device token is stored
   if (!caller.sessionId || !UUID.test(caller.sessionId)) throw new PushError("unauthenticated");
   if (!allowsRegistration(config, caller.userId)) throw new PushError("forbidden");
+  if (config.fixture && config.fixture.family !== input.familyId) throw new PushError("forbidden");
   if (input.environment !== config.environment) throw new PushError("conflict");
   const db = await database(deps);
   await assertPushScope(db, caller.userId, input.familyId);
   // Never enroll or rotate an unapproved token during the delivery window.
-  const policy = config.sandbox;
+  const policy = config.qa;
   if (policy && (policy.family !== input.familyId || policy.devices[input.bindingId]?.user !== caller.userId)) {
     throw new PushError("forbidden");
   }
@@ -250,7 +262,7 @@ const PROVIDER_TOKEN_TTL_MS = 30 * 60_000;
 
 /** Apple ES256 provider token, reused for 30 minutes (Apple accepts 20 to 60). */
 export async function apnsProviderToken(config: PushConfig, nowMs: number): Promise<string> {
-  const id = `${config.teamId}:${config.keyId}:${config.privateKeyP8}`;
+  const id = `${config.environment}:${config.teamId}:${config.keyId}:${config.privateKeyP8}`;
   if (cachedProviderToken && cachedProviderToken.id === id && nowMs - cachedProviderToken.issuedAt < PROVIDER_TOKEN_TTL_MS && nowMs >= cachedProviderToken.issuedAt) {
     return cachedProviderToken.token;
   }
@@ -299,8 +311,9 @@ export function interpretApnsResponse(status: number, apnsId: string | null, bod
 
 async function sendToApns(config: PushConfig, deviceToken: string, binding: string, expiresAtMs: number, deps: PushDeps): Promise<ApnsResult> {
   const now = (deps.now ?? Date.now)();
+  if (config.environment !== "production" && config.environment !== "sandbox") return { outcome: "failed", code: "environment_mismatch" };
   const host = config.environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
-  const send: FetchLike = deps.fetch ?? (config.transport === "cloudflare-fetch" ? postSandboxPushFetch : postPushHttp2);
+  const send: FetchLike = deps.fetch ?? (config.transport === "cloudflare-fetch" ? (url, init) => postPushFetch(config.environment, url, init) : postPushHttp2);
   let response: Awaited<ReturnType<FetchLike>>;
   try {
     response = await send(`https://${host}/3/device/${deviceToken}`, {
@@ -377,8 +390,8 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
   const config = iosPushConfig(deps.env);
   if (!config) return totals;
   try { await apnsProviderToken(config, (deps.now ?? Date.now)()); } catch { return totals; }
-  const policy = config.sandbox;
-  const stillAuthorized = () => !policy || JSON.stringify(iosPushConfig(deps.env)?.sandbox) === JSON.stringify(policy);
+  const policy = config.qa;
+  const stillAuthorized = () => !policy || JSON.stringify(iosPushConfig(deps.env)?.qa) === JSON.stringify(policy);
   const db = await database(deps);
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
@@ -399,11 +412,11 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           _error_code: extra.code ?? null, _retry_at: extra.retryAt ?? null, _invalidated_at: extra.invalidatedAt ?? null,
         });
       try {
-        if (policy && (!sandboxRecipient(policy, claim.family_id, claim.kind, claim.recipient_user_id) ||
+        if (policy && (!qaRecipient(policy, claim.family_id, claim.kind, claim.recipient_user_id) ||
             policy.devices[claim.binding_id]?.user !== claim.recipient_user_id ||
             policy.devices[claim.binding_id]?.revision !== claim.device_revision ||
-            claim.environment !== "sandbox")) {
-          await finish("cancelled", { code: "sandbox_denied" });
+            claim.environment !== policy.environment)) {
+          await finish("cancelled", { code: "qa_denied" });
           continue;
         }
         if (!(await timesheetPushStillEligible(db, claim))) {
@@ -474,7 +487,7 @@ export async function pushTimesheetEvent(event: TimesheetPushEvent, deps: PushDe
   try {
     const config = iosPushConfig(deps.env);
     if (!config) return 0;
-    const policy = config.sandbox;
+    const policy = config.qa;
     if (policy && (event.timesheet.family_id !== policy.family ||
         (event.kind !== "submitted" && event.kind !== "approved"))) return 0;
     // A malformed or unusable signing key must not build a backlog.
@@ -482,7 +495,7 @@ export async function pushTimesheetEvent(event: TimesheetPushEvent, deps: PushDe
     const db = await database(deps);
     let queued = 0;
     for (const userId of await recipientsFor(db, event)) {
-      if (policy && !sandboxRecipient(policy, event.timesheet.family_id, event.kind, userId)) continue;
+      if (policy && !qaRecipient(policy, event.timesheet.family_id, event.kind, userId)) continue;
       const claim = { family_id: event.timesheet.family_id, kind: event.kind, version_key: event.versionKey, recipient_user_id: userId, timesheet_id: event.timesheet.id };
       if (!(await timesheetPushStillEligible(db, claim))) continue;
       const { data, error } = await db.rpc(policy ? "enqueue_ios_push_sandbox" : "enqueue_ios_push", {

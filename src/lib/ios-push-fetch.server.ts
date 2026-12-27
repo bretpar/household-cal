@@ -1,12 +1,16 @@
-// Explicit sandbox opt-in only. Fetch cannot expose ALPN to the caller.
-// Never proxy a caller-supplied Request, follow redirects, or retry here.
-const endpoint = /^https:\/\/api\.sandbox\.push\.apple\.com\/3\/device\/(?:[a-f0-9]{2}){1,1024}$/;
+import type { IosPushEnvironment } from "./ios-push";
 
-export async function postSandboxPushFetch(
+// Validate the entire URL independently of the caller's choice of host.
+const sandbox = /^https:\/\/api\.sandbox\.push\.apple\.com\/3\/device\/(?:[a-f0-9]{2}){1,1024}$/;
+const production = /^https:\/\/api\.push\.apple\.com\/3\/device\/(?:[a-f0-9]{2}){1,1024}$/;
+
+export async function postPushFetch(
+  environment: IosPushEnvironment,
   url: string,
   init: { headers: Record<string, string>; body: string },
 ) {
-  if (!endpoint.test(url)) throw new Error("Invalid sandbox destination");
+  const endpoint = environment === "sandbox" ? sandbox : environment === "production" ? production : null;
+  if (!endpoint?.test(url)) throw new Error("Invalid APNs destination");
   try {
     const response = await fetch(url, {
       method: "POST",

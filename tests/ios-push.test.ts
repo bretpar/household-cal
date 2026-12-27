@@ -4,7 +4,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it, vi, afterEach } from "vitest";
 
 import * as http2 from "@/lib/ios-push-http2.server";
-import { postSandboxPushFetch } from "@/lib/ios-push-fetch.server";
+import * as scope from "@/lib/ios-push-sandbox.server";
+import { postPushFetch } from "@/lib/ios-push-fetch.server";
 import { IOS_PUSH_TOPIC, iosPushPayload, registerIosPushInput, revokeIosPushInput } from "@/lib/ios-push";
 import {
   PushError, apnsProviderToken, decryptPushToken, deliverPendingIosPushes, interpretApnsResponse, iosPushConfig, maintainIosPush,
@@ -760,7 +761,9 @@ describe("Cloudflare fetch transport", () => {
       add column is_anonymous boolean default false, add column deleted_at timestamptz, add column banned_until timestamptz;`);
     // The deployed tuple is private. Replace only its pin in this in-memory fixture.
     const pin = createHash("sha256").update([h.family, h.owner.userId, h.caregiver.userId].join(":")).digest("hex");
+    const candidate = readFileSync(new URL("../drizzle/unapplied/ios_push_testflight.sql", import.meta.url), "utf8");
     await pg.transaction(tx => tx.exec(sql.replace(/'[0-9a-f]{64}'/, "'" + pin + "'")));
+    await pg.transaction(tx => tx.exec(candidate.replace(/'[0-9a-f]{64}'/, "'" + pin + "'")));
   });
   beforeEach(async () => {
     await pg.exec("truncate ofc_push_private.ios_push_devices cascade");
@@ -776,6 +779,210 @@ describe("Cloudflare fetch transport", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  describe("TestFlight", () => {
+    const productionUrl = "https://api.push.apple.com/3/device/aabb";
+    const production = (over: Record<string, string | undefined> = {}) =>
+      env({
+        IOS_PUSH_REGISTRATION_MODE: "testflight_qa",
+        IOS_PUSH_SANDBOX_QA_ENABLED: "false",
+        IOS_PUSH_TESTFLIGHT_QA_ENABLED: "true",
+        APNS_ENVIRONMENT: "production",
+        APNS_PRODUCTION_KEY_ID: "PROD123456",
+        APNS_PRODUCTION_PRIVATE_KEY_P8: p8,
+        APNS_PRIVATE_KEY_P8: undefined,
+        ...over,
+      });
+    const enroll = () =>
+      production({
+        IOS_PUSH_REGISTRATION_MODE: "testflight_enroll",
+        IOS_PUSH_TESTFLIGHT_QA_ENABLED: "false",
+        APNS_PRODUCTION_KEY_ID: undefined,
+        APNS_PRODUCTION_PRIVATE_KEY_P8: undefined,
+      });
+    // Replace the deployment-specific identity pin only. The SQL fixture pins the same random trio.
+    function pinFixture() {
+      vi.spyOn(scope, "testFlightFixture").mockImplementation((e) =>
+        e.IOS_PUSH_QA_HOUSEHOLD_IDS === h.family && e.IOS_PUSH_QA_USER_IDS === [h.owner.userId, h.caregiver.userId].join(",")
+          ? { family: h.family, owner: h.owner.userId, caregiver: h.caregiver.userId }
+          : null,
+      );
+    }
+
+    it("pins the APNs host independently and rejects invalid environments before fetch", async () => {
+      for (const bad of [
+        url,
+        productionUrl + "?x",
+        productionUrl + "#",
+        productionUrl + "a",
+        productionUrl.replace("apple.com", "apple.com.evil"),
+        productionUrl.replace("https:", "http:"),
+      ]) {
+        await expect(postPushFetch("production", bad, init)).rejects.toThrow("Invalid APNs destination");
+      }
+      await expect(postPushFetch("sandbox", productionUrl, init)).rejects.toThrow();
+      await expect(postPushFetch("invalid" as never, url, init)).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("refuses a valid-looking but unpinned household even for enrollment", async () => {
+      expect(registrationEnvironmentFor(h.owner.userId, enroll())).toBeNull();
+      expect(iosPushConfig(production())).toBeNull();
+      expect(await code(reg(h.owner, h.family, { environment: "production" }, deps({ env: enroll() })))).toBe("retryable");
+      expect(rpcCalls).toEqual([]);
+    });
+
+    it("enrolls only the pinned household in production without any delivery or credentials", async () => {
+      pinFixture();
+      const d = deps({ env: enroll() });
+      expect(registrationEnvironmentFor(h.owner.userId, d.env)).toBe("production");
+      expect(registrationEnvironmentFor(randomUUID(), d.env)).toBeNull();
+      expect(await code(reg(h.owner, h.family, { bindingId }, d))).toBe("conflict");
+      expect(await code(reg(h.owner, null, { environment: "production" }, d))).toBe("forbidden");
+      expect(await code(reg(h.owner, randomUUID(), { environment: "production" }, d))).toBe("forbidden");
+      expect(await code(reg(await user(), h.family, { environment: "production" }, d))).toBe("forbidden");
+      await reg(h.owner, h.family, { bindingId, environment: "production" }, d);
+      expect(await pushTimesheetEvent(await submittedEvent(h), d)).toBe(0);
+      expect(await deliverPendingIosPushes(d)).toEqual({ sent: 0, failed: 0 });
+      expect(rpcCalls).toEqual(["register_ios_push_device"]);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("fails closed on conflicting flags, transport, environment, keys, or device approval", () => {
+      pinFixture();
+      expect(iosPushConfig(production())?.environment).toBe("production");
+      for (const bad of [
+        { IOS_PUSH_ENABLED: "true" },
+        { IOS_PUSH_ENABLED: undefined },
+        { IOS_PUSH_SANDBOX_QA_ENABLED: "true" },
+        { IOS_PUSH_TESTFLIGHT_QA_ENABLED: undefined },
+        { IOS_PUSH_TESTFLIGHT_QA_ENABLED: "false" },
+        { IOS_PUSH_REGISTRATION_ENABLED: "false" },
+        { IOS_PUSH_QA_BINDINGS: undefined },
+        { IOS_PUSH_QA_BINDINGS: h.owner.userId + ":" + bindingId + ":0" },
+        { IOS_PUSH_REGISTRATION_MODE: "live" },
+        { APNS_ENVIRONMENT: "sandbox" },
+        { APNS_TRANSPORT: "node-http2" },
+        { APNS_TRANSPORT: undefined },
+        { APNS_PRODUCTION_KEY_ID: undefined },
+        { APNS_PRODUCTION_PRIVATE_KEY_P8: undefined },
+        { APNS_PRIVATE_KEY_P8: p8 },
+        { APNS_PRODUCTION_KEY_ID: "KEY1234567" },
+      ])
+        expect(iosPushConfig(production(bad))).toBeNull();
+      expect(iosPushConfig(env({ IOS_PUSH_TESTFLIGHT_QA_ENABLED: "true" }))).toBeNull();
+      expect(iosPushConfig({ ...enroll(), IOS_PUSH_TESTFLIGHT_QA_ENABLED: "true" })).toBeNull();
+      expect(registrationEnvironmentFor(h.caregiver.userId, production())).toBeNull();
+    });
+
+    it("renews only an unchanged approval and deduplicates owner and caregiver deliveries", async () => {
+      pinFixture();
+      const cg = randomUUID(),
+        other = randomUUID(),
+        t = token();
+      const config = production({
+        IOS_PUSH_QA_BINDINGS: [h.owner.userId + ":" + bindingId + ":1", h.caregiver.userId + ":" + cg + ":1"].join(","),
+      });
+      const d = deps({ env: config }),
+        e = deps({ env: enroll() });
+      const input = { bindingId, environment: "production" as const, token: t };
+      await reg(h.owner, h.family, input, e);
+      await reg(h.caregiver, h.family, { bindingId: cg, environment: "production" }, e);
+      await reg(h.owner, h.family, { bindingId: other, environment: "production" }, e);
+      await reg(h.owner, h.family, input, d);
+      expect(await code(reg(h.owner, h.family, { ...input, token: token() }, d))).toBe("forbidden");
+      expect(await code(reg(h.owner, h.family, { ...input, bindingId: other }, d))).toBe("forbidden");
+      vi.mocked(fetch).mockResolvedValue(new Response(null));
+      const event = await submittedEvent(h);
+      expect(await pushTimesheetEvent(event, d)).toBe(1);
+      expect(await pushTimesheetEvent(event, d)).toBe(0);
+      const row = await one(
+        "update timesheets set status='approved', reviewed_at=now() where id=$1 returning to_jsonb(reviewed_at)#>>'{}' as ts",
+        [h.sheet],
+      );
+      expect(await pushTimesheetEvent({ ...event, kind: "approved", versionKey: h.sheet + ":" + row.ts }, d)).toBe(1);
+      expect(await outbox(other)).toEqual([]);
+      expect(vi.mocked(fetch).mock.calls.map((c) => c[1]?.body)).toEqual(
+        [bindingId, cg].map((id) => JSON.stringify(iosPushPayload(id))),
+      );
+      for (const [target, options] of vi.mocked(fetch).mock.calls) {
+        expect(target).toMatch(/^https:\/\/api\.push\.apple\.com\/3\/device\/[0-9a-f]+$/);
+        expect(options).toMatchObject({ method: "POST", redirect: "error", credentials: "omit" });
+        expect(new Headers(options?.headers).get("apns-topic")).toBe(IOS_PUSH_TOPIC);
+      }
+      expect(http2.postPushHttp2).not.toHaveBeenCalled();
+    });
+
+    it.each(["gate", "membership", "revision"])("rechecks TestFlight %s immediately before sending", async (change) => {
+      pinFixture();
+      const config = production(),
+        db = makeDb(),
+        rpc = db.rpc;
+      await reg(h.owner, h.family, { bindingId, environment: "production" }, deps({ env: enroll() }));
+      db.rpc = async (fn, args) => {
+        if (fn === "ios_push_sandbox_lease_live") {
+          if (change === "gate") config["IOS_PUSH_TESTFLIGHT_QA_ENABLED"] = "false";
+          if (change === "membership") await pg.query("update family_members set active=false where id=$1", [h.member]);
+          if (change === "revision")
+            await pg.query("update ios_push_devices set revision=revision+1 where binding_id=$1", [bindingId]);
+        }
+        return rpc(fn, args);
+      };
+      try {
+        expect(await pushTimesheetEvent(await submittedEvent(h), deps({ db, env: config }))).toBe(1);
+        expect((await outbox(bindingId))[0]?.status).toBe("cancelled");
+        expect(fetch).not.toHaveBeenCalled();
+        expect(http2.postPushHttp2).not.toHaveBeenCalled();
+      } finally {
+        await pg.query("update family_members set active=true where id=$1", [h.member]);
+      }
+    });
+
+    it("excludes sandbox bindings, mixed policies, general claims and stale QA leases", async () => {
+      pinFixture();
+      const db = makeDb(),
+        policy = iosPushConfig(production())!.qa!;
+      const args = {
+        _family: h.family,
+        _kind: "submitted",
+        _version_key: (await submittedEvent(h)).versionKey,
+        _recipient: h.owner.userId,
+        _timesheet: h.sheet,
+      };
+      await reg(h.owner, h.family, { bindingId });
+      expect((await db.rpc("enqueue_ios_push_sandbox", { ...args, _policy: policy })).data).toBe(0);
+      await pg.exec("truncate ofc_push_private.ios_push_devices cascade");
+      await reg(h.owner, h.family, { bindingId, environment: "production" }, deps({ env: enroll() }));
+      const sandbox = iosPushConfig(env())!.qa!;
+      for (const bad of [
+        sandbox,
+        { ...policy, mode: "sandbox_qa" },
+        { ...policy, environment: null },
+        { ...policy, environment: "sandbox" },
+      ]) {
+        expect((await db.rpc("enqueue_ios_push_sandbox", { ...args, _policy: bad })).data).toBe(0);
+      }
+      expect((await db.rpc("enqueue_ios_push_sandbox", { ...args, _policy: policy })).data).toBe(1);
+      expect((await db.rpc("claim_ios_push_deliveries", { _limit: 25, _lease_seconds: 60 })).data).toEqual([]);
+      expect((await db.rpc("claim_ios_push_sandbox", { _policy: sandbox })).data).toEqual([]);
+      const claim = (await db.rpc("claim_ios_push_sandbox", { _policy: policy })).data as {
+        id: string;
+        lease_token: string;
+      }[];
+      const lease = {
+        _id: claim[0]!.id,
+        _lease: claim[0]!.lease_token,
+        _binding: bindingId,
+        _revision: 1,
+        _recipient: h.owner.userId,
+      };
+      expect((await db.rpc("ios_push_sandbox_lease_live", { ...lease, _policy: policy })).data).toBe(true);
+      expect((await db.rpc("ios_push_sandbox_lease_live", { ...lease, _policy: sandbox })).data).toBe(false);
+      await revokeIosPushDevice(h.owner, bindingId, deps({ env: {} }));
+      expect((await db.rpc("ios_push_sandbox_lease_live", { ...lease, _policy: policy })).data).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
   });
 
   it("requires explicit selection and keeps all existing gates closed", () => {
@@ -805,11 +1012,11 @@ describe("Cloudflare fetch transport", () => {
   it("pins the exact sandbox destination and does not follow redirects or expose network errors", async () => {
     for (const bad of [url.replace("sandbox.", ""), url.replace("https:", "http:"),
       url.replace(".com/", ".com.example/"), url + "?a=b", url + "/extra", url + "a"]) {
-      await expect(postSandboxPushFetch(bad, init)).rejects.toThrow("Invalid sandbox destination");
+      await expect(postPushFetch("sandbox", bad, init)).rejects.toThrow("Invalid APNs destination");
     }
     expect(fetch).not.toHaveBeenCalled();
     vi.mocked(fetch).mockRejectedValueOnce(new Error(url));
-    await expect(postSandboxPushFetch(url, init)).rejects.toThrow(/^Push transport failed$/);
+    await expect(postPushFetch("sandbox", url, init)).rejects.toThrow(/^Push transport failed$/);
     expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({
       method: "POST", redirect: "error", credentials: "omit", signal: expect.any(AbortSignal),
     }));
@@ -819,8 +1026,8 @@ describe("Cloudflare fetch transport", () => {
   it("bounds the response stream and preserves rejection metadata", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response("x".repeat(8193)))
       .mockResolvedValueOnce(Response.json({ reason: "Unregistered", timestamp: 42 }, { status: 410 }));
-    await expect(postSandboxPushFetch(url, init)).rejects.toThrow("Push transport failed");
-    const r = await postSandboxPushFetch(url, init);
+    await expect(postPushFetch("sandbox", url, init)).rejects.toThrow("Push transport failed");
+    const r = await postPushFetch("sandbox", url, init);
     expect(interpretApnsResponse(r.status, null, await r.text())).toEqual({
       outcome: "unregistered", code: "Unregistered", invalidatedAt: new Date(42).toISOString(),
     });
@@ -907,7 +1114,7 @@ describe("Cloudflare fetch transport", () => {
   });
 
   it("isolates normal claims and rejects a stale approval before taking a lease", async () => {
-    const db = makeDb(), policy = iosPushConfig(env())!.sandbox!;
+    const db = makeDb(), policy = iosPushConfig(env())!.qa!;
     await reg(h.owner,h.family,{ bindingId });
     const args = { _family: h.family, _kind: "submitted", _version_key: (await submittedEvent(h)).versionKey,
       _recipient: h.owner.userId, _timesheet: h.sheet };
