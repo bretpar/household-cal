@@ -30,17 +30,17 @@ export function SettingsSection({
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="space-y-3">
+    <Collapsible open={open} onOpenChange={setOpen} className="space-y-2">
       <CollapsibleTrigger
         className={cn(
-          "flex min-h-16 w-full items-center gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           tone === "muted"
             ? "border-dashed border-border bg-surface-muted/50"
-            : "border-border-soft bg-card shadow-soft",
+            : "border-border-soft bg-card",
         )}
       >
         {icon ? (
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-muted-foreground">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted text-muted-foreground">
             {icon}
           </span>
         ) : null}
@@ -57,7 +57,7 @@ export function SettingsSection({
           aria-hidden
         />
       </CollapsibleTrigger>
-      <CollapsibleContent className="space-y-4 px-0.5 pb-1">{children}</CollapsibleContent>
+      <CollapsibleContent className="space-y-3 pb-1">{children}</CollapsibleContent>
     </Collapsible>
   );
 }

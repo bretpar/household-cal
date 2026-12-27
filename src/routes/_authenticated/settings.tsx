@@ -11,6 +11,8 @@ import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { AccountVerificationStatus, prefetchAccountVerification } from "@/components/GuestAccess";
 import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
+import { AccountEmail } from "@/components/AccountEmail";
+import { SettingsSection } from "@/components/SettingsSection";
 import { HelpGuides } from "@/components/HelpGuides";
 import { calendarIconComponent } from "@/lib/calendar-icons";
 import { useCalendar } from "@/lib/calendar-store";
@@ -50,7 +52,7 @@ function CaregiverSettings() {
 
   return (
     <AppShell>
-      <div className="space-y-5">
+      <div className="space-y-3">
         <header>
           <h1 className="text-2xl font-bold sm:text-3xl">Settings</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -99,20 +101,21 @@ function CaregiverSettings() {
           </div>
         </section>
 
-        <section className="space-y-3" aria-label="Help & Guides">
-          <h2 className="text-sm font-bold">Help & Guides</h2>
-          <HelpGuides audience="connected" timesheets={timesheets.active && hasFeature("timesheets", { familyId: family?.id })} />
-        </section>
-
-        <section className="space-y-3" aria-label="Timesheet Settings">
-          <h2 className="text-sm font-bold">Timesheets</h2>
+        <SettingsSection title="Emails & Notifications" description="Your personal notification preferences">
           <TimesheetEmailPref />
           {hasFeature("timesheets", { familyId: family?.id }) && !timesheets.loaded
             ? <div className="min-h-14 animate-pulse rounded-2xl border border-border-soft bg-card" aria-hidden />
             : timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
+        </SettingsSection>
+
+        <section className="space-y-2" aria-label="Help & Guides">
+          <h2 className="text-sm font-bold">Help & Guides</h2>
+          <HelpGuides audience="connected" timesheets={timesheets.active && hasFeature("timesheets", { familyId: family?.id })} />
         </section>
 
         <section className="space-y-3 border-t border-border-soft pt-5" aria-label="Account">
+          <h2 className="text-sm font-bold">Account</h2>
+          <AccountEmail />
           <AccountVerificationStatus />
           <ChangePasswordDialog />
           <SignOutButton />

@@ -94,15 +94,20 @@ export function TimesheetSettings() {
   return (
     <div className="space-y-4">
       <TimesheetsMasterToggle active={status.active} disabled={!status.loaded} />
-      {status.active ? (
-        <>
-          <PayPeriodSettings />
-          <NotificationSettings />
-          <AppBadgeToggle />
-        </>
-      ) : null}
+      {status.active ? <PayPeriodSettings /> : null}
     </div>
   );
+}
+
+/** Existing controls, moved to Emails & Notifications with the same eligibility. */
+export function TimesheetNotificationSettings() {
+  const { isOwner, family } = useCalendar();
+  const status = useTimesheetsStatus();
+  if (!isOwner || !hasFeature("timesheets", { familyId: family?.id }) || !status.active) return null;
+  return <div className="space-y-3">
+    <NotificationSettings />
+    <AppBadgeToggle showHeading />
+  </div>;
 }
 
 /** Owner-only household switch. Turning it off never deletes or changes time cards. */
@@ -230,8 +235,8 @@ function PushToggle({ onPermission }: { onPermission: () => void }) {
     if (on && !result.enabled) toast.error("Turn on alerts in iPhone Settings › Notifications.");
   };
   return (
-    <label className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
-      <span>
+    <label className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2">
+      <span className="min-w-0">
         <span className="block font-semibold">Timesheet notifications</span>
         <span className="block text-xs text-muted-foreground">Allow alerts on this iPhone. Delivery requires an active notification service.</span>
       </span>
@@ -240,7 +245,7 @@ function PushToggle({ onPermission }: { onPermission: () => void }) {
   );
 }
 
-export function AppBadgeToggle() {
+export function AppBadgeToggle({ showHeading = false }: { showHeading?: boolean } = {}) {
   const [granted, setGranted] = useState(false);
   const check = () => void appBadgePermission().then(value => setGranted(value === "granted"));
   useEffect(check, []);
@@ -257,8 +262,9 @@ export function AppBadgeToggle() {
     else if (v && state !== "granted") toast.error("Could not turn on app icon badges.");
   };
   return (<>
+    {showHeading ? <h2 className="text-sm font-bold">Your notification preferences</h2> : null}
     <PushToggle onPermission={check} />
-    <label className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+    <label className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2">
       <span className="min-w-0">
         <span className="block font-semibold">App icon badge</span>
         <span className="block text-xs text-muted-foreground">Show the number of timesheets waiting for your review.</span>
@@ -436,7 +442,7 @@ function PayPeriodSettings() {
     setEditing(true);
   };
   return (
-    <div className="space-y-3 rounded-2xl border border-border-soft bg-card p-4">
+    <div className="space-y-2 rounded-xl border border-border-soft bg-card p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-bold">Timesheet schedule</p>
         {!editing && data ? <Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={startEditing}>Change schedule</Button> : null}
@@ -520,11 +526,11 @@ function NotificationSettings() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save"),
   });
   return (
-    <div className="space-y-3 rounded-2xl border border-border-soft bg-card p-4">
-      <p className="text-sm font-bold">Email notifications</p>
-      <p className="text-xs text-muted-foreground">These emails only notify people. They never submit or approve a timesheet; caregivers submit their own, and you approve it in Activities.</p>
+    <div className="space-y-1 rounded-xl border border-border-soft bg-card p-3">
+      <h2 className="text-sm font-bold">Household timesheet emails</h2>
+      <p className="text-xs text-muted-foreground">Automatic emails for this household, not your personal preferences. Submission and approval stay in Activities.</p>
       {NOTIFY_LABELS.map(([key, label]) => (
-        <label key={key} className="flex items-center justify-between gap-3 text-sm">
+        <label key={key} className="flex min-h-11 items-center justify-between gap-3 text-sm">
           <span>{label}</span>
           <Switch
             checked={data ? data[key] : true}

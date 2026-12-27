@@ -150,7 +150,7 @@ export function EventCategorySettings() {
         {categories.map((category, index) => (
           <div
             key={category.id}
-            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-4"
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2"
           >
             <span
               className={cn("h-6 w-6 rounded-full", categoryAppearance(category).swatch)}
@@ -203,7 +203,7 @@ export function EventCategorySettings() {
           </div>
         ))}
 
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 p-4">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3 py-2">
           <span
             className={cn("h-6 w-6 rounded-full", UNCATEGORIZED_APPEARANCE.swatch)}
             aria-hidden

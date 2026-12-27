@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Mail, Plus, Send, Trash2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Mail, Plus, Send, Trash2, UserPlus } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { runGuardedMutation } from "@/lib/async-submit";
 import { useCalendar } from "@/lib/calendar-store";
 import { emailSelectableCalendars } from "@/lib/email-summaries/eligibility";
@@ -35,9 +37,39 @@ import {
   sendEmailSummaryPreview,
   setEmailScheduleEnabled,
 } from "@/lib/email-summaries.functions";
-import { cn } from "@/lib/utils";
 
 const SUMMARY_KEY = ["email-summaries"] as const;
+
+// Shared by Settings and the collapsed panel: start the independent read before
+// expansion, deduplicate it, and reuse only this verified user/household/role.
+export function useEmailSummarySettings(enabled = true) {
+  const { isOwner, family } = useCalendar();
+  const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
+  const load = useServerFn(getEmailSummarySettings);
+  const query = useQuery({
+    queryKey: [...SUMMARY_KEY, scope?.userId, family?.id, scope?.role],
+    queryFn: () => load({}),
+    enabled: enabled && isOwner && scope?.role === "owner" && !!family?.id && scope.family_id === family.id,
+    staleTime: 60_000,
+  });
+  return { ...query, data: isOwner && scope?.role === "owner" && scope.family_id === family?.id && query.data?.family_id === family?.id && query.data?.is_owner ? query.data : undefined };
+}
+
+function summarySchedule(frequency: string, time: string) {
+  const [hours, minutes] = time.split(":");
+  const hour = Number(hours);
+  const displayTime = `${hour % 12 || 12}:${minutes ?? "00"} ${hour >= 12 ? "PM" : "AM"}`;
+  const timing: Record<string, string> = { daily: "Daily · evening before", weekly: "Weekly · Sunday", monthly: "Monthly · 3 days before month starts" };
+  return `${timing[frequency] ?? frequency} at ${displayTime}`;
+}
+
+function recipientNames(recipients: { name: string }[]) {
+  const names = recipients.slice(0, 3).map(({ name }) => {
+    const parts = name.trim().split(/\s+/);
+    return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1]?.charAt(0)}.` : name;
+  });
+  return names.join(", ") + (recipients.length > 3 ? ` +${recipients.length - 3}` : "");
+}
 
 const FREQUENCY_LABEL: Record<string, string> = {
   daily: "Daily — the next day's activities",
@@ -95,7 +127,6 @@ function daysLabel(weekdays: string[]): string {
 export function EmailSummarySettings() {
   const { isOwner, sources, family } = useCalendar();
   const queryClient = useQueryClient();
-  const load = useServerFn(getEmailSummarySettings);
   const saveSchedule = useServerFn(saveEmailSchedule);
   const toggleSchedule = useServerFn(setEmailScheduleEnabled);
   const removeSchedule = useServerFn(deleteEmailSchedule);
@@ -116,11 +147,7 @@ export function EmailSummarySettings() {
   const [recipientDraft, setRecipientDraft] = useState<RecipientDraft | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
 
-  const { data, isLoading } = useQuery({
-    queryKey: SUMMARY_KEY,
-    queryFn: () => load({}),
-    enabled: isOwner,
-  });
+  const { data, isPending, isError, refetch } = useEmailSummarySettings();
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: SUMMARY_KEY });
   const selectableSources = emailSelectableCalendars(sources as never[]) as typeof sources;
@@ -192,57 +219,42 @@ export function EmailSummarySettings() {
     });
 
   return (
-    <section className="rounded-2xl border bg-card p-5 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 font-display text-xl font-bold">
-            <Mail className="h-5 w-5 text-primary" /> Email Summaries
+    <section className="rounded-xl border border-border-soft bg-card p-3" aria-label="Email Summaries">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-sm font-bold">
+            <Mail className="h-4 w-4 shrink-0 text-primary" /> Email Summaries
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Send the schedule ahead to family, sitters or grandparents. Each recipient only sees the
-            calendars you pick for them, in {data?.timezone ?? "your household"} time.
-          </p>
         </div>
-        <Button onClick={openNewSchedule} className="rounded-full">
-          <Plus className="mr-1.5 h-4 w-4" /> New summary
+        <Button onClick={openNewSchedule} size="sm" className="min-h-11 rounded-full px-3 text-xs">
+          <Plus className="h-3.5 w-3.5" /> New summary
         </Button>
       </div>
 
-      {isLoading && <p className="mt-5 text-sm text-muted-foreground">Loading summaries…</p>}
+      <p className="mt-1 text-xs text-muted-foreground">Household schedule emails · {data?.timezone ?? "household time"}.</p>
+      {isPending && <div role="status" className="mt-3 min-h-24 rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">Loading summaries…</div>}
+      {isError && <div role="alert" className="mt-3 text-sm text-muted-foreground">Could not load summaries. <Button variant="ghost" size="sm" className="min-h-11" onClick={() => void refetch()}>Try again</Button></div>}
 
-      {!isLoading && (data?.schedules?.length ?? 0) === 0 && (
-        <p className="mt-5 rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">
+      {!isPending && !isError && data && data.schedules.length === 0 && (
+        <p className="mt-3 min-h-24 rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">
           No summaries yet. Create one to email {family?.name ?? "your household"}'s upcoming
           schedule automatically.
         </p>
       )}
 
-      <div className="mt-5 space-y-4">
+      <div className="mt-3 space-y-2">
         {(data?.schedules ?? []).map((schedule) => (
-          <div key={schedule.id} className="rounded-xl border bg-background p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <div key={schedule.id} className="rounded-lg border border-border-soft bg-background p-3">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div>
                   <p className="truncate font-semibold">{schedule.name}</p>
-                  <span
-                    className={cn(
-                      "rounded-full px-2 py-0.5 text-xs font-semibold",
-                      schedule.enabled
-                        ? "bg-primary/15 text-primary"
-                        : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {schedule.enabled ? "Enabled" : "Paused"}
-                  </span>
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {FREQUENCY_LABEL[schedule.frequency]} · sends at {schedule.send_time}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {FREQUENCY_HINT[schedule.frequency]}
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {summarySchedule(schedule.frequency, schedule.send_time)}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="shrink-0">
                 <Switch
                   checked={schedule.enabled}
                   aria-label={schedule.enabled ? "Pause summary" : "Enable summary"}
@@ -254,10 +266,13 @@ export function EmailSummarySettings() {
                     )
                   }
                 />
+              </div>
+            </div>
+              <div className="mt-1 flex items-center gap-1">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="rounded-full"
+                  className="min-h-11 rounded-full px-3"
                   onClick={() =>
                     setScheduleDraft({
                       id: schedule.id,
@@ -272,7 +287,7 @@ export function EmailSummarySettings() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="rounded-full"
+                  className="min-h-11 rounded-full px-3"
                   onClick={() =>
                     act(
                       async () => {
@@ -291,6 +306,7 @@ export function EmailSummarySettings() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="min-h-11 min-w-11"
                   aria-label={`Delete ${schedule.name}`}
                   onClick={() =>
                     act(
@@ -303,9 +319,13 @@ export function EmailSummarySettings() {
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
               </div>
-            </div>
 
-            <div className="mt-4 space-y-2">
+            <Collapsible className="mt-1">
+              <CollapsibleTrigger className="flex min-h-11 w-full items-center gap-2 text-left text-xs text-muted-foreground">
+                <span className="min-w-0 flex-1">{schedule.recipients.length} recipient{schedule.recipients.length === 1 ? "" : "s"}{schedule.recipients.length ? ` · ${recipientNames(schedule.recipients)}` : " · Add recipients"}</span>
+                <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
+              </CollapsibleTrigger>
+            <CollapsibleContent className="space-y-2">
               {schedule.recipients.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   No recipients yet — add one to enable this summary.
@@ -399,7 +419,8 @@ export function EmailSummarySettings() {
               >
                 <UserPlus className="mr-1.5 h-3.5 w-3.5" /> Add recipient
               </Button>
-            </div>
+            </CollapsibleContent>
+            </Collapsible>
           </div>
         ))}
       </div>

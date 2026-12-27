@@ -289,7 +289,7 @@ export function HouseholdAccess({ inviteOnly = false, inviteOpen, onInviteOpenCh
           if (isBabysitter) return null;
           const displayRole = isBabysitter ? "babysitter" : m.role;
           return (
-          <div key={m.id} className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+          <div key={m.id} className="grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <div className="min-w-0">
               <p className="flex min-w-0 items-center gap-1.5 text-sm font-bold">
                 <span className="truncate">
@@ -365,7 +365,7 @@ export function HouseholdAccess({ inviteOnly = false, inviteOpen, onInviteOpenCh
             {(access.data?.invitations ?? []).map((inv) => (
               <div
                 key={inv.id}
-                className="grid gap-2 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                className="grid gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
               >
                 <div className="min-w-0">
                   <p className="flex min-w-0 items-center gap-1.5 text-sm font-bold">

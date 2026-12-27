@@ -217,6 +217,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
       key={member.id}
       className={cn(
         "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-3xl border border-border-soft bg-card p-4 shadow-soft",
+        scope === "family" && "rounded-xl px-3 py-2 shadow-none",
         !member.active && "opacity-60",
       )}
     >

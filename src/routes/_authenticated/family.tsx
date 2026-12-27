@@ -4,7 +4,6 @@ import {
   CalendarDays,
   ClipboardList,
   House,
-  Heart,
   UserRound,
 } from "lucide-react";
 
@@ -22,18 +21,16 @@ import { BuildDiagnostics } from "@/components/BuildDiagnostics";
 import { CaregiverVisibilityDiagnostic } from "@/components/CaregiverVisibilityDiagnostic";
 import { DeveloperTools } from "@/components/DeveloperTools";
 import { GoogleCalendarMaintenance } from "@/components/GoogleCalendarMaintenance";
-import { HelpGuides } from "@/components/HelpGuides";
-import { EmailSummarySettings } from "@/components/EmailSummarySettings";
+import { AccountEmail } from "@/components/AccountEmail";
+import { EmailSummarySettings, useEmailSummarySettings } from "@/components/EmailSummarySettings";
 import { EventCategorySettings } from "@/components/EventCategorySettings";
 import { FamilyMemberSettings } from "@/components/FamilyMemberSettings";
 import { HouseholdAccess } from "@/components/HouseholdAccess";
 import { SettingsSection } from "@/components/SettingsSection";
 import { SignOutButton } from "@/components/SignOutButton";
-import { TimesheetSettings } from "@/components/TimesheetSettings";
+import { TimesheetSettings, TimesheetNotificationSettings } from "@/components/TimesheetSettings";
 import { WeekStartSetting } from "@/components/WeekStartSetting";
 import { useCalendar } from "@/lib/calendar-store";
-import { hasFeature } from "@/lib/features";
-import { useTimesheetsStatus } from "@/lib/use-timesheets-status";
 import { SUPPORT_EMAIL } from "@/lib/support-contact";
 
 
@@ -83,13 +80,13 @@ function FamilyPageRoute() {
 function FamilyPage() {
   const { family, role, isOwner } = useCalendar();
   const guest = useIsGuestAccount();
-  const timesheets = useTimesheetsStatus();
+  useEmailSummarySettings(guest === false);
 
 
   return (
 
     <AppShell>
-      <div className="space-y-5">
+      <div className="space-y-3">
         <header>
           <h1 className="text-2xl font-bold sm:text-3xl">Settings</h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -112,11 +109,12 @@ function FamilyPage() {
 
         {guest === undefined ? <SectionPlaceholder /> : null}
         <VerifiedOnly><SettingsSection
-          title="Notifications / Emails"
-          description="Schedule helpful calendar summaries"
+          title="Emails & Notifications"
+          description="Household emails and your notification preferences"
           icon={<BellRing className="h-5 w-5" aria-hidden />}
         >
           <EmailSummarySettings />
+          <TimesheetNotificationSettings />
         </SettingsSection></VerifiedOnly>
 
         <SettingsSection
@@ -126,13 +124,14 @@ function FamilyPage() {
         >
           <FamilyMemberSettings scope="family" />
           <VerifiedOnly><HouseholdAccess /></VerifiedOnly>
+          {isOwner ? <VerifiedOnly><Link to="/activities" search={{ tab: "caregivers" }} className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold text-primary underline underline-offset-4">Manage caregivers</Link></VerifiedOnly> : null}
         </SettingsSection>
 
         {isOwner && guest === undefined ? <SectionPlaceholder /> : null}
         {isOwner && guest === false ? (
           <SettingsSection
             title="Timesheets"
-            description="Pay periods and timesheet emails"
+            description="Timesheet availability and schedule"
             icon={<ClipboardList className="h-5 w-5" aria-hidden />}
           >
             <TimesheetSettings />
@@ -142,20 +141,12 @@ function FamilyPage() {
 
 
         <SettingsSection
-          title="Help & Guides"
-          description="Role-specific tutorials and replayable guidance"
-          icon={<Heart className="h-5 w-5" aria-hidden />}
-        >
-          <HelpGuides audience={role ?? "viewer"} timesheets={isOwner && timesheets.active && hasFeature("timesheets", { familyId: family?.id })} />
-        </SettingsSection>
-
-        <SettingsSection
           title="Account"
           description="Your access level and sign-in controls"
           icon={<UserRound className="h-5 w-5" aria-hidden />}
         >
-          <div className="rounded-2xl border border-border-soft bg-card p-4">
-            <p className="text-sm font-bold">Signed-in access</p>
+          <div className="rounded-xl border border-border-soft bg-card p-3">
+            <AccountEmail />
             <p className="mt-1 text-xs text-muted-foreground">
               {role ? ROLE_LABEL[role] ?? role : "Household member"}
             </p>

@@ -135,3 +135,9 @@
 
 - [x] Verify immediate consent withdrawal, persisted denial, pending-startup invalidation and single clean-document reload.
 - [x] Verify conservative campaign validation and preserved descriptive UTM/social cleanup with 39 passing focused tests; commit only these fixes.
+
+## Settings simplification
+- [x] Reorganize household and connected-caregiver Settings without changing notification behavior; keep caregiver-only Help where no Activities exists.
+- [x] Compact summaries and verify independent, account-scoped loading.
+- [x] Run 31 focused tests, isolated desktop/mobile control checks and compilation; keep unpublished pending Apple 3.1 approval.
+- Live household Settings performance remains unmeasured: the available preview account redirects to incomplete onboarding; no household data was changed.
