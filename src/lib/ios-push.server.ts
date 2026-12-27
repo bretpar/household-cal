@@ -5,7 +5,6 @@
  * Device tokens are stored AES-GCM encrypted with a separate keyed HMAC for lookup; they
  * are never logged or returned. All database work goes through service-only functions.
  */
-import { permitted, windowOpen } from "./ios-push-single.server";
 import { sandboxPolicy, sandboxRecipient, type SandboxPolicy } from "./ios-push-sandbox.server";
 import { postSandboxPushFetch } from "./ios-push-fetch.server";
 import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
@@ -108,7 +107,7 @@ export function registrationEnvironmentFor(userId: string, env: Env = process.en
 
 export function iosPushConfig(env: Env = process.env): PushConfig | null {
   const registration = iosRegistrationConfig(env);
-  if (!registration?.sandbox || !windowOpen()) return null;
+  if (!registration || (registration.mode !== "live" && !registration.sandbox)) return null;
   const transport = env["APNS_TRANSPORT"] ?? "node-http2";
   if (transport === "cloudflare-fetch") {
     if (!registration.sandbox || registration.environment !== "sandbox" || typeof globalThis.fetch !== "function" ||
@@ -321,7 +320,6 @@ async function sendToApns(config: PushConfig, deviceToken: string, binding: stri
   }
   const result = interpretApnsResponse(response.status, response.headers.get("apns-id"), await response.text().catch(() => ""));
   if (result.outcome === "failed" && result.code === "config_ExpiredProviderToken") resetApnsProviderTokenCache();
-  if (result.outcome === "failed") return { ...result, code: String(response.status) + "_" + result.code };
   return result;
 }
 
@@ -371,9 +369,9 @@ export async function timesheetPushStillEligible(db: AnyDb, claim: Pick<Claim, "
     (t.status === "needs_correction" && claim.version_key === `correction:${t.id}:${t.reviewed_at}`);
 }
 
-const MAX_PASSES = 1;
+const MAX_PASSES = 3;
 
-/** Only the first lease is permitted in the controlled window. */
+/** Sends everything due. Bounded: at most three passes with short jittered waits in between. */
 export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ sent: number; failed: number }> {
   const totals = { sent: 0, failed: 0 };
   const config = iosPushConfig(deps.env);
@@ -382,6 +380,9 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
   const policy = config.sandbox;
   const stillAuthorized = () => !policy || JSON.stringify(iosPushConfig(deps.env)?.sandbox) === JSON.stringify(policy);
   const db = await database(deps);
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
+  const random = deps.random ?? Math.random;
 
   for (let pass = 0; pass < MAX_PASSES; pass += 1) {
     if (!stillAuthorized()) break;
@@ -390,7 +391,7 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
       : await db.rpc("claim_ios_push_deliveries", { _limit: 25, _lease_seconds: 60 });
     if (error) throw new Error("push claim failed");
     const claims = (data ?? []) as Claim[];
-    let dispatched = false;
+    let waitMs = 0;
     for (const claim of claims) {
       const finish = (outcome: string, extra: { apnsId?: string | null; code?: string; retryAt?: string; invalidatedAt?: string | null } = {}) =>
         db.rpc("complete_ios_push_delivery", {
@@ -398,8 +399,7 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           _error_code: extra.code ?? null, _retry_at: extra.retryAt ?? null, _invalidated_at: extra.invalidatedAt ?? null,
         });
       try {
-        if (claim.attempt_count !== 1 || !(await permitted(policy, claim.timesheet_id, claim.kind)) ||
-            policy && (!sandboxRecipient(policy, claim.family_id, claim.kind, claim.recipient_user_id) ||
+        if (policy && (!sandboxRecipient(policy, claim.family_id, claim.kind, claim.recipient_user_id) ||
             policy.devices[claim.binding_id]?.user !== claim.recipient_user_id ||
             policy.devices[claim.binding_id]?.revision !== claim.device_revision ||
             claim.environment !== "sandbox")) {
@@ -422,21 +422,18 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           ? await db.rpc("ios_push_sandbox_lease_live", { _policy: policy, _id: claim.id, _lease: claim.lease_token,
               _binding: claim.binding_id, _revision: claim.device_revision, _recipient: claim.recipient_user_id })
           : await db.rpc("ios_push_lease_live", { _id: claim.id, _lease: claim.lease_token });
-        if (dispatched || live.error || live.data !== true || !stillAuthorized()) {
+        if (live.error || live.data !== true || !stillAuthorized()) {
           await finish("cancelled", { code: "stale_binding" });
           continue;
         }
-        dispatched = true;
-        // Start this single, pinned request with a freshly signed provider JWT.
-        resetApnsProviderTokenCache();
         const result = await sendToApns(config, token, claim.binding_id, new Date(claim.expires_at).getTime(), deps);
         if (result.outcome === "sent") {
           await finish("sent", { apnsId: result.apnsId });
           totals.sent += 1;
         } else if (result.outcome === "retry") {
-          // Even an ambiguous transport failure is terminal for this exercise.
-          await finish("failed", { code: result.code });
-          totals.failed += 1;
+          const delay = 400 * 2 ** (claim.attempt_count - 1) + Math.floor(random() * 250);
+          waitMs = Math.max(waitMs, delay);
+          await finish("retry", { code: result.code, retryAt: new Date(now() + delay).toISOString() });
         } else {
           await finish(result.outcome, { code: result.code, invalidatedAt: result.outcome === "unregistered" ? result.invalidatedAt : null });
           totals.failed += 1;
@@ -446,7 +443,8 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
         totals.failed += 1;
       }
     }
-
+    if (waitMs === 0) break;
+    if (pass < MAX_PASSES - 1) await sleep(waitMs);
   }
   return totals;
 }
@@ -477,8 +475,8 @@ export async function pushTimesheetEvent(event: TimesheetPushEvent, deps: PushDe
     const config = iosPushConfig(deps.env);
     if (!config) return 0;
     const policy = config.sandbox;
-    if (!policy || event.timesheet.family_id !== policy.family ||
-        !(await permitted(policy, event.timesheet.id, event.kind))) return 0;
+    if (policy && (event.timesheet.family_id !== policy.family ||
+        (event.kind !== "submitted" && event.kind !== "approved"))) return 0;
     // A malformed or unusable signing key must not build a backlog.
     await apnsProviderToken(config, (deps.now ?? Date.now)());
     const db = await database(deps);
@@ -507,7 +505,7 @@ export async function maintainIosPush(deps: PushDeps = {}): Promise<void> {
     if (!iosRegistrationConfig(deps.env)) return;
     const db = await database(deps);
     await db.rpc("retire_undeliverable_ios_push_devices", {});
-    // No background dispatch during the single-submission window.
+    await deliverPendingIosPushes(deps);
   } catch {
     console.error("[ios-push] upkeep failed");
   }
