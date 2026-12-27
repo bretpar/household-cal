@@ -414,6 +414,13 @@ export const submitTimesheet = createServerFn({ method: "POST" })
     const me = await s.myCaregiver(context.supabase as unknown as AnyDb, context.userId, "write", data.family_id);
     const admin = await s.adminDb();
     const sheet = await s.editableSheet(admin, me.memberId, data.timesheet_id);
+    const gate = await import("./ios-push-single.server");
+    if (await gate.testSheet(sheet.id)) {
+      const { iosPushConfig } = await import("./ios-push.server");
+      const config = iosPushConfig();
+      if (sheet.status !== "draft" || sheet.submitted_at || !config ||
+          !(await gate.permitted(config.qa, sheet.id, "submitted"))) throw new Error("QA window closed");
+    }
     // Pick up calendar changes made outside the app's event saves (e.g. Google sync) first.
     await s.reconcileShiftTimesheets(admin, me.familyId, [me.memberId]);
     const { error } = await admin.rpc("transition_timesheet_atomic", {
