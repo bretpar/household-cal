@@ -761,9 +761,9 @@ describe("Cloudflare fetch transport", () => {
       add column is_anonymous boolean default false, add column deleted_at timestamptz, add column banned_until timestamptz;`);
     // The deployed tuple is private. Replace only its pin in this in-memory fixture.
     const pin = createHash("sha256").update([h.family, h.owner.userId, h.caregiver.userId].join(":")).digest("hex");
-    const candidate = readFileSync(new URL("../drizzle/unapplied/ios_push_testflight.sql", import.meta.url), "utf8");
+    const testFlightSql = readFileSync(new URL("../drizzle/migrations/0107_ios_push_testflight.sql", import.meta.url), "utf8");
     await pg.transaction(tx => tx.exec(sql.replace(/'[0-9a-f]{64}'/, "'" + pin + "'")));
-    await pg.transaction(tx => tx.exec(candidate.replace(/'[0-9a-f]{64}'/, "'" + pin + "'")));
+    await pg.transaction(tx => tx.exec(testFlightSql.replace(/'[0-9a-f]{64}'/, "'" + pin + "'")));
   });
   beforeEach(async () => {
     await pg.exec("truncate ofc_push_private.ios_push_devices cascade");

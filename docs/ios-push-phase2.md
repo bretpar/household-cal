@@ -1,8 +1,8 @@
 # iOS push integration and release gates
 
-This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Migrations 0104 through 0106 are applied to the shared database. Registration and delivery default off. Do not enable production delivery as part of registration QA.
+This supersedes the Phase 1 handoff in `docs/apns-phase-2.md`. Migrations 0104 through 0107 are applied to the shared database. Registration and delivery default off. Do not enable production delivery as part of registration QA.
 
-For the separately gated production endpoint, see [controlled TestFlight QA](ios-push-testflight.md). Its pending migration and approval steps are separate from sandbox QA.
+For the separately gated production endpoint, see [controlled TestFlight QA](ios-push-testflight.md). Migration 0107 is applied. TestFlight delivery requires separate approval.
 
 ## Server-only configuration
 
