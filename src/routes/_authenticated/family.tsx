@@ -154,13 +154,12 @@ function FamilyPage() {
           <AccountVerificationStatus />
           <VerifiedOnly><ChangePasswordDialog /></VerifiedOnly>
           <AccountDeletion />
-          <VerifiedOnly>
+          <BuildDiagnostics maintenance={isOwner ? <VerifiedOnly>
             <GoogleCalendarMaintenance>
-              <BuildDiagnostics />
               <CaregiverVisibilityDiagnostic />
               <DeveloperTools />
             </GoogleCalendarMaintenance>
-          </VerifiedOnly>
+          </VerifiedOnly> : null} />
         </SettingsSection>
 
 

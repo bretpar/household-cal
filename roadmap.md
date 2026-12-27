@@ -141,3 +141,9 @@
 - [x] Compact summaries and verify independent, account-scoped loading.
 - [x] Run 31 focused tests, isolated desktop/mobile control checks and compilation; keep unpublished pending Apple 3.1 approval.
 - Live household Settings performance remains unmeasured: the available preview account redirects to incomplete onboarding; no household data was changed.
+
+## Account version diagnostics
+- [x] Add loaded-bundle and existing-bridge iPhone version information for all roles, with safe copying.
+- [x] Hide Maintenance until an explicit support request while preserving authorization.
+- [x] Run seven focused tests, five isolated real-component browser scenarios and compilation; commit without publishing.
+- Live household Account verification remains blocked by the preview account's onboarding; physical iPhone bridge behavior remains device-only verification.

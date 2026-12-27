@@ -32,6 +32,7 @@ import { WeekView } from "@/components/WeekView";
 import { TimesheetEmailPref } from "./TimesheetEmailPreference";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { AccountDeletion } from "@/components/AccountDeletion";
+import { BuildDiagnostics } from "@/components/BuildDiagnostics";
 import { SignOutButton } from "@/components/SignOutButton";
 import { CaregiverGoogleSettings } from "./CaregiverGoogleSettings";
 import { UnifiedCaregiverTimesheets } from "./UnifiedCaregiverTimesheets";
@@ -631,7 +632,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
           </section>
           <CaregiverGoogleSettings userId={identity.data} />
-          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><SignOutButton /><AccountDeletion /></section>
+          <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><SignOutButton /><AccountDeletion /><BuildDiagnostics /></section>
         </div>}
       </CaregiverCalendarStore>}
     </div>

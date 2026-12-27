@@ -12,6 +12,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { AccountVerificationStatus, prefetchAccountVerification } from "@/components/GuestAccess";
 import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
 import { AccountEmail } from "@/components/AccountEmail";
+import { BuildDiagnostics } from "@/components/BuildDiagnostics";
 import { SettingsSection } from "@/components/SettingsSection";
 import { HelpGuides } from "@/components/HelpGuides";
 import { calendarIconComponent } from "@/lib/calendar-icons";
@@ -120,6 +121,7 @@ function CaregiverSettings() {
           <ChangePasswordDialog />
           <SignOutButton />
           <AccountDeletion />
+          <BuildDiagnostics />
         </section>
 
       </div>
