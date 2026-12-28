@@ -135,12 +135,7 @@ it("ignores taps before session sync and after a membership replacement", async 
   expect(postMessage.mock.calls.filter(([x]) => x.op === "take")).toHaveLength(1);
 });
 
-it("registers another signed-in iPhone from the account's Push choices only when iOS already allows alerts", async () => {
-  enabled = false;
-  permission = "prompt";
-  await start();
-  expect(api.iosPushOptIn).not.toHaveBeenCalled(); // never asks iOS, or the server, without permission
-  detachPush();
+it("registers another signed-in iPhone from the account's Push choices when iOS already allows alerts", async () => {
   enabled = false;
   permission = "granted";
   api.iosPushOptIn.mockResolvedValue({ wanted: true });
@@ -148,6 +143,52 @@ it("registers another signed-in iPhone from the account's Push choices only when
   await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
   expect(api.iosPushOptIn.mock.calls[0]![0].data).toEqual({ familyId: "household" });
   expect(postMessage.mock.calls.map(([x]) => x.op)).toContain("enable");
+});
+
+it("asks a never-asked eligible iPhone once after sign-in and registers after permission", async () => {
+  enabled = false;
+  permission = "prompt";
+  api.iosPushOptIn.mockResolvedValue({ wanted: true });
+  await start();
+  await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
+  await start();
+  expect(postMessage.mock.calls.filter(([x]) => x.op === "enable")).toHaveLength(1);
+});
+
+it("does not repeat an automatic prompt on resume even if the bridge still reports never asked", async () => {
+  enabled = false;
+  permission = "prompt";
+  api.iosPushOptIn.mockResolvedValue({ wanted: true });
+  postMessage.mockImplementation(async () => ({ enabled: false, permission: "prompt" }));
+  await start();
+  await vi.waitFor(() => expect(postMessage.mock.calls.filter(([x]) => x.op === "enable")).toHaveLength(1));
+  await start();
+  await matchPushDevice(scope);
+  expect(postMessage.mock.calls.filter(([x]) => x.op === "enable")).toHaveLength(1);
+  expect(api.registerIosPush).not.toHaveBeenCalled();
+});
+
+it("preserves an iPhone's denied permission without an automatic prompt", async () => {
+  enabled = false;
+  permission = "denied";
+  api.iosPushOptIn.mockResolvedValue({ wanted: true });
+  await start();
+  await matchPushDevice(scope);
+  expect(postMessage.mock.calls.filter(([x]) => x.op === "enable")).toHaveLength(0);
+  expect(api.registerIosPush).not.toHaveBeenCalled();
+});
+
+it("never prompts when all Push choices are off or the recipient is ineligible", async () => {
+  enabled = false;
+  permission = "prompt";
+  for (const reply of [{ wanted: false }, { wanted: null }]) {
+    api.iosPushOptIn.mockResolvedValue(reply);
+    await start();
+    await matchPushDevice(scope);
+    detachPush();
+  }
+  expect(postMessage.mock.calls.filter(([x]) => x.op === "enable")).toHaveLength(0);
+  expect(api.registerIosPush).not.toHaveBeenCalled();
 });
 
 it("leaves the device alone when every Push choice is off or no answer arrives", async () => {

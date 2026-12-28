@@ -99,12 +99,7 @@ export function TimesheetNotificationPreferences({ role, familyId, familyName }:
           );
         })}
       </div>
-      {pushOn && permission === "prompt" ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          This iPhone hasn't been allowed to show alerts yet.{" "}
-          <button type="button" className="font-semibold text-primary underline underline-offset-2" onClick={() => void allow()}>Allow notifications on this iPhone</button>
-        </p>
-      ) : pushOn && permission === "denied" ? (
+      {pushOn && permission === "denied" ? (
         <p className="mt-2 text-xs text-muted-foreground">{ALLOW_IN_SETTINGS}</p>
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">These are your own choices. Push reaches every iPhone where you're signed in and allow notifications.</p>

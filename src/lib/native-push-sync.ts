@@ -14,6 +14,7 @@ type Owner = {
   busy: boolean;
   again: boolean;
   matched?: number;
+  promptAttempted?: boolean;
 };
 let active: Owner | undefined;
 let generation = 0;
@@ -69,8 +70,8 @@ function revoke(owner: Owner, binding = owner.binding) {
 const familyOf = (scope: Scope) => scope.family_id === `caregiver:${scope.userId}` ? null : scope.family_id;
 
 // The account's own Push choices are the consent. Bring this device in line with them:
-// register it when Push was explicitly chosen and iOS already allows alerts (never prompts),
-// retire it when every Push choice was saved off. No answer, or nothing saved, changes nothing.
+// Register when iOS allows alerts, or ask once after sign-in when never asked.
+// Retire it when every Push choice is off. No authorized answer changes nothing.
 async function matchDevice(owner: Owner, status: { enabled?: boolean; permission?: string }) {
   if (!owner.ready || !live(owner)) return;
   const controller = new AbortController();
@@ -79,7 +80,11 @@ async function matchDevice(owner: Owner, status: { enabled?: boolean; permission
     const api = await import("./ios-push.functions");
     const reply = await api.iosPushOptIn({ data: { familyId: familyOf(owner.scope) }, signal: controller.signal, fetch: fencedFetch(owner) });
     if (!live(owner) || controller.signal.aborted) return;
-    if (reply?.wanted === true && !status.enabled && status.permission === "granted") await changePushConsent(owner.scope, true);
+    if (reply?.wanted === true && !status.enabled && (status.permission === "granted" ||
+        (status.permission === "prompt" && !owner.promptAttempted))) {
+      if (status.permission === "prompt") owner.promptAttempted = true;
+      await changePushConsent(owner.scope, true);
+    }
     else if (reply?.wanted === false && status.enabled) await changePushConsent(owner.scope, false);
     else return;
     window.dispatchEvent(new Event("ofc-push-ready"));
@@ -171,7 +176,8 @@ export async function syncPush(scope: Scope, current: Current) {
     owner.ready = true;
     if (status.revokedId) revoke(owner, status.revokedId);
     if (status.enabled) void drain(owner);
-    else if (status.permission === "granted" && Date.now() - (owner.matched ?? 0) > 5 * 60_000) {
+    else if ((status.permission === "granted" || (status.permission === "prompt" && !owner.promptAttempted)) &&
+        Date.now() - (owner.matched ?? 0) > 5 * 60_000) {
       owner.matched = Date.now();
       void matchDevice(owner, status);
     }
