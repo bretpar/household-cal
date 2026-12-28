@@ -19,6 +19,7 @@ export const registerIosPushInput = z
   })
   .strict();
 export const revokeIosPushInput = z.object({ bindingId }).strict();
+export const iosPushOptInInput = z.object({ familyId: z.string().regex(LOWERCASE_UUID).nullable() }).strict();
 
 export type RegisterIosPushInput = z.infer<typeof registerIosPushInput>;
 export type IosPushEnvironment = RegisterIosPushInput["environment"];

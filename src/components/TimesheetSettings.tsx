@@ -1,4 +1,4 @@
-import { changePushConsent, syncPush, takeCurrentPushTap } from "@/lib/native-push-sync";
+import { syncPush, takeCurrentPushTap } from "@/lib/native-push-sync";
 import { TimesheetHoursFields } from "@/components/TimesheetHoursFields";
 import { TimesheetNotificationPreferences } from "@/components/TimesheetNotificationPreferences";
 import { entryLeaveLabel, LeaveSummary, useLeaveState } from "@/components/TimesheetLeaveFields";
@@ -7,7 +7,7 @@ import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
 import { compactPeriod, TimesheetSummaryCard, summaryAction } from "@/components/BabysitterTimesheetPresentation";
 import { groupOwnerTimesheets, OWNER_TIMESHEET_STATUS, ownerActualSummary, ownerEntryActualRecorded } from "@/components/owner-timesheet-dashboard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { pushAvailable, pushCommand, type PushScreen } from "@/lib/native-push";
+import { pushAvailable, type PushScreen } from "@/lib/native-push";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -97,7 +97,7 @@ export function TimesheetSettings() {
   );
 }
 
-/** The owner's own timesheet choices plus this iPhone's alert and badge switches; same eligibility as before. */
+/** The owner's own timesheet choices plus this iPhone's badge switch; same eligibility as before. */
 export function TimesheetNotificationSettings() {
   const { isOwner, family } = useCalendar();
   const status = useTimesheetsStatus();
@@ -205,48 +205,15 @@ export function useNativeReviewBadge(count: number, eligible: boolean, screen?: 
   }, 0);
 }
 
-function PushToggle({ onPermission }: { onPermission: () => void }) {
-  const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
-  const [enabled, setEnabled] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const refresh = async () => {
-    const status = await pushCommand("status", scope);
-    if (scope === getVerifiedMembership() && status) setEnabled(!!status.enabled);
-  };
-  useEffect(() => {
-    if (!pushAvailable()) return;
-    void refresh();
-    window.addEventListener("ofc-push-ready", refresh);
-    return () => window.removeEventListener("ofc-push-ready", refresh);
-  }, [scope]);
-  useAppResume(() => void refresh(), 0);
-  if (!scope || !pushAvailable()) return null;
-  const change = async (on: boolean) => {
-    if (scope !== getVerifiedMembership()) return;
-    setBusy(true);
-    const result = await changePushConsent(scope, on);
-    setBusy(false);
-    if (scope !== getVerifiedMembership()) return;
-    if (!result) return void toast.error("Notification settings are unavailable.");
-    setEnabled(!!result.enabled);
-    onPermission();
-    if (on && !result.enabled) toast.error("Turn on alerts in iPhone Settings › Notifications.");
-  };
-  return (
-    <label className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2">
-      <span className="min-w-0">
-        <span className="block font-semibold">Timesheet notifications</span>
-        <span className="block text-xs text-muted-foreground">Allow alerts on this iPhone. Delivery requires an active notification service.</span>
-      </span>
-      <Switch checked={enabled} disabled={busy} onCheckedChange={(v) => void change(v)} />
-    </label>
-  );
-}
-
 export function AppBadgeToggle({ showHeading = false }: { showHeading?: boolean } = {}) {
   const [granted, setGranted] = useState(false);
   const check = () => void appBadgePermission().then(value => setGranted(value === "granted"));
-  useEffect(check, []);
+  useEffect(() => {
+    check();
+    // Allowing alerts from a Push switch can also change the badge permission.
+    window.addEventListener("ofc-push-ready", check);
+    return () => window.removeEventListener("ofc-push-ready", check);
+  }, []);
   useAppResume(check, 0);
   const enabled = useSyncExternalStore(subscribeAppBadgePreference, appBadgePreference, () => false);
   const [busy, setBusy] = useState(false);
@@ -261,7 +228,6 @@ export function AppBadgeToggle({ showHeading = false }: { showHeading?: boolean 
   };
   return (<>
     {showHeading ? <h2 className="text-sm font-bold">This iPhone</h2> : null}
-    <PushToggle onPermission={check} />
     <label className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2">
       <span className="min-w-0">
         <span className="block font-semibold">App icon badge</span>

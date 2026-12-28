@@ -154,3 +154,11 @@
 - [x] Database change approved by the user and applied (0109).
 - [x] Focused regression tests; not published, no native rebuild.
 - Live household check not done: the preview account redirects to onboarding. Until publishing, the published app still uses the earlier switches.
+
+## Single Push control for Timesheet Notifications
+- [x] Remove the per-device Timesheet notifications toggle; Push switches are the only control, App icon badge stays separate.
+- [x] Explicit Push-on asks iOS and registers the iPhone; other signed-in iPhones with permission register on sign-in or resume.
+- [x] Email and Push default ON for anyone who has not configured them; explicit opt-outs and iOS permission decisions kept.
+- [x] Heading shortened to "Timesheet Notifications" without phone truncation.
+- Waiting on the user: when an iPhone that was never asked should show Apple's prompt (currently a link in Settings).
+- Physical iPhone behavior needs a device check; no native rebuild, migration or publishing was done.

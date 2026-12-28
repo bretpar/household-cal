@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  getSession: vi.fn(), registerIosPush: vi.fn(), revokeIosPush: vi.fn(), iosPushRegistrationEnvironment: vi.fn(),
+  getSession: vi.fn(), registerIosPush: vi.fn(), revokeIosPush: vi.fn(), iosPushRegistrationEnvironment: vi.fn(), iosPushOptIn: vi.fn(),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: api.getSession } } }));
 vi.mock("@/lib/ios-push.functions", () => api);
-import { syncPush, detachPush, changePushConsent, observePushSession, takeCurrentPushTap } from "@/lib/native-push-sync";
+import { syncPush, detachPush, changePushConsent, matchPushDevice, observePushSession, takeCurrentPushTap } from "@/lib/native-push-sync";
 
 const scope = { userId: "owner", family_id: "household" };
 const jwt = (session_id: string) => `a.${btoa(JSON.stringify({ sub: "owner", session_id }))}.b`;
@@ -15,11 +15,13 @@ const token = { enabled: true, environment: "sandbox", bindingId: "binding", tok
 const start = () => syncPush(scope, () => scope);
 const changed = () => window.dispatchEvent(new Event("ofc-push-changed"));
 let enabled: boolean;
+let permission: string | undefined;
 let value: string;
 
 beforeEach(() => {
   vi.resetAllMocks();
   enabled = true;
+  permission = undefined;
   value = token.token;
   api.getSession.mockResolvedValue(session("one"));
   api.iosPushRegistrationEnvironment.mockResolvedValue("sandbox");
@@ -30,7 +32,7 @@ beforeEach(() => {
     if (op === "clear") enabled = false;
     if (op === "take") return { intent: "timesheets" };
     if (op === "registration" && enabled) return { ...token, token: value };
-    return { enabled };
+    return { enabled, ...(permission ? { permission } : {}) };
   });
   vi.stubGlobal("window", Object.assign(new EventTarget(), {
     location: { origin: "https://ourfamilycalendar.com" },
@@ -131,4 +133,42 @@ it("ignores taps before session sync and after a membership replacement", async 
   current = { ...scope };
   expect(await take()).toBeUndefined();
   expect(postMessage.mock.calls.filter(([x]) => x.op === "take")).toHaveLength(1);
+});
+
+it("registers another signed-in iPhone from the account's Push choices only when iOS already allows alerts", async () => {
+  enabled = false;
+  permission = "prompt";
+  await start();
+  expect(api.iosPushOptIn).not.toHaveBeenCalled(); // never asks iOS, or the server, without permission
+  detachPush();
+  enabled = false;
+  permission = "granted";
+  api.iosPushOptIn.mockResolvedValue({ wanted: true });
+  await start();
+  await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
+  expect(api.iosPushOptIn.mock.calls[0]![0].data).toEqual({ familyId: "household" });
+  expect(postMessage.mock.calls.map(([x]) => x.op)).toContain("enable");
+});
+
+it("leaves the device alone when every Push choice is off or no answer arrives", async () => {
+  enabled = false;
+  permission = "granted";
+  for (const reply of [{ wanted: false }, { wanted: null }, undefined]) {
+    api.iosPushOptIn.mockResolvedValueOnce(reply);
+    await start();
+    await vi.waitFor(() => expect(api.iosPushOptIn).toHaveBeenCalled());
+    detachPush();
+    api.iosPushOptIn.mockClear();
+  }
+  expect(postMessage.mock.calls.map(([x]) => x.op)).not.toContain("enable");
+  expect(api.registerIosPush).not.toHaveBeenCalled();
+});
+
+it("retires this iPhone's registration once the person has switched every Push choice off", async () => {
+  await start();
+  await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
+  api.iosPushOptIn.mockResolvedValue({ wanted: false });
+  await matchPushDevice(scope);
+  await vi.waitFor(() => expect(api.revokeIosPush).toHaveBeenCalledOnce());
+  expect(api.revokeIosPush.mock.calls[0]![0].data).toEqual({ bindingId: "binding" });
 });

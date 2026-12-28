@@ -58,16 +58,21 @@ async function duringCutover(rpc: () => PromiseLike<any>, legacy: () => Promise<
 }
 const LEGACY_TABLE = "timesheet_notification_preferences";
 
-/** Effective choices for one person in one household. Throws when they cannot be read. */
-export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
-  db: AnyDb, familyId: string, userId: string, events: readonly E[],
-): Promise<Record<E, ChannelPref>> {
+type SavedRow = { event: string; email: unknown; push: unknown };
+async function savedRows(db: AnyDb, familyId: string, userId: string): Promise<SavedRow[]> {
   const saved = await duringCutover(
     () => db.rpc("read_timesheet_notification_prefs", { _family: familyId, _user: userId }),
     async () => db.from(LEGACY_TABLE).select("event, email, push").eq("family_id", familyId).eq("user_id", userId),
   );
   if (saved.error || !Array.isArray(saved.data)) throw new Error("Could not load notification preferences");
-  const rows = new Map<string, { email: unknown; push: unknown }>(((saved.data ?? []) as { event: string; email: unknown; push: unknown }[]).map(r => [r.event, r]));
+  return saved.data as SavedRow[];
+}
+
+/** Effective choices for one person in one household. Throws when they cannot be read. */
+export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
+  db: AnyDb, familyId: string, userId: string, events: readonly E[],
+): Promise<Record<E, ChannelPref>> {
+  const rows = new Map<string, SavedRow>((await savedRows(db, familyId, userId)).map(r => [r.event, r]));
   const earlier = events.every(e => rows.has(e)) ? null : await earlierSwitches(db, familyId, userId);
   const out = {} as Record<E, ChannelPref>;
   for (const event of events) {
@@ -79,6 +84,36 @@ export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
     }
   }
   return out;
+}
+
+/**
+ * Does this person currently want any timesheet Push in this household (or, with null, in any of
+ * their households)? Their choices are the consent that lets their signed-in iPhones register:
+ * true = at least one Push is on (chosen, or still at its default), false = every Push is off,
+ * null = no household applies. iOS permission is checked on the device, never here.
+ */
+export async function timesheetPushOptIn(admin: AnyDb, userId: string, familyId: string | null): Promise<boolean | null> {
+  let query = admin.from("family_users").select("family_id, role").eq("user_id", userId);
+  if (familyId) query = query.eq("family_id", familyId);
+  const links = await query.limit(25);
+  if (links.error) throw new Error("Could not load notification preferences");
+  const rows = (links.data ?? []) as { family_id: string; role: string }[];
+  for (const link of rows) {
+    const prefs = await resolveTimesheetPrefs(admin, link.family_id, userId, eventsForRole(link.role === "owner" ? "owner" : "caregiver"));
+    if (Object.values<ChannelPref>(prefs).some(p => p.push)) return true;
+  }
+  return rows.length ? false : null;
+}
+
+export async function myTimesheetPushOptIn(userDb: AnyDb, userId: string, familyId: string | null) {
+  const trusted = await userDb.rpc("session_trusted", {});
+  if (trusted.error || trusted.data !== true) throw new Error("Trusted session required");
+  const { adminDb } = await import("@/lib/timesheets.server");
+  const admin = await adminDb();
+  // Only someone who may receive timesheet alerts in this scope gets an answer that can register a device.
+  try { await (await import("@/lib/ios-push.server")).assertPushScope(admin, userId, familyId); }
+  catch { return { wanted: null }; }
+  return { wanted: await timesheetPushOptIn(admin, userId, familyId) };
 }
 
 /** Stores the person's current choices as their own (never enabling anything), then applies the one change. */

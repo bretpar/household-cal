@@ -162,7 +162,7 @@ describe("request contract", () => {
 
   it("server functions use the verified-account guard and take identity only from the token", () => {
     const src = readFileSync(new URL("../src/lib/ios-push.functions.ts", import.meta.url), "utf8");
-    expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(3);
+    expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(4);
     expect(src).toContain("userId: context.userId");
     expect(src).toContain("registrationEnvironmentFor(context.userId)");
     expect(src).not.toContain("IOS_PUSH_QA_USER_IDS");

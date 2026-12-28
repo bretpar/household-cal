@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
-import { registerIosPushInput, revokeIosPushInput } from "@/lib/ios-push";
+import { iosPushOptInInput, registerIosPushInput, revokeIosPushInput } from "@/lib/ios-push";
 
 /**
  * iOS push device registration. The caller's identity and session come only from the
@@ -35,4 +35,13 @@ export const iosPushRegistrationEnvironment = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { registrationEnvironmentFor } = await import("@/lib/ios-push.server");
     return registrationEnvironmentFor(context.userId);
+  });
+
+// Whether the caller themselves chose Push for timesheets; lets their other signed-in iPhones register. Never names a user.
+export const iosPushOptIn = createServerFn({ method: "POST" })
+  .middleware([requireVerifiedAccount])
+  .inputValidator((d) => iosPushOptInInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { myTimesheetPushOptIn } = await import("@/lib/timesheet-notification-prefs.server");
+    return myTimesheetPushOptIn(context.supabase as never, context.userId, data.familyId);
   });

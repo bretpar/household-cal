@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CAREGIVER_TIMESHEET_EVENTS, OWNER_TIMESHEET_EVENTS, scheduledTimesheetMoments, timesheetPrefChangeInput,
 } from "@/lib/timesheet-notification-prefs";
-import { resolveTimesheetPrefs, saveTimesheetPref } from "@/lib/timesheet-notification-prefs.server";
+import { resolveTimesheetPrefs, saveTimesheetPref, timesheetPushOptIn } from "@/lib/timesheet-notification-prefs.server";
 
 type Row = Record<string, unknown>;
 function fakeDb(tables: Record<string, Row[]>) {
@@ -30,6 +30,7 @@ function fakeDb(tables: Record<string, Row[]>) {
         select: () => api,
         eq(k: string, v: unknown) { filters.push(r => r[k] === v); return api; },
         maybeSingle: async () => ({ data: match()[0] ?? null, error: null }),
+        limit: async () => ({ data: match(), error: null }),
       };
       return api;
     },
@@ -37,7 +38,7 @@ function fakeDb(tables: Record<string, Row[]>) {
 }
 const household = (settings: Row = {}, caregiverEmails = true) => fakeDb({
   timesheet_settings: [{ family_id: "fam", ...settings }],
-  family_users: [{ family_id: "fam", user_id: "owner", family_member_id: null }, { family_id: "fam", user_id: "sitter", family_member_id: "member" }],
+  family_users: [{ family_id: "fam", user_id: "owner", role: "owner", family_member_id: null }, { family_id: "fam", user_id: "sitter", role: "viewer", family_member_id: "member" }],
   family_members: [{ id: "member", timesheet_emails_enabled: caregiverEmails }],
   timesheet_notification_preferences: [],
 });
@@ -109,5 +110,24 @@ describe("saving one choice", () => {
     expect(timesheetPrefChangeInput.safeParse({ ...ok, event: "approved" }).success).toBe(false);
     expect(timesheetPrefChangeInput.safeParse({ ...ok, role: "caregiver" }).success).toBe(false);
     expect(timesheetPrefChangeInput.safeParse({ ...ok, user_id: "sitter" }).success).toBe(false);
+  });
+});
+
+describe("Push choices decide whether a signed-in iPhone may register", () => {
+  it("is on by default for someone who never configured anything", async () => {
+    const db = household();
+    expect(await timesheetPushOptIn(db, "sitter", "fam")).toBe(true);
+    expect(await timesheetPushOptIn(db, "owner", null)).toBe(true);
+    const sitter = await resolveTimesheetPrefs(db, "fam", "sitter", CAREGIVER_TIMESHEET_EVENTS);
+    for (const event of CAREGIVER_TIMESHEET_EVENTS) expect(sitter[event]).toEqual({ email: true, push: true });
+  });
+  it("keeps an explicit opt-out: every Push saved off means no device", async () => {
+    const db = household();
+    for (const event of CAREGIVER_TIMESHEET_EVENTS) await saveTimesheetPref(db, { familyId: "fam", userId: "sitter", role: "caregiver", event, channel: "push", enabled: false });
+    expect(await timesheetPushOptIn(db, "sitter", "fam")).toBe(false);
+    expect(await timesheetPushOptIn(db, "owner", "fam")).toBe(true); // the owner's own choices are untouched
+  });
+  it("has no answer for someone outside the household", async () => {
+    expect(await timesheetPushOptIn(household(), "stranger", "fam")).toBeNull();
   });
 });
