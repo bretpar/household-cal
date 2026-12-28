@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { runTimesheetNotifications } from "@/lib/timesheet-notify.server";
+import { notifyOwnersOptOut, runTimesheetNotifications } from "@/lib/timesheet-notify.server";
 
 const { push, config, email, admin, ensure } = vi.hoisted(() => ({
   push: vi.fn(), config: vi.fn(), email: vi.fn(), admin: vi.fn(), ensure: vi.fn(),
@@ -25,16 +25,22 @@ type Pref = { event: string; email: boolean; push: boolean };
 function fixture(opts: { status?: string; prefs?: Pref[]; emailsOn?: boolean; reviewedAt?: string } = {}) {
   const current = { ...sheet, status: opts.status ?? "draft", reviewed_at: opts.reviewedAt ?? null };
   ensure.mockImplementation(() => ({ sheet: current, timeZone: "America/Los_Angeles" }));
-  const member = { id: "member", active: true, timesheets_enabled: true, role: "caregiver", timesheet_emails_enabled: opts.emailsOn ?? true };
+  const member = { id: "member", family_id: "family", active: true, timesheets_enabled: true, role: "caregiver", timesheet_emails_enabled: opts.emailsOn ?? true };
   const tables: Record<string, Record<string, unknown>[]> = {
     family_members: [member], timesheets: [current], timesheet_notifications: [],
-    family_users: [{ family_id: "family", family_member_id: "member", user_id: "user", family_members: member }],
+    babysitter_access_profiles: [{ family_id: "family", family_user_id: "link" }],
+    family_users: [{ id: "link", role: "viewer", family_id: "family", family_member_id: "member", user_id: "user", family_members: member }],
     timesheet_settings: [{ family_id: "family" }],
     timesheet_notification_preferences: (opts.prefs ?? []).map(p => ({ family_id: "family", user_id: "user", ...p })),
     families: [{ id: "family", name: "Fixture" }],
   };
   admin.mockReturnValue({
-    auth: { admin: { getUserById: () => ({ data: { user: { email: "fixture@example.invalid" } } }) } },
+    auth: { admin: { getUserById: (id: string) => ({ data: { user: { email: `${id}@example.invalid` } } }) } },
+    rpc(name: string, args: { _family: string; _user: string }) {
+      if (name !== "read_timesheet_notification_prefs") throw new Error(name);
+      return { data: tables.timesheet_notification_preferences!.filter(r =>
+        r.family_id === args._family && r.user_id === args._user) };
+    },
     from(table: string) {
       let data = tables[table]!;
       return {
@@ -49,6 +55,7 @@ function fixture(opts: { status?: string; prefs?: Pref[]; emailsOn?: boolean; re
       };
     },
   });
+  return { member, tables };
 }
 const pushes = () => push.mock.calls.map(([event]) => `${event.kind}:${event.versionKey}`);
 const emails = () => email.mock.calls.map(([template]) => template);
@@ -132,3 +139,33 @@ it.each([null, { qa: { mode: "sandbox_qa" } }, { qa: { mode: "testflight_qa" } }
     expect(push).not.toHaveBeenCalled();
     expect(emails()).toEqual(["timesheet-ready"]);
   });
+
+it("emails only owners with at least one effective email choice when a caregiver opts out", async () => {
+  const { tables } = fixture();
+  tables.timesheet_settings![0]!.notify_owner_submit = false;
+  for (const user_id of ["off", "legacy", "submitted", "resubmitted"]) {
+    tables.family_users!.push({ family_id: "family", role: "owner", user_id });
+    if (user_id === "legacy") continue;
+    for (const event of ["submitted", "resubmitted"]) {
+      tables.timesheet_notification_preferences!.push({ family_id: "family", user_id, event, email: user_id === event, push: true });
+    }
+  }
+  await notifyOwnersOptOut("family", "member", REVIEWED);
+  expect(email.mock.calls.map(([template, to]) => [template, to])).toEqual([
+    ["timesheet-emails-off", "submitted@example.invalid"],
+    ["timesheet-emails-off", "resubmitted@example.invalid"],
+  ]);
+});
+
+it.each(["disabled", "wrong role", "missing profile", "different household"])(
+  "skips correction reminder email when caregiver eligibility changes (%s)", async reason => {
+    const { member, tables } = fixture({ status: "needs_correction", reviewedAt: REVIEWED,
+      prefs: [{ event: "reminder", email: true, push: false }] });
+    if (reason === "disabled") member.timesheets_enabled = false;
+    if (reason === "wrong role") member.role = "adult";
+    if (reason === "missing profile") tables.babysitter_access_profiles = [];
+    if (reason === "different household") member.family_id = "other";
+    await runTimesheetNotifications(new Date("2026-12-20T13:00:00Z"));
+    expect(email).not.toHaveBeenCalled();
+  },
+);

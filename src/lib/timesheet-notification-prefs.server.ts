@@ -9,8 +9,7 @@ import {
   type ChannelPref, type TimesheetNotifyChannel, type TimesheetNotifyEvent, type TimesheetNotifyRole,
 } from "@/lib/timesheet-notification-prefs";
 
-type AnyDb = { from: (t: string) => any; rpc?: (f: string, a: unknown) => any };
-const TABLE = "timesheet_notification_preferences";
+type AnyDb = { from: (t: string) => any; rpc: (f: string, a: unknown) => any };
 
 export interface NotifySettings {
   notify_ready: boolean;
@@ -47,8 +46,8 @@ async function earlierSwitches(db: AnyDb, familyId: string, userId: string) {
 export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
   db: AnyDb, familyId: string, userId: string, events: readonly E[],
 ): Promise<Record<E, ChannelPref>> {
-  const saved = await db.from(TABLE).select("event, email, push").eq("family_id", familyId).eq("user_id", userId);
-  if (saved.error) throw new Error("Could not load notification preferences");
+  const saved = await db.rpc("read_timesheet_notification_prefs", { _family: familyId, _user: userId });
+  if (saved.error || !Array.isArray(saved.data)) throw new Error("Could not load notification preferences");
   const rows = new Map<string, { email: unknown; push: unknown }>(((saved.data ?? []) as { event: string; email: unknown; push: unknown }[]).map(r => [r.event, r]));
   const earlier = events.every(e => rows.has(e)) ? null : await earlierSwitches(db, familyId, userId);
   const out = {} as Record<E, ChannelPref>;
@@ -70,20 +69,18 @@ export async function saveTimesheetPref(
 ) {
   const events = eventsForRole(input.role);
   const before = await resolveTimesheetPrefs(admin, input.familyId, input.userId, events);
-  const seeded = await admin.from(TABLE).upsert(
-    events.map(event => ({ family_id: input.familyId, user_id: input.userId, event, email: before[event].email, push: before[event].push })),
-    { onConflict: "family_id,user_id,event", ignoreDuplicates: true },
-  );
-  if (seeded.error) throw new Error("Could not save notification preferences");
-  const changed = await admin.from(TABLE)
-    .update({ [input.channel]: input.enabled, updated_at: new Date().toISOString() })
-    .eq("family_id", input.familyId).eq("user_id", input.userId).eq("event", input.event);
-  if (changed.error) throw new Error("Could not save notification preferences");
+  const changed = await admin.rpc("save_timesheet_notification_pref", {
+    _family: input.familyId, _user: input.userId, _event: input.event,
+    _channel: input.channel, _enabled: input.enabled, _seed: before,
+  });
+  if (changed.error || changed.data !== true) throw new Error("Could not save notification preferences");
   return { before, after: await resolveTimesheetPrefs(admin, input.familyId, input.userId, events) };
 }
 
 /** Verifies the caller really is this household's owner or Timesheet caregiver; the request never names a user. */
 async function authorizedScope(userDb: AnyDb, userId: string, role: TimesheetNotifyRole, selectedFamilyId?: string) {
+  const trusted = await userDb.rpc("session_trusted", {});
+  if (trusted.error || trusted.data !== true) throw new Error("Trusted session required");
   const s = await import("@/lib/timesheets.server");
   if (role === "caregiver") {
     const me = await s.myCaregiver(userDb as never, userId, "read", selectedFamilyId);

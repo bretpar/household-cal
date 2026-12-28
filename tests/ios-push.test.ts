@@ -132,6 +132,10 @@ beforeAll(async () => {
     alter default privileges in schema public grant select, insert on tables to sandbox_exec;`);
   await pg.exec(migrationSql);
   await pg.transaction(tx => tx.exec(privateSql));
+  const prefs = "0110_timesheet_notification_preferences_private.sql";
+  const trackedPrefs = new URL("../drizzle/migrations/" + prefs, import.meta.url);
+  await pg.transaction(tx => tx.exec(readFileSync(existsSync(trackedPrefs) ? trackedPrefs :
+    new URL("../drizzle/unapplied/" + prefs, import.meta.url), "utf8")));
   await pg.exec("set search_path = ofc_push_private, public");
   const pair = await webcrypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const der = Buffer.from(await webcrypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");

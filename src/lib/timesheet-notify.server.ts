@@ -8,7 +8,7 @@ import { sendTemplateEmail } from "@/lib/email-templates/send-email";
 import { formatHours, hoursBetween } from "@/lib/timesheet-periods";
 import { adminDb, ensureTimesheet, householdTimesheetsOn, loadEntries, loadPaySettings } from "@/lib/timesheets.server";
 import { resolveTimesheetPrefs } from "@/lib/timesheet-notification-prefs.server";
-import { scheduledTimesheetMoments } from "@/lib/timesheet-notification-prefs";
+import { OWNER_TIMESHEET_EVENTS, scheduledTimesheetMoments } from "@/lib/timesheet-notification-prefs";
 import { hasFeature } from "@/lib/features";
 import { timesheetEmailUrl } from "@/lib/caregiver-timesheet-links";
 
@@ -61,13 +61,22 @@ async function householdName(admin: AnyDb, familyId: string) {
 }
 
 /** The caregiver's linked sign-in (and its email, when it has one), or null if she has no login. */
-async function caregiverRecipient(admin: AnyDb, familyId: string, memberId: string) {
+async function caregiverRecipient(admin: AnyDb, familyId: string, memberId: string, purpose?: "correction-reminder") {
   const [m, fu] = await Promise.all([
-    admin.from("family_members").select("active, removed_at").eq("id", memberId).maybeSingle(),
-    admin.from("family_users").select("user_id").eq("family_id", familyId).eq("family_member_id", memberId).limit(1),
+    admin.from("family_members").select("family_id, role, active, removed_at, timesheets_enabled").eq("id", memberId).maybeSingle(),
+    admin.from("family_users").select("id, role, user_id").eq("family_id", familyId).eq("family_member_id", memberId).limit(1),
   ]);
   const userId = fu.data?.[0]?.user_id as string | undefined;
   if (!m.data || !m.data.active || m.data.removed_at || !userId) return null;
+  // A correction can remain open after the owner disables this caregiver's Timesheets.
+  if (purpose === "correction-reminder") {
+    const link = fu.data[0];
+    if (m.error || fu.error || m.data.family_id !== familyId || m.data.role !== "caregiver" ||
+        m.data.timesheets_enabled !== true || link.role !== "viewer" || !link.id) return null;
+    const profile = await admin.from("babysitter_access_profiles").select("family_user_id")
+      .eq("family_user_id", link.id).eq("family_id", familyId).maybeSingle();
+    if (profile.error || !profile.data) return null;
+  }
   return { userId, email: await emailForUser(admin, userId) };
 }
 
@@ -77,8 +86,6 @@ async function ownerRecipients(admin: AnyDb, familyId: string): Promise<{ userId
   for (const r of data ?? []) out.push({ userId: r.user_id, email: await emailForUser(admin, r.user_id) });
   return out;
 }
-const ownerEmails = async (admin: AnyDb, familyId: string) =>
-  (await ownerRecipients(admin, familyId)).flatMap(o => (o.email ? [o.email] : []));
 
 /** Claim → send → mark. Returns false when this exact notification was already handled. */
 async function claimAndSend(
@@ -173,7 +180,11 @@ export async function notifyOwnersOptOut(familyId: string, memberId: string, cha
     const admin = await adminDb();
     const { data: m } = await admin.from("family_members").select("name").eq("id", memberId).single();
     const name = await householdName(admin, familyId);
-    for (const email of await ownerEmails(admin, familyId)) {
+    for (const { userId, email } of await ownerRecipients(admin, familyId)) {
+      if (!email) continue;
+      // No separate opt-out event exists. Respect each owner's overall timesheet email choice.
+      const prefs = await resolveTimesheetPrefs(admin, familyId, userId, OWNER_TIMESHEET_EVENTS);
+      if (!OWNER_TIMESHEET_EVENTS.some(event => prefs[event].email)) continue;
       await claimAndSend(
         admin,
         { family_id: familyId, family_member_id: memberId, kind: "opt_out", version_key: `${memberId}:${changedAt}`, recipient: email },
@@ -289,7 +300,7 @@ export async function runTimesheetNotifications(now = new Date()) {
   for (const t of corrections ?? []) {
     if (!hasFeature("timesheets", { familyId: t.family_id }) || !(await householdTimesheetsOn(t.family_id))) continue;
     try {
-      const who = await caregiverRecipient(admin, t.family_id, t.family_member_id);
+      const who = await caregiverRecipient(admin, t.family_id, t.family_member_id, "correction-reminder");
       if (!who) continue;
       const want = wanted(who, (await resolveTimesheetPrefs(admin, t.family_id, who.userId, ["reminder"])).reminder);
       await remind(t, `correction:${t.id}:${t.reviewed_at}`, who, want);

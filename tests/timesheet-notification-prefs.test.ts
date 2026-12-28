@@ -9,25 +9,27 @@ type Row = Record<string, unknown>;
 function fakeDb(tables: Record<string, Row[]>) {
   return {
     tables,
+    rpc(name: string, args: any) {
+      const rows = tables["timesheet_notification_preferences"]!;
+      const mine = () => rows.filter(r => r["family_id"] === args._family && r["user_id"] === args._user);
+      if (name === "read_timesheet_notification_prefs") return { data: mine() };
+      if (name !== "save_timesheet_notification_pref") throw new Error(name);
+      for (const event of Object.keys(args._seed)) {
+        if (!mine().some(r => r["event"] === event)) rows.push({
+          family_id: args._family, user_id: args._user, event, ...args._seed[event],
+        });
+      }
+      mine().find(r => r["event"] === args._event)![args._channel] = args._enabled;
+      return { data: true };
+    },
     from(name: string) {
       const rows = (tables[name] ??= []);
       const filters: ((r: Row) => boolean)[] = [];
-      let patch: Row | null = null;
       const match = () => rows.filter(r => filters.every(f => f(r)));
       const api = {
         select: () => api,
         eq(k: string, v: unknown) { filters.push(r => r[k] === v); return api; },
         maybeSingle: async () => ({ data: match()[0] ?? null, error: null }),
-        upsert(next: Row[]) {
-          for (const r of next) if (!rows.some(x => x["family_id"] === r["family_id"] && x["user_id"] === r["user_id"] && x["event"] === r["event"])) rows.push({ ...r });
-          return Promise.resolve({ error: null });
-        },
-        update(p: Row) { patch = p; return api; },
-        then(resolve: (v: unknown) => void) {
-          const found = match();
-          if (patch) for (const r of found) Object.assign(r, patch);
-          resolve({ data: found, error: null });
-        },
       };
       return api;
     },
