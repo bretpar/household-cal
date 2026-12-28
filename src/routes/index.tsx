@@ -21,7 +21,7 @@ import heroDesktopAsset from "@/assets/hero-desktop.webp.asset.json";
 import heroMobileAsset from "@/assets/hero-mobile.webp.asset.json";
 import appStoreBadge from "@/assets/app-store-badge.svg.asset.json";
 import scheduleBuilderAsset from "@/assets/babysitter-schedule-builder-monthly-desktop.webp.asset.json";
-import ogImageAsset from "@/assets/landing-og-image.png.asset.json";
+import ogImageAsset from "@/assets/homepage-social-share.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { LegalFooter } from "@/components/LegalFooter";
 import { trackEvent } from "@/lib/analytics";
