@@ -147,3 +147,10 @@
 - [x] Hide Maintenance until an explicit support request while preserving authorization.
 - [x] Run seven focused tests, five isolated real-component browser scenarios and compilation; commit without publishing.
 - Live household Account verification remains blocked by the preview account's onboarding; physical iPhone bridge behavior remains device-only verification.
+
+## Personal timesheet notification preferences
+- [x] Per-person Email/Push choices per event (owner: submitted, resubmitted; caregiver: ending, reminder, corrections, approved).
+- [x] Period-based timing (6 PM final day, reminder 24h later) with no dependency on earlier emails.
+- [x] Database change approved by the user and applied (0109).
+- [x] Focused regression tests; not published, no native rebuild.
+- Live household check not done: the preview account redirects to onboarding. Until publishing, the published app still uses the earlier switches.

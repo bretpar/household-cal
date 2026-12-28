@@ -1,5 +1,6 @@
 import { changePushConsent, syncPush, takeCurrentPushTap } from "@/lib/native-push-sync";
 import { TimesheetHoursFields } from "@/components/TimesheetHoursFields";
+import { TimesheetNotificationPreferences } from "@/components/TimesheetNotificationPreferences";
 import { entryLeaveLabel, LeaveSummary, useLeaveState } from "@/components/TimesheetLeaveFields";
 import { PaidSummary, TimesheetPaidFields, usePaidState } from "@/components/TimesheetPaidFields";
 import { TimesheetReviewModal } from "@/components/TimesheetReviewModal";
@@ -54,10 +55,7 @@ import {
 } from "@/lib/timesheet-periods";
 import { localDateKey } from "@/lib/google/occurrence";
 import {
-  getNotifySettings,
   getPaySettings,
-  saveNotifySettings,
-  type TimesheetNotifySettings,
   countPendingTimesheets,
   countMyTimesheetActions,
   getOwnerManagedTimesheet,
@@ -99,13 +97,13 @@ export function TimesheetSettings() {
   );
 }
 
-/** Existing controls, moved to Emails & Notifications with the same eligibility. */
+/** The owner's own timesheet choices plus this iPhone's alert and badge switches; same eligibility as before. */
 export function TimesheetNotificationSettings() {
   const { isOwner, family } = useCalendar();
   const status = useTimesheetsStatus();
   if (!isOwner || !hasFeature("timesheets", { familyId: family?.id }) || !status.active) return null;
   return <div className="space-y-3">
-    <NotificationSettings />
+    <TimesheetNotificationPreferences role="owner" familyId={family?.id} />
     <AppBadgeToggle showHeading />
   </div>;
 }
@@ -262,7 +260,7 @@ export function AppBadgeToggle({ showHeading = false }: { showHeading?: boolean 
     else if (v && state !== "granted") toast.error("Could not turn on app icon badges.");
   };
   return (<>
-    {showHeading ? <h2 className="text-sm font-bold">Your notification preferences</h2> : null}
+    {showHeading ? <h2 className="text-sm font-bold">This iPhone</h2> : null}
     <PushToggle onPermission={check} />
     <label className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2">
       <span className="min-w-0">
@@ -503,43 +501,6 @@ function PayPeriodSettings() {
           <Button size="sm" variant="outline" disabled={mutation.isPending} onClick={() => { setEditing(false); setPickerOpen(false); mutation.reset(); }}>Cancel</Button>
         </div>
       </> : null}
-    </div>
-  );
-}
-
-const NOTIFY_LABELS: [keyof TimesheetNotifySettings, string][] = [
-  ["notify_ready", "Email caregiver when a pay period is ready for review"],
-  ["notify_reminder", "Remind caregiver if not submitted (after 24 hours)"],
-  ["notify_owner_submit", "Email owner when caregiver submits"],
-  ["notify_correction", "Email caregiver when correction is requested"],
-  ["notify_approved", "Email caregiver when timesheet is approved"],
-];
-
-function NotificationSettings() {
-  const qc = useQueryClient();
-  const fetch = useServerFn(getNotifySettings);
-  const save = useServerFn(saveNotifySettings);
-  const { data } = useQuery({ queryKey: ["timesheet-notify-settings"], queryFn: () => fetch() });
-  const mutation = useMutation({
-    mutationFn: (next: TimesheetNotifySettings) => save({ data: next }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["timesheet-notify-settings"] }),
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Could not save"),
-  });
-  return (
-    <div className="space-y-1 rounded-xl border border-border-soft bg-card p-3">
-      <h2 className="text-sm font-bold">Household timesheet emails</h2>
-      <p className="text-xs text-muted-foreground">Automatic emails for this household, not your personal preferences. Submission and approval stay in Activities.</p>
-      {NOTIFY_LABELS.map(([key, label]) => (
-        <label key={key} className="flex min-h-11 items-center justify-between gap-3 text-sm">
-          <span>{label}</span>
-          <Switch
-            checked={data ? data[key] : true}
-            disabled={!data || mutation.isPending}
-            onCheckedChange={(v) => data && mutation.mutate({ ...data, [key]: v })}
-          />
-        </label>
-      ))}
-      <p className="text-xs text-muted-foreground">Caregivers who turn off timesheet emails won't receive them.</p>
     </div>
   );
 }

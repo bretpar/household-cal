@@ -10,7 +10,7 @@ import { AccountDeletion } from "@/components/AccountDeletion";
 import { MemberBadge } from "@/components/MemberBadge";
 import { SignOutButton } from "@/components/SignOutButton";
 import { AccountVerificationStatus, prefetchAccountVerification } from "@/components/GuestAccess";
-import { TimesheetEmailPref } from "@/components/TimesheetEmailPreference";
+import { TimesheetNotificationPreferences } from "@/components/TimesheetNotificationPreferences";
 import { AccountEmail } from "@/components/AccountEmail";
 import { BuildDiagnostics } from "@/components/BuildDiagnostics";
 import { SettingsSection } from "@/components/SettingsSection";
@@ -103,10 +103,10 @@ function CaregiverSettings() {
         </section>
 
         <SettingsSection title="Emails & Notifications" description="Your personal notification preferences">
-          <TimesheetEmailPref />
           {hasFeature("timesheets", { familyId: family?.id }) && !timesheets.loaded
             ? <div className="min-h-14 animate-pulse rounded-2xl border border-border-soft bg-card" aria-hidden />
-            : timesheets.active && hasFeature("timesheets", { familyId: family?.id }) ? <AppBadgeToggle /> : null}
+            : timesheets.active && hasFeature("timesheets", { familyId: family?.id })
+              ? <><TimesheetNotificationPreferences role="caregiver" familyId={family?.id} /><AppBadgeToggle /></> : null}
         </SettingsSection>
 
         <section className="space-y-2" aria-label="Help & Guides">

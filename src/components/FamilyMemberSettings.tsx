@@ -429,7 +429,7 @@ export function FamilyMemberSettings({ scope = "all" }: { scope?: "all" | "famil
             {showTimesheets && timesheetsOn(managed) && hasAccess(managed) ? (
               <ManageGroup title="Communication">
                 <p className="text-sm text-muted-foreground">
-                  Timesheet emails {managed.timesheet_emails_enabled === false ? "turned off by the caregiver" : "on"}. Household email rules are in Settings → Timesheets.
+                  Timesheet emails {managed.timesheet_emails_enabled === false ? "turned off by the caregiver" : "on"}. Caregivers choose their own timesheet emails and alerts in their Settings.
                 </p>
               </ManageGroup>
             ) : null}

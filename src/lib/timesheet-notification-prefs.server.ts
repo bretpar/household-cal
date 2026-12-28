@@ -1,0 +1,126 @@
+/**
+ * Each recipient's own Email/Push choice per timesheet event. Server-only.
+ * A saved row always wins. Without one, the earlier switches still apply (household email
+ * switches, and a caregiver's own "Timesheet emails" switch for email), so nobody starts
+ * receiving something they or their household had turned off.
+ */
+import {
+  eventsForRole, isCaregiverEvent,
+  type ChannelPref, type TimesheetNotifyChannel, type TimesheetNotifyEvent, type TimesheetNotifyRole,
+} from "@/lib/timesheet-notification-prefs";
+
+type AnyDb = { from: (t: string) => any; rpc?: (f: string, a: unknown) => any };
+const TABLE = "timesheet_notification_preferences";
+
+export interface NotifySettings {
+  notify_ready: boolean;
+  notify_reminder: boolean;
+  notify_owner_submit: boolean;
+  notify_correction: boolean;
+  notify_approved: boolean;
+}
+export const DEFAULT_NOTIFY: NotifySettings = {
+  notify_ready: true, notify_reminder: true, notify_owner_submit: true, notify_correction: true, notify_approved: true,
+};
+const LEGACY_SWITCH: Record<TimesheetNotifyEvent, keyof NotifySettings> = {
+  submitted: "notify_owner_submit", resubmitted: "notify_owner_submit", ready: "notify_ready",
+  reminder: "notify_reminder", correction: "notify_correction", approved: "notify_approved",
+};
+
+async function earlierSwitches(db: AnyDb, familyId: string, userId: string) {
+  const [settings, link] = await Promise.all([
+    db.from("timesheet_settings").select("notify_ready, notify_reminder, notify_owner_submit, notify_correction, notify_approved").eq("family_id", familyId).maybeSingle(),
+    db.from("family_users").select("family_member_id").eq("family_id", familyId).eq("user_id", userId).maybeSingle(),
+  ]);
+  if (settings.error || link.error) throw new Error("Could not load notification preferences");
+  let caregiverEmails = true;
+  const memberId = link.data?.family_member_id as string | null | undefined;
+  if (memberId) {
+    const member = await db.from("family_members").select("timesheet_emails_enabled").eq("id", memberId).maybeSingle();
+    if (member.error) throw new Error("Could not load notification preferences");
+    caregiverEmails = member.data?.timesheet_emails_enabled !== false;
+  }
+  return { household: { ...DEFAULT_NOTIFY, ...((settings.data as Partial<NotifySettings> | null) ?? {}) }, caregiverEmails };
+}
+
+/** Effective choices for one person in one household. Throws when they cannot be read. */
+export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
+  db: AnyDb, familyId: string, userId: string, events: readonly E[],
+): Promise<Record<E, ChannelPref>> {
+  const saved = await db.from(TABLE).select("event, email, push").eq("family_id", familyId).eq("user_id", userId);
+  if (saved.error) throw new Error("Could not load notification preferences");
+  const rows = new Map<string, { email: unknown; push: unknown }>(((saved.data ?? []) as { event: string; email: unknown; push: unknown }[]).map(r => [r.event, r]));
+  const earlier = events.every(e => rows.has(e)) ? null : await earlierSwitches(db, familyId, userId);
+  const out = {} as Record<E, ChannelPref>;
+  for (const event of events) {
+    const row = rows.get(event);
+    if (row) out[event] = { email: row.email === true, push: row.push === true };
+    else {
+      const on = earlier?.household[LEGACY_SWITCH[event]] !== false;
+      out[event] = { email: on && (!isCaregiverEvent(event) || earlier?.caregiverEmails !== false), push: on };
+    }
+  }
+  return out;
+}
+
+/** Stores the person's current choices as their own (never enabling anything), then applies the one change. */
+export async function saveTimesheetPref(
+  admin: AnyDb,
+  input: { familyId: string; userId: string; role: TimesheetNotifyRole; event: TimesheetNotifyEvent; channel: TimesheetNotifyChannel; enabled: boolean },
+) {
+  const events = eventsForRole(input.role);
+  const before = await resolveTimesheetPrefs(admin, input.familyId, input.userId, events);
+  const seeded = await admin.from(TABLE).upsert(
+    events.map(event => ({ family_id: input.familyId, user_id: input.userId, event, email: before[event].email, push: before[event].push })),
+    { onConflict: "family_id,user_id,event", ignoreDuplicates: true },
+  );
+  if (seeded.error) throw new Error("Could not save notification preferences");
+  const changed = await admin.from(TABLE)
+    .update({ [input.channel]: input.enabled, updated_at: new Date().toISOString() })
+    .eq("family_id", input.familyId).eq("user_id", input.userId).eq("event", input.event);
+  if (changed.error) throw new Error("Could not save notification preferences");
+  return { before, after: await resolveTimesheetPrefs(admin, input.familyId, input.userId, events) };
+}
+
+/** Verifies the caller really is this household's owner or Timesheet caregiver; the request never names a user. */
+async function authorizedScope(userDb: AnyDb, userId: string, role: TimesheetNotifyRole, selectedFamilyId?: string) {
+  const s = await import("@/lib/timesheets.server");
+  if (role === "caregiver") {
+    const me = await s.myCaregiver(userDb as never, userId, "read", selectedFamilyId);
+    return { familyId: me.familyId, memberId: me.memberId as string | null };
+  }
+  const familyId = selectedFamilyId ?? await s.currentFamilyId(userDb as never, userId);
+  await s.assertOwner(userDb as never, familyId, "read");
+  return { familyId, memberId: null };
+}
+
+export async function readMyTimesheetPrefs(userDb: AnyDb, userId: string, input: { role: TimesheetNotifyRole; family_id?: string | undefined }) {
+  const scope = await authorizedScope(userDb, userId, input.role, input.family_id);
+  const { adminDb } = await import("@/lib/timesheets.server");
+  return { prefs: await resolveTimesheetPrefs(await adminDb(), scope.familyId, userId, eventsForRole(input.role)) };
+}
+
+export async function writeMyTimesheetPref(
+  userDb: AnyDb, userId: string,
+  input: { role: TimesheetNotifyRole; family_id?: string | undefined; event: TimesheetNotifyEvent; channel: TimesheetNotifyChannel; enabled: boolean },
+) {
+  const scope = await authorizedScope(userDb, userId, input.role, input.family_id);
+  const { adminDb } = await import("@/lib/timesheets.server");
+  const admin = await adminDb();
+  const { before, after } = await saveTimesheetPref(admin, { familyId: scope.familyId, userId, role: input.role, event: input.event, channel: input.channel, enabled: input.enabled });
+  if (scope.memberId && input.channel === "email") {
+    // Keep the caregiver's earlier all-emails switch in step: owners see it, and are told once when every email is off.
+    const anyEmail = (p: Record<string, ChannelPref>) => Object.values(p).some(v => v.email);
+    if (anyEmail(before) !== anyEmail(after)) {
+      const { data: flipped, error } = await admin.from("family_members")
+        .update({ timesheet_emails_enabled: anyEmail(after) })
+        .eq("id", scope.memberId).eq("timesheet_emails_enabled", !anyEmail(after)).select("updated_at");
+      if (error) throw new Error("Could not save notification preferences");
+      if (!anyEmail(after) && flipped?.length) {
+        const { notifyOwnersOptOut } = await import("@/lib/timesheet-notify.server");
+        await notifyOwnersOptOut(scope.familyId, scope.memberId, flipped[0].updated_at ?? new Date().toISOString());
+      }
+    }
+  }
+  return { prefs: after };
+}

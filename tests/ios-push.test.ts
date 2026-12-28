@@ -533,8 +533,10 @@ describe("provider token and isolation", () => {
     const src = readFileSync(new URL("../src/lib/timesheet-notify.server.ts", import.meta.url), "utf8");
     expect(src.match(/await claimAndSend\(/g)).toHaveLength(5);
     expect(src).toContain('admin.from("timesheet_notifications").insert({ ...row, status: "claimed" })');
-    expect(src).toContain("if (!who?.optedIn && !pushOn) continue;");
-    expect(src.match(/pushFor\("(submitted|ready|reminder)"|pushFor\(isApproved/g)).toHaveLength(4);
+    // Scheduled pushes follow the recipient's own choice, never an earlier email or the email opt-in.
+    expect(src).not.toContain("optedIn");
+    expect(src).toContain("push: pushOn && pref.push");
+    expect(src.match(/pushFor\("(submitted|ready|reminder)"|pushFor\(event/g)).toHaveLength(4);
   });
 });
 

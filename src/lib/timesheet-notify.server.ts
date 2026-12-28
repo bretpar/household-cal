@@ -1,12 +1,14 @@
 /**
- * Timesheet email notifications. Server-only. Every send is claimed first in
+ * Timesheet notifications (email, plus the iOS push for the same moment). Server-only. Every send is claimed first in
  * `timesheet_notifications` (unique family/kind/version/recipient), so retries
  * and repeated scheduler runs never send twice. Content is built only from the
  * timesheet row, its entries or its submission snapshot.
  */
 import { sendTemplateEmail } from "@/lib/email-templates/send-email";
 import { formatHours, hoursBetween } from "@/lib/timesheet-periods";
-import { adminDb, ensureTimesheet, householdTimesheetsOn, loadEntries } from "@/lib/timesheets.server";
+import { adminDb, ensureTimesheet, householdTimesheetsOn, loadEntries, loadPaySettings } from "@/lib/timesheets.server";
+import { resolveTimesheetPrefs } from "@/lib/timesheet-notification-prefs.server";
+import { scheduledTimesheetMoments } from "@/lib/timesheet-notification-prefs";
 import { hasFeature } from "@/lib/features";
 import { timesheetEmailUrl } from "@/lib/caregiver-timesheet-links";
 
@@ -14,27 +16,6 @@ type AnyDb = { from: (t: string) => any; rpc: (f: string, a: unknown) => any; au
 
 const SITE_URL = "https://ourfamilycalendar.com";
 const REMINDER_DELAY_MS = 24 * 3_600_000;
-
-export interface NotifySettings {
-  notify_ready: boolean;
-  notify_reminder: boolean;
-  notify_owner_submit: boolean;
-  notify_correction: boolean;
-  notify_approved: boolean;
-}
-export const DEFAULT_NOTIFY: NotifySettings = {
-  notify_ready: true, notify_reminder: true, notify_owner_submit: true, notify_correction: true, notify_approved: true,
-};
-
-export async function loadNotifySettings(db: AnyDb, familyId: string): Promise<NotifySettings> {
-  const { data, error } = await db
-    .from("timesheet_settings")
-    .select("notify_ready, notify_reminder, notify_owner_submit, notify_correction, notify_approved")
-    .eq("family_id", familyId)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data as NotifySettings | null) ?? DEFAULT_NOTIFY;
-}
 
 const fmtDate = (key: string, year = false) =>
   new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", {
@@ -79,27 +60,25 @@ async function householdName(admin: AnyDb, familyId: string) {
   return (data?.name as string | undefined) ?? "your family";
 }
 
-/** The caregiver's sign-in email + opt-in state, or null if she has no linked login. */
+/** The caregiver's linked sign-in (and its email, when it has one), or null if she has no login. */
 async function caregiverRecipient(admin: AnyDb, familyId: string, memberId: string) {
   const [m, fu] = await Promise.all([
-    admin.from("family_members").select("timesheet_emails_enabled, active, removed_at").eq("id", memberId).maybeSingle(),
+    admin.from("family_members").select("active, removed_at").eq("id", memberId).maybeSingle(),
     admin.from("family_users").select("user_id").eq("family_id", familyId).eq("family_member_id", memberId).limit(1),
   ]);
   const userId = fu.data?.[0]?.user_id as string | undefined;
   if (!m.data || !m.data.active || m.data.removed_at || !userId) return null;
-  const email = await emailForUser(admin, userId);
-  return email ? { email, optedIn: m.data.timesheet_emails_enabled !== false } : null;
+  return { userId, email: await emailForUser(admin, userId) };
 }
 
-async function ownerEmails(admin: AnyDb, familyId: string): Promise<string[]> {
+async function ownerRecipients(admin: AnyDb, familyId: string): Promise<{ userId: string; email: string | null }[]> {
   const { data } = await admin.from("family_users").select("user_id").eq("family_id", familyId).eq("role", "owner");
-  const out: string[] = [];
-  for (const r of data ?? []) {
-    const e = await emailForUser(admin, r.user_id);
-    if (e) out.push(e);
-  }
+  const out: { userId: string; email: string | null }[] = [];
+  for (const r of data ?? []) out.push({ userId: r.user_id, email: await emailForUser(admin, r.user_id) });
   return out;
 }
+const ownerEmails = async (admin: AnyDb, familyId: string) =>
+  (await ownerRecipients(admin, familyId)).flatMap(o => (o.email ? [o.email] : []));
 
 /** Claim → send → mark. Returns false when this exact notification was already handled. */
 async function claimAndSend(
@@ -133,19 +112,20 @@ async function claimAndSend(
 
 /* ------------------------------------------------------------ inline hooks */
 
-/** After a caregiver submits/resubmits. Never throws. */
+/** After a caregiver submits/resubmits. Each owner's own Email/Push choice decides delivery. Never throws. */
 export async function notifyTimesheetSubmitted(timesheetId: string) {
   try {
     const admin = await adminDb();
     const { data: t } = await admin.from("timesheets").select("*").eq("id", timesheetId).single();
     if (!t || t.status !== "submitted") return;
-    const settings = await loadNotifySettings(admin, t.family_id);
-    if (!settings.notify_owner_submit) return;
+    // A sheet that was reviewed before is coming back after requested corrections.
+    const event = t.reviewed_at ? "resubmitted" : "submitted";
     await pushFor("submitted", `${t.id}:${t.submitted_at}`, t);
-    for (const email of await ownerEmails(admin, t.family_id)) {
+    for (const owner of await ownerRecipients(admin, t.family_id)) {
+      if (!owner.email || !(await resolveTimesheetPrefs(admin, t.family_id, owner.userId, [event]))[event].email) continue;
       await claimAndSend(
         admin,
-        { family_id: t.family_id, timesheet_id: t.id, kind: "submitted", version_key: `${t.id}:${t.submitted_at}`, recipient: email },
+        { family_id: t.family_id, timesheet_id: t.id, kind: "submitted", version_key: `${t.id}:${t.submitted_at}`, recipient: owner.email },
         "timesheet-submitted",
         {
           caregiverName: t.snapshot?.caregiver_name ?? t.caregiver_name,
@@ -159,23 +139,23 @@ export async function notifyTimesheetSubmitted(timesheetId: string) {
   }
 }
 
-/** After an owner approves or requests a correction. Never throws. */
+/** After an owner approves or requests a correction. The caregiver's own choice decides delivery. Never throws. */
 export async function notifyTimesheetReviewed(timesheetId: string) {
   try {
     const admin = await adminDb();
     const { data: t } = await admin.from("timesheets").select("*").eq("id", timesheetId).single();
     if (!t) return;
-    const settings = await loadNotifySettings(admin, t.family_id);
     const isApproved = t.status === "approved";
-    if (isApproved ? !settings.notify_approved : t.status !== "needs_correction" || !settings.notify_correction) return;
-    await pushFor(isApproved ? "approved" : "correction", `${t.id}:${t.reviewed_at}`, t);
+    if (!isApproved && t.status !== "needs_correction") return;
+    const event = isApproved ? "approved" : "correction";
+    await pushFor(event, `${t.id}:${t.reviewed_at}`, t);
     const who = await caregiverRecipient(admin, t.family_id, t.family_member_id);
-    if (!who?.optedIn) return;
+    if (!who?.email || !(await resolveTimesheetPrefs(admin, t.family_id, who.userId, [event]))[event].email) return;
     await claimAndSend(
       admin,
       {
         family_id: t.family_id, timesheet_id: t.id, family_member_id: t.family_member_id,
-        kind: isApproved ? "approved" : "correction", version_key: `${t.id}:${t.reviewed_at}`, recipient: who.email,
+        kind: event, version_key: `${t.id}:${t.reviewed_at}`, recipient: who.email,
       },
       isApproved ? "timesheet-approved" : "timesheet-correction",
       isApproved
@@ -208,13 +188,42 @@ export async function notifyOwnersOptOut(familyId: string, memberId: string, cha
 
 /* --------------------------------------------------------------- scheduler */
 
-/** Hourly: pay-period-ready emails for periods that just ended, then one-time reminders. */
+const REMINDER_WINDOW_MS = 72 * 3_600_000;
+
+/**
+ * Hourly. "Pay period ending" is due from 6 PM household time on the period's final day; the
+ * reminder 24 hours later while the sheet is still unsubmitted (and 24 hours after a correction
+ * request). Timing comes from the period or the review itself, never from an earlier email, and
+ * each caregiver's own Email/Push choice is applied per event. Claims and the push outbox make
+ * repeated runs send nothing twice.
+ */
 export async function runTimesheetNotifications(now = new Date()) {
   const admin = await adminDb();
   let ready = 0;
   let reminders = 0;
   const failures: string[] = [];
   const pushOn = await pushEnabled();
+  const wanted = (who: { email: string | null }, pref: { email: boolean; push: boolean }) =>
+    ({ email: !!who.email && pref.email, push: pushOn && pref.push });
+  type Sheet = { id: string; family_id: string; family_member_id: string; period_start: string; period_end: string };
+  const remind = async (t: Sheet, source: string, who: { email: string | null }, want: { email: boolean; push: boolean }) => {
+    if (want.push) await pushFor("reminder", source, t);
+    if (!want.email || !who.email) return;
+    const sent = await claimAndSend(
+      admin,
+      { family_id: t.family_id, timesheet_id: t.id, family_member_id: t.family_member_id, kind: "reminder", version_key: source, recipient: who.email },
+      "timesheet-reminder",
+      { householdName: await householdName(admin, t.family_id), periodLabel: periodLabel(t), url: timesheetEmailUrl(t.family_id, t.period_start) },
+    );
+    if (sent) reminders++;
+  };
+  /** The period's sheet, only while it is still an unsubmitted draft with counted shifts. */
+  const openDraft = async (familyId: string, memberId: string, offset: number) => {
+    const { sheet, timeZone } = await ensureTimesheet(admin, familyId, memberId, offset);
+    if (sheet.status !== "draft") return null;
+    const entries = countedNotificationEntries(await loadEntries(admin, sheet.id, timeZone));
+    return entries.length === 0 ? null : { sheet: { ...sheet, family_id: familyId, family_member_id: memberId } as Sheet, entries };
+  };
 
   const { data: links, error } = await admin
     .from("family_users")
@@ -228,64 +237,62 @@ export async function runTimesheetNotifications(now = new Date()) {
     // Entitlement off: skip before any draft creation or email; data untouched.
     if (!hasFeature("timesheets", { familyId: l.family_id }) || !(await householdTimesheetsOn(l.family_id))) continue;
     try {
-      const settings = await loadNotifySettings(admin, l.family_id);
-      if (!settings.notify_ready) continue;
       const who = await caregiverRecipient(admin, l.family_id, l.family_member_id);
-      // Email opt-out only skips the email; with push off this is the original early exit.
-      if (!who?.optedIn && !pushOn) continue;
-      // offset -1 = the most recently ended pay period; creates/refreshes the draft.
-      const { sheet, timeZone } = await ensureTimesheet(admin, l.family_id, l.family_member_id, -1);
-      if (sheet.status !== "draft") continue;
-      const entries = countedNotificationEntries(await loadEntries(admin, sheet.id, timeZone));
-      if (entries.length === 0) continue;
-      if (pushOn) await pushFor("ready", sheet.id, { id: sheet.id, family_id: l.family_id, family_member_id: l.family_member_id });
-      if (!who?.optedIn) continue;
-      const scheduled = entries.reduce(
-        (n: number, e: any) => n + (e.scheduled_start && e.scheduled_end ? hoursBetween(e.scheduled_start, e.scheduled_end) : 0), 0,
-      );
-      const sent = await claimAndSend(
-        admin,
-        { family_id: l.family_id, timesheet_id: sheet.id, family_member_id: l.family_member_id, kind: "ready", version_key: sheet.id, recipient: who.email },
-        "timesheet-ready",
-        {
-          householdName: await householdName(admin, l.family_id), periodLabel: periodLabel(sheet),
-          scheduledHours: scheduled > 0 ? formatHours(scheduled) : undefined, url: timesheetEmailUrl(l.family_id, sheet.period_start),
-        },
-      );
-      if (sent) ready++;
+      if (!who) continue;
+      const prefs = await resolveTimesheetPrefs(admin, l.family_id, who.userId, ["ready", "reminder"]);
+      const wantReady = wanted(who, prefs.ready);
+      const wantReminder = wanted(who, prefs.reminder);
+      if (!wantReady.email && !wantReady.push && !wantReminder.email && !wantReminder.push) continue;
+      const pay = await loadPaySettings(admin, l.family_id);
+      const moments = scheduledTimesheetMoments(pay.settings, pay.timeZone, now);
+
+      if (moments.readyOffset !== null && (wantReady.email || wantReady.push)) {
+        const open = await openDraft(l.family_id, l.family_member_id, moments.readyOffset);
+        if (open) {
+          const { sheet, entries } = open;
+          if (wantReady.push) await pushFor("ready", sheet.id, sheet);
+          if (wantReady.email && who.email) {
+            const scheduled = entries.reduce(
+              (n: number, e: any) => n + (e.scheduled_start && e.scheduled_end ? hoursBetween(e.scheduled_start, e.scheduled_end) : 0), 0,
+            );
+            const sent = await claimAndSend(
+              admin,
+              { family_id: l.family_id, timesheet_id: sheet.id, family_member_id: l.family_member_id, kind: "ready", version_key: sheet.id, recipient: who.email },
+              "timesheet-ready",
+              {
+                householdName: await householdName(admin, l.family_id), periodLabel: periodLabel(sheet),
+                scheduledHours: scheduled > 0 ? formatHours(scheduled) : undefined, url: timesheetEmailUrl(l.family_id, sheet.period_start),
+              },
+            );
+            if (sent) ready++;
+          }
+        }
+      }
+
+      if (moments.reminderDue && (wantReminder.email || wantReminder.push)) {
+        const open = await openDraft(l.family_id, l.family_member_id, -1);
+        if (open) await remind(open.sheet, `ready:${open.sheet.id}`, who, wantReminder);
+      }
     } catch (e) {
       failures.push(e instanceof Error ? e.message : "unknown");
     }
   }
 
-  // Reminders: one per ready/correction notification, 24h later, only if still unsubmitted.
-  const cutoff = new Date(now.getTime() - REMINDER_DELAY_MS).toISOString();
-  const { data: due, error: dueErr } = await admin
-    .from("timesheet_notifications")
-    .select("family_id, timesheet_id, family_member_id, kind, version_key, recipient")
-    .in("kind", ["ready", "correction"])
-    .eq("status", "sent")
-    .lt("created_at", cutoff)
-    .gt("created_at", new Date(now.getTime() - 14 * 86_400_000).toISOString());
+  // Correction reminders: 24 hours after the request, only while that exact request is still open.
+  const { data: corrections, error: dueErr } = await admin
+    .from("timesheets")
+    .select("*")
+    .eq("status", "needs_correction")
+    .lt("reviewed_at", new Date(now.getTime() - REMINDER_DELAY_MS).toISOString())
+    .gt("reviewed_at", new Date(now.getTime() - REMINDER_WINDOW_MS).toISOString());
   if (dueErr) throw new Error(dueErr.message);
-  for (const n of due ?? []) {
-    if (!hasFeature("timesheets", { familyId: n.family_id }) || !(await householdTimesheetsOn(n.family_id))) continue;
+  for (const t of corrections ?? []) {
+    if (!hasFeature("timesheets", { familyId: t.family_id }) || !(await householdTimesheetsOn(t.family_id))) continue;
     try {
-      const { data: t } = await admin.from("timesheets").select("*").eq("id", n.timesheet_id).maybeSingle();
-      if (!t || (t.status !== "draft" && t.status !== "needs_correction")) continue;
-      if (n.kind === "correction" && n.version_key !== `${t.id}:${t.reviewed_at}`) continue;
-      const settings = await loadNotifySettings(admin, n.family_id);
-      if (!settings.notify_reminder) continue;
-      if (pushOn) await pushFor("reminder", `${n.kind}:${n.version_key}`, t);
-      const who = await caregiverRecipient(admin, n.family_id, t.family_member_id);
-      if (!who?.optedIn) continue;
-      const sent = await claimAndSend(
-        admin,
-        { family_id: n.family_id, timesheet_id: t.id, family_member_id: t.family_member_id, kind: "reminder", version_key: `${n.kind}:${n.version_key}`, recipient: who.email },
-        "timesheet-reminder",
-        { householdName: await householdName(admin, n.family_id), periodLabel: periodLabel(t), url: timesheetEmailUrl(n.family_id, t.period_start) },
-      );
-      if (sent) reminders++;
+      const who = await caregiverRecipient(admin, t.family_id, t.family_member_id);
+      if (!who) continue;
+      const want = wanted(who, (await resolveTimesheetPrefs(admin, t.family_id, who.userId, ["reminder"])).reminder);
+      await remind(t, `correction:${t.id}:${t.reviewed_at}`, who, want);
     } catch (e) {
       failures.push(e instanceof Error ? e.message : "unknown");
     }
@@ -295,4 +302,3 @@ export async function runTimesheetNotifications(now = new Date()) {
   if (failures.length) throw new Error(`${failures.length} timesheet notification(s) failed: ${failures[0]}`);
   return { ready, reminders };
 }
-

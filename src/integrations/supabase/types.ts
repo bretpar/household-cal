@@ -2699,6 +2699,45 @@ export type Database = {
           },
         ]
       }
+      timesheet_notification_preferences: {
+        Row: {
+          created_at: string
+          email: boolean
+          event: string
+          family_id: string
+          push: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          email: boolean
+          event: string
+          family_id: string
+          push: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: boolean
+          event?: string
+          family_id?: string
+          push?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "timesheet_notification_preferences_family_id_user_id_fkey"
+            columns: ["family_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "family_users"
+            referencedColumns: ["family_id", "user_id"]
+          },
+        ]
+      }
       timesheet_notifications: {
         Row: {
           created_at: string

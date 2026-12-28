@@ -29,7 +29,7 @@ import { DayStripView } from "@/components/DayStripView";
 import { usePhoneCalendarLayout } from "@/hooks/use-mobile";
 import { useDefaultCalendarView } from "@/lib/calendar-view-preference";
 import { WeekView } from "@/components/WeekView";
-import { TimesheetEmailPref } from "./TimesheetEmailPreference";
+import { TimesheetNotificationPreferences } from "./TimesheetNotificationPreferences";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { AccountDeletion } from "@/components/AccountDeletion";
 import { BuildDiagnostics } from "@/components/BuildDiagnostics";
@@ -629,7 +629,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           <section className="space-y-3" aria-label="Timesheet Settings">
             <h2 className="text-lg font-bold">Timesheets</h2>
             <AppBadgeToggle />
-            {households.map(h => <TimesheetEmailPref key={`${identity.data}:${h.family_id}`} userId={identity.data} familyId={h.family_id} familyName={h.name} />)}
+            {households.map(h => <TimesheetNotificationPreferences key={`${identity.data}:${h.family_id}`} role="caregiver" familyId={h.family_id} familyName={h.name} />)}
           </section>
           <CaregiverGoogleSettings userId={identity.data} />
           <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><SignOutButton /><AccountDeletion /><BuildDiagnostics /></section>

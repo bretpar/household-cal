@@ -5,6 +5,7 @@
  * Device tokens are stored AES-GCM encrypted with a separate keyed HMAC for lookup; they
  * are never logged or returned. All database work goes through service-only functions.
  */
+import { resolveTimesheetPrefs } from "@/lib/timesheet-notification-prefs.server";
 import { qaPolicy, qaRecipient, testFlightFixture, type QaPolicy } from "./ios-push-sandbox.server";
 import { postPushFetch } from "./ios-push-fetch.server";
 import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
@@ -352,29 +353,27 @@ interface Claim {
   timesheet_id: string | null; attempt_count: number; expires_at: string;
 }
 
-const SETTING_FOR_KIND: Record<IosPushKind, string> = {
-  ready: "notify_ready", reminder: "notify_reminder", submitted: "notify_owner_submit", correction: "notify_correction", approved: "notify_approved",
-};
-
 /**
  * Re-decides, from current data, whether this exact notification should still go to this
- * user: household Timesheets on, the household's notification switch, the timesheet still
+ * user: household Timesheets on, the recipient's own Push choice for this event, the timesheet still
  * in the state that caused it, and the recipient still the owner or the assigned caregiver.
  */
 export async function timesheetPushStillEligible(db: AnyDb, claim: Pick<Claim, "family_id" | "kind" | "version_key" | "recipient_user_id" | "timesheet_id">): Promise<boolean> {
   const familyId = claim.family_id;
   if (!familyId || !claim.timesheet_id || !hasFeature("timesheets", { familyId })) return false;
-  const [family, settings, sheet, link] = await Promise.all([
+  const [family, sheet, link] = await Promise.all([
     db.from("families").select("timesheets_enabled").eq("id", familyId).maybeSingle(),
-    db.from("timesheet_settings").select("notify_ready, notify_reminder, notify_owner_submit, notify_correction, notify_approved").eq("family_id", familyId).maybeSingle(),
     db.from("timesheets").select("id, family_id, family_member_id, status, submitted_at, reviewed_at").eq("id", claim.timesheet_id).maybeSingle(),
     db.from("family_users").select("id, role, family_member_id").eq("family_id", familyId).eq("user_id", claim.recipient_user_id).maybeSingle(),
   ]);
-  if (family.error || settings.error || sheet.error || link.error) return false;
+  if (family.error || sheet.error || link.error) return false;
   if (family.data?.timesheets_enabled !== true) return false;
-  if (settings.data && settings.data[SETTING_FOR_KIND[claim.kind]] === false) return false;
   const t = sheet.data;
   if (!t || t.family_id !== familyId || !link.data) return false;
+  // A sheet reviewed before is a resubmission; unreadable choices fail closed.
+  const event = claim.kind === "submitted" ? (t.reviewed_at ? "resubmitted" : "submitted") : claim.kind;
+  const pref = await resolveTimesheetPrefs(db, familyId, claim.recipient_user_id, [event]).catch(() => null);
+  if (!pref?.[event]?.push) return false;
 
   if (claim.kind === "submitted") {
     return link.data.role === "owner" && t.status === "submitted" && claim.version_key === `${t.id}:${t.submitted_at}`;
