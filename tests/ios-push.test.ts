@@ -355,11 +355,15 @@ describe("timesheet delivery", () => {
     expect(await pushTimesheetEvent(event, deps({ fetch: mock.fetch }))).toBe(1);
     expect(await outbox(own)).toHaveLength(0);
     expect((await outbox(cg))[0]!.status).toBe("sent");
-    // A notification switched off by the household is never queued.
+    // The owner's own saved Push opt-out is never queued; an earlier household email switch alone does not stop Push.
     await pg.query("update timesheet_settings set notify_owner_submit=false where family_id=$1", [h.family]);
-    await pg.query("update timesheets set status='submitted' where id=$1", [h.sheet]);
+    await pg.query("insert into ofc_timesheet_private.timesheet_notification_preferences(family_id, user_id, event, email, push) values ($1, $2, 'submitted', true, false)", [h.family, h.owner.userId]);
+    await pg.query("update timesheets set status='submitted', reviewed_at=null where id=$1", [h.sheet]);
     expect(await pushTimesheetEvent(await submittedEvent(h), deps({ fetch: mock.fetch }))).toBe(0);
     expect(mock.sent).toHaveLength(1);
+    await pg.query("delete from ofc_timesheet_private.timesheet_notification_preferences where family_id=$1 and user_id=$2", [h.family, h.owner.userId]);
+    expect(await pushTimesheetEvent(await submittedEvent(h), deps({ fetch: mock.fetch }))).toBe(1);
+    expect(mock.sent).toHaveLength(2);
   });
 
   it("deduplicates private (no household) scopes the same way", async () => {
@@ -870,9 +874,11 @@ describe("Cloudflare fetch transport", () => {
       await pg.query("update timesheets set status='draft' where id=$1", [family.sheet]);
       expect(await pushTimesheetEvent(ready, d)).toBe(1);
       expect(await pushTimesheetEvent(ready, d)).toBe(0);
+      // The caregiver's own saved Push opt-out holds; an earlier household email switch does not stop Push.
       await pg.query("update timesheet_settings set notify_reminder=false where family_id=$1", [family.family]);
+      await pg.query("insert into ofc_timesheet_private.timesheet_notification_preferences(family_id, user_id, event, email, push) values ($1, $2, 'reminder', true, false)", [family.family, family.caregiver.userId]);
       expect(await pushTimesheetEvent(reminder, d)).toBe(0);
-      await pg.query("update timesheet_settings set notify_reminder=true where family_id=$1", [family.family]);
+      await pg.query("delete from ofc_timesheet_private.timesheet_notification_preferences where family_id=$1 and user_id=$2", [family.family, family.caregiver.userId]);
       expect(await pushTimesheetEvent(reminder, d)).toBe(1);
       expect(await pushTimesheetEvent(reminder, d)).toBe(0);
       expect(fetch).toHaveBeenCalledTimes(2);

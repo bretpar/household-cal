@@ -160,5 +160,5 @@
 - [x] Explicit Push-on asks iOS and registers the iPhone; other signed-in iPhones with permission register on sign-in or resume.
 - [x] Email and Push default ON for anyone who has not configured them; explicit opt-outs and iOS permission decisions kept.
 - [x] Heading shortened to "Timesheet Notifications" without phone truncation.
-- Waiting on the user: when an iPhone that was never asked should show Apple's prompt (currently a link in Settings).
 - Physical iPhone behavior needs a device check; no native rebuild, migration or publishing was done.
+- [x] Registered iPhone retired on resume once every Push choice is off; Apple's prompt only for households where the person can receive timesheet alerts; earlier email opt-outs keep Email off only, Push stays default-on.

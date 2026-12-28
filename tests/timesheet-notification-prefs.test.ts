@@ -38,8 +38,13 @@ function fakeDb(tables: Record<string, Row[]>) {
 }
 const household = (settings: Row = {}, caregiverEmails = true) => fakeDb({
   timesheet_settings: [{ family_id: "fam", ...settings }],
-  family_users: [{ family_id: "fam", user_id: "owner", role: "owner", family_member_id: null }, { family_id: "fam", user_id: "sitter", role: "viewer", family_member_id: "member" }],
-  family_members: [{ id: "member", timesheet_emails_enabled: caregiverEmails }],
+  families: [{ id: "fam", timesheets_enabled: true }, { id: "other", timesheets_enabled: true }, { id: "off", timesheets_enabled: false }],
+  family_users: [
+    { id: "link-owner", family_id: "fam", user_id: "owner", role: "owner", family_member_id: null },
+    { id: "link-sitter", family_id: "fam", user_id: "sitter", role: "viewer", family_member_id: "member" },
+  ],
+  babysitter_access_profiles: [{ family_user_id: "link-sitter", family_id: "fam" }],
+  family_members: [{ id: "member", family_id: "fam", role: "caregiver", active: true, removed_at: null, timesheets_enabled: true, timesheet_emails_enabled: caregiverEmails }],
   timesheet_notification_preferences: [],
 });
 const weekly = { frequency: "weekly" as const, anchor_date: "2026-12-06", semimonthly_first_end: 15 };
@@ -60,14 +65,15 @@ describe("timing from the pay period, in household local time", () => {
   });
 });
 
-describe("existing switches carry over without enabling anything", () => {
-  it("a household switch that was off stays off for email and push until the person chooses", async () => {
+describe("earlier email switches carry over for email only", () => {
+  it("a household email switch that was off keeps that email off but leaves Push on by default", async () => {
     const db = household({ notify_ready: false, notify_owner_submit: false });
     const sitter = await resolveTimesheetPrefs(db, "fam", "sitter", CAREGIVER_TIMESHEET_EVENTS);
-    expect(sitter.ready).toEqual({ email: false, push: false });
+    expect(sitter.ready).toEqual({ email: false, push: true });
     expect(sitter.approved).toEqual({ email: true, push: true });
     const owner = await resolveTimesheetPrefs(db, "fam", "owner", OWNER_TIMESHEET_EVENTS);
-    expect(owner).toEqual({ submitted: { email: false, push: false }, resubmitted: { email: false, push: false } });
+    expect(owner).toEqual({ submitted: { email: false, push: true }, resubmitted: { email: false, push: true } });
+    expect(await timesheetPushOptIn(db, "owner", "fam")).toBe(true);
   });
   it("a caregiver who turned timesheet emails off keeps every email off; owners are unaffected", async () => {
     const db = household({}, false);
@@ -91,7 +97,7 @@ describe("saving one choice", () => {
     const db = household({ notify_ready: false }, false);
     const { after } = await saveTimesheetPref(db, { familyId: "fam", userId: "sitter", role: "caregiver", event: "approved", channel: "email", enabled: true });
     expect(after).toEqual({
-      ready: { email: false, push: false }, reminder: { email: false, push: true },
+      ready: { email: false, push: true }, reminder: { email: false, push: true },
       correction: { email: false, push: true }, approved: { email: true, push: true },
     });
     expect(db.tables["timesheet_notification_preferences"]).toHaveLength(4);
@@ -129,5 +135,29 @@ describe("Push choices decide whether a signed-in iPhone may register", () => {
   });
   it("has no answer for someone outside the household", async () => {
     expect(await timesheetPushOptIn(household(), "stranger", "fam")).toBeNull();
+  });
+  it("ignores households where the person cannot receive timesheet alerts, so they never cause a prompt", async () => {
+    const db = household();
+    // Timesheets off for the household; a plain Viewer; a caregiver whose Timesheets were switched off.
+    db.tables["family_users"]!.push(
+      { id: "l1", family_id: "off", user_id: "roamer", role: "owner", family_member_id: null },
+      { id: "l2", family_id: "fam", user_id: "roamer", role: "viewer", family_member_id: null },
+      { id: "l3", family_id: "other", user_id: "roamer", role: "viewer", family_member_id: "m3" },
+    );
+    db.tables["babysitter_access_profiles"]!.push({ family_user_id: "l3", family_id: "other" });
+    db.tables["family_members"]!.push({ id: "m3", family_id: "other", role: "caregiver", active: true, removed_at: null, timesheets_enabled: false });
+    expect(await timesheetPushOptIn(db, "roamer", null)).toBeNull();
+    for (const family of ["off", "fam", "other"]) expect(await timesheetPushOptIn(db, "roamer", family)).toBeNull();
+    // Becoming an eligible caregiver in one household is enough for an answer.
+    db.tables["family_members"]!.find(m => m["id"] === "m3")!["timesheets_enabled"] = true;
+    expect(await timesheetPushOptIn(db, "roamer", null)).toBe(true);
+  });
+  it("gives no answer when eligibility cannot be read", async () => {
+    const db = household();
+    const from = db.from.bind(db);
+    db.from = (name: string) => name === "families"
+      ? { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ data: null, error: { message: "down" } }) } as never
+      : from(name);
+    await expect(timesheetPushOptIn(db, "owner", "fam")).rejects.toThrow();
   });
 });

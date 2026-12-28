@@ -1,8 +1,8 @@
 /**
  * Each recipient's own Email/Push choice per timesheet event. Server-only.
- * A saved row always wins. Without one, the earlier switches still apply (household email
- * switches, and a caregiver's own "Timesheet emails" switch for email), so nobody starts
- * receiving something they or their household had turned off.
+ * A saved row always wins. Without one, Push is on, and Email is on unless an earlier email
+ * switch was off (the household's email switch for that event, or a caregiver's own
+ * "Timesheet emails" switch). Those earlier switches were email-only and never turn Push off.
  */
 import {
   eventsForRole, isCaregiverEvent,
@@ -79,8 +79,8 @@ export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
     const row = rows.get(event);
     if (row) out[event] = { email: row.email === true, push: row.push === true };
     else {
-      const on = earlier?.household[LEGACY_SWITCH[event]] !== false;
-      out[event] = { email: on && (!isCaregiverEvent(event) || earlier?.caregiverEmails !== false), push: on };
+      const emailOn = earlier?.household[LEGACY_SWITCH[event]] !== false;
+      out[event] = { email: emailOn && (!isCaregiverEvent(event) || earlier?.caregiverEmails !== false), push: true };
     }
   }
   return out;
@@ -90,14 +90,26 @@ export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
  * Does this person currently want any timesheet Push in this household (or, with null, in any of
  * their households)? Their choices are the consent that lets their signed-in iPhones register:
  * true = at least one Push is on (chosen, or still at its default), false = every Push is off,
- * null = no household applies. iOS permission is checked on the device, never here.
+ * null = no household applies. Only households where they may receive timesheet alerts count
+ * (Timesheets on; owner, or an active Timesheet caregiver), so nothing else can cause an iOS
+ * prompt or a registration. iOS permission is checked on the device, never here.
  */
 export async function timesheetPushOptIn(admin: AnyDb, userId: string, familyId: string | null): Promise<boolean | null> {
   let query = admin.from("family_users").select("family_id, role").eq("user_id", userId);
   if (familyId) query = query.eq("family_id", familyId);
   const links = await query.limit(25);
   if (links.error) throw new Error("Could not load notification preferences");
-  const rows = (links.data ?? []) as { family_id: string; role: string }[];
+  const { assertPushScope, PushError } = await import("@/lib/ios-push.server");
+  const rows: { family_id: string; role: string }[] = [];
+  for (const link of (links.data ?? []) as { family_id: string; role: string }[]) {
+    try {
+      await assertPushScope(admin, userId, link.family_id);
+      rows.push(link);
+    } catch (error) {
+      // Not eligible here: skip. Anything unreadable gives no answer at all.
+      if (!(error instanceof PushError) || error.code !== "forbidden") throw new Error("Could not load notification preferences");
+    }
+  }
   for (const link of rows) {
     const prefs = await resolveTimesheetPrefs(admin, link.family_id, userId, eventsForRole(link.role === "owner" ? "owner" : "caregiver"));
     if (Object.values<ChannelPref>(prefs).some(p => p.push)) return true;
@@ -111,8 +123,11 @@ export async function myTimesheetPushOptIn(userDb: AnyDb, userId: string, family
   const { adminDb } = await import("@/lib/timesheets.server");
   const admin = await adminDb();
   // Only someone who may receive timesheet alerts in this scope gets an answer that can register a device.
-  try { await (await import("@/lib/ios-push.server")).assertPushScope(admin, userId, familyId); }
-  catch { return { wanted: null }; }
+  // A named household is verified inside timesheetPushOptIn, like every household of the private workspace.
+  if (familyId === null) {
+    try { await (await import("@/lib/ios-push.server")).assertPushScope(admin, userId, null); }
+    catch { return { wanted: null }; }
+  }
   return { wanted: await timesheetPushOptIn(admin, userId, familyId) };
 }
 

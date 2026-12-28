@@ -205,6 +205,26 @@ it("leaves the device alone when every Push choice is off or no answer arrives",
   expect(api.registerIosPush).not.toHaveBeenCalled();
 });
 
+it("retires a registered iPhone on resume once every Push choice was switched off elsewhere", async () => {
+  api.iosPushOptIn.mockResolvedValue({ wanted: true });
+  await start();
+  await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
+  expect(api.revokeIosPush).not.toHaveBeenCalled(); // Push still wanted: the registration stays
+  detachPush();
+  await vi.waitFor(() => expect(api.revokeIosPush).toHaveBeenCalledOnce());
+  vi.clearAllMocks();
+  enabled = true; // a later launch of the same registered iPhone
+  const bridge = postMessage.getMockImplementation()!;
+  postMessage.mockImplementation(async (body) => body.op === "clear" && enabled
+    ? { ...(await bridge(body)), revokedId: "binding" } : bridge(body)); // iOS reports the binding it retired
+  api.iosPushOptIn.mockResolvedValue({ wanted: false });
+  await start();
+  await vi.waitFor(() => expect(api.revokeIosPush).toHaveBeenCalled());
+  expect(api.revokeIosPush.mock.calls[0]![0].data).toEqual({ bindingId: "binding" });
+  expect(enabled).toBe(false);
+  expect(postMessage.mock.calls.map(([x]) => x.op)).not.toContain("enable");
+});
+
 it("retires this iPhone's registration once the person has switched every Push choice off", async () => {
   await start();
   await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
