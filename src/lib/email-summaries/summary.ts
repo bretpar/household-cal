@@ -6,7 +6,7 @@
  * wall-clock time in that zone, so DST shifts never move an event's label.
  */
 
-import { parseRecurrenceRule } from "@/lib/family-data";
+import { annualHitsDay, parseRecurrenceRule } from "@/lib/family-data";
 
 import {
   addDays,
@@ -156,10 +156,21 @@ export function occursOnDayKey(event: SummaryEvent, dayKey: string, timeZone: st
   const startKey = event.all_day
     ? allDayKey(event.start_at, timeZone)
     : dayKeyInZone(new Date(event.start_at), timeZone);
+  const rule = parseRecurrenceRule(event.recurrence_rule);
+  if (rule?.freq === "YEARLY") {
+    const endKey = event.all_day ? allDayKey(event.end_at, timeZone) : startKey;
+    return annualHitsDay(
+      rule,
+      startKey,
+      endKey,
+      dayKey,
+      event.excluded_dates,
+      event.recurrence_until,
+    );
+  }
   if (event.excluded_dates?.includes(dayKey)) return false;
   if (event.recurrence_until && dayKey > event.recurrence_until) return false;
 
-  const rule = parseRecurrenceRule(event.recurrence_rule);
   if (!rule) {
     if (!event.all_day) return dayKey === startKey;
     const endKey = allDayKey(event.end_at, timeZone);
@@ -185,7 +196,7 @@ export function occursOnDayKey(event: SummaryEvent, dayKey: string, timeZone: st
       const months = (day.year - start.year) * 12 + (day.month - start.month);
       index = months % rule.interval === 0 ? months / rule.interval : null;
     }
-  } else {
+  } else if (rule.freq === "WEEKLY") {
     const codes = rule.byDay ?? [weekdayCode(startKey)];
     if (!codes.includes(weekdayCode(dayKey))) return false;
     const weeks = Math.abs(daysBetween(mondayOf(startKey), mondayOf(dayKey)) / 7);

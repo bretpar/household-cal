@@ -131,6 +131,8 @@ export function frequencyLabel(event: CalendarEvent): string {
   if (rule.freq === "MONTHLY") {
     return rule.interval === 1 ? "Monthly" : `Every ${rule.interval} months`;
   }
+  if (rule.freq === "YEARLY")
+    return rule.interval === 1 ? "Yearly" : `Every ${rule.interval} years`;
   if (rule.interval > 1) return `Every ${rule.interval} weeks`;
   return "Weekly";
 }

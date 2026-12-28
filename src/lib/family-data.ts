@@ -359,7 +359,9 @@ export interface Occurrence {
 const DAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 export interface ParsedRule {
-  freq: string;
+  freq: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+  byMonth?: number;
+  byMonthDay?: number;
   interval: number;
   byDay: string[] | null;
   count: number | null;
@@ -373,9 +375,16 @@ export function parseRecurrenceRule(rule: string | null): ParsedRule | null {
       return [k, v ?? ""];
     }),
   );
+  const freq = parts["FREQ"];
+  // Unknown schedules retain their stored event, never an inferred weekly series.
+  if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY") return null;
   const count = Number(parts["COUNT"] ?? 0);
   return {
-    freq: parts["FREQ"] ?? "WEEKLY",
+    freq,
+    ...(freq === "YEARLY" && parts["BYMONTH"] ? { byMonth: Number(parts["BYMONTH"]) } : {}),
+    ...(freq === "YEARLY" && parts["BYMONTHDAY"]
+      ? { byMonthDay: Number(parts["BYMONTHDAY"]) }
+      : {}),
     interval: Number(parts["INTERVAL"] ?? 1) || 1,
     byDay: parts["BYDAY"] ? parts["BYDAY"].split(",") : null,
     count: count > 0 ? count : null,
@@ -472,6 +481,86 @@ function matchesMonthlyByDayToken(day: Date, token: string): boolean {
   return remaining === Math.abs(ordinal) - 1;
 }
 
+/**
+ * Test one requested calendar date. UTC is only a coordinate system for the
+ * already resolved day keys. A multi-day anniversary keeps its calendar span.
+ */
+export function annualHitsDay(
+  rule: ParsedRule,
+  startKey: string,
+  endKey: string,
+  key: string,
+  excluded?: string[] | null,
+  until?: string | null,
+): boolean {
+  if (key < startKey || !Number.isSafeInteger(rule.interval) || rule.interval < 1) return false;
+  const start = new Date(startKey);
+  const firstYear = start.getUTCFullYear();
+  const month = (rule.byMonth ?? start.getUTCMonth() + 1) - 1;
+  const date = rule.byMonthDay ?? start.getUTCDate();
+  const span = Math.max(0, Date.parse(endKey) - start.getTime());
+  const target = Date.parse(key);
+  const last = Math.floor((new Date(key).getUTCFullYear() - firstYear) / rule.interval);
+
+  // Only single-date annual rules are representable here. Never guess a
+  // weekday or anniversary for compound selectors.
+  const ordinal =
+    rule.byDay?.length === 1 && rule.byMonth && !rule.byMonthDay
+      ? /^(-?[1-5])(SU|MO|TU|WE|TH|FR|SA)$/.exec(rule.byDay[0]!)
+      : null;
+  if (
+    !(month >= 0 && month < 12 && Number.isInteger(month)) ||
+    !(Number.isInteger(date) && date !== 0 && Math.abs(date) <= 31) ||
+    (rule.byDay && !ordinal)
+  ) {
+    return (
+      target <= start.getTime() + span &&
+      !excluded?.includes(startKey) &&
+      (!until || startKey <= until)
+    );
+  }
+
+  function anniversary(index: number): number {
+    const year = firstYear + index * rule.interval;
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    let day = date < 0 ? lastDay + 1 + date : date;
+    if (ordinal) {
+      const n = Number(ordinal[1]);
+      const weekday = DAY_CODES.findIndex((code) => code === ordinal[2]);
+      const direction = Math.sign(n);
+      const edge = n > 0 ? 1 : lastDay;
+      const edgeWeekday = new Date(Date.UTC(year, month, edge)).getUTCDay();
+      const offset = (direction * (weekday - edgeWeekday) + 7) % 7;
+      day = edge + direction * (offset + 7 * (Math.abs(n) - 1));
+    }
+    const candidate = new Date(Date.UTC(year, month, day));
+    // Feb 29 and fifth weekdays may not exist. Never roll into another month.
+    return candidate.getUTCMonth() === month ? candidate.getTime() : NaN;
+  }
+
+  // Only consider starts that could overlap the requested day, even if
+  // the series began decades ago. UNTIL and EXDATE apply to the start.
+  for (let i = last; i >= 0; i--) {
+    const year = firstYear + i * rule.interval;
+    if (Date.UTC(year + 1, 0, 1) <= target - span) break;
+    const at = anniversary(i);
+    if (!Number.isFinite(at) || at < start.getTime() || at > target || at + span < target) continue;
+    const occurrence = new Date(at).toISOString().slice(0, 10);
+    if (excluded?.includes(occurrence) || (until && occurrence > until)) continue;
+    if (rule.count !== null && i >= rule.count) {
+      // Count valid slots, including excluded starts. Gregorian dates repeat
+      // every 400 years, so COUNT never requires expanding the series history.
+      let prior = anniversary(0) < start.getTime() ? -1 : 0;
+      for (let j = 0; j < Math.min(i, 400); j++) {
+        if (Number.isFinite(anniversary(j))) prior += 1 + Math.floor((i - 1 - j) / 400);
+      }
+      if (prior >= rule.count) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 /** Zero-based index of a day inside the series, or null when it isn't a hit. */
 function occurrenceIndex(start: Date, day: Date, rule: ParsedRule): number | null {
   if (rule.freq === "DAILY") {
@@ -498,7 +587,7 @@ function occurrenceIndex(start: Date, day: Date, rule: ParsedRule): number | nul
     if (day.getDate() !== start.getDate()) return null;
     return months / rule.interval;
   }
-  // WEEKLY
+  if (rule.freq !== "WEEKLY") return null;
   const days = rule.byDay ?? [DAY_CODES[start.getDay()]!];
   if (!days.includes(DAY_CODES[day.getDay()]!)) return null;
   const weeks = Math.abs(differenceInCalendarWeeks(day, start, { weekStartsOn: 1 }));
@@ -518,7 +607,11 @@ function seriesHitsDay(
   rule: ParsedRule,
   excluded: string[] | null | undefined,
   until: string | null | undefined,
+  end: Date = start,
 ): boolean {
+  if (rule.freq === "YEARLY") {
+    return annualHitsDay(rule, dayKey(start), dayKey(end), dayKey(day), excluded, until);
+  }
   if (excluded?.includes(dayKey(day))) return false;
   if (until && dayKey(day) > until) return false;
   if (differenceInCalendarDays(day, startOfDay(start)) < 0) return false;
@@ -567,7 +660,14 @@ function occursOn(event: CalendarEvent, day: Date): boolean {
     return eventStart < addDays(dayStart, 1) &&
       (eventEnd > dayStart || isSameDay(eventStart, dayStart));
   }
-  return seriesHitsDay(start, day, rule, event.excluded_dates, event.recurrence_until);
+  return seriesHitsDay(
+    start,
+    day,
+    rule,
+    event.excluded_dates,
+    event.recurrence_until,
+    rule.freq === "YEARLY" && event.all_day ? eventEndDay(event) : start,
+  );
 }
 
 /**
@@ -605,13 +705,15 @@ export function describeWeekdays(weekdays: WeekdayCode[] | null): string {
 /** Plain-language summary such as "Repeats every Monday until December 14, 2026". */
 export function describeRecurrence(event: CalendarEvent): string | null {
   const rule = parseRule(event.recurrence_rule);
-  if (!rule) return event.recurrence_rule === "CUSTOM" ? "Repeats on a custom schedule" : null;
+  if (!rule) return event.recurrence_rule ? "Repeats on a custom schedule" : null;
 
   const start = new Date(event.start_at);
   const weekday = start.toLocaleDateString("en-US", { weekday: "long" });
   let base: string;
   if (rule.freq === "DAILY") {
     base = rule.interval === 1 ? "Repeats daily" : `Repeats every ${rule.interval} days`;
+  } else if (rule.freq === "YEARLY") {
+    base = rule.interval === 1 ? "Repeats yearly" : `Repeats every ${rule.interval} years`;
   } else if (rule.freq === "MONTHLY") {
     base =
       rule.interval === 1
