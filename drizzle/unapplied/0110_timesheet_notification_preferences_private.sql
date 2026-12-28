@@ -1,26 +1,56 @@
 -- Proposal only. Run together with the tracked history entry in ONE transaction.
 -- Deploy the paired server RPC client in the same maintenance window.
 SET LOCAL lock_timeout = '5s';
+SET LOCAL row_security = off;
 LOCK TABLE public.timesheet_notification_preferences IN ACCESS EXCLUSIVE MODE;
 
 CREATE SCHEMA ofc_timesheet_private;
 REVOKE ALL ON SCHEMA ofc_timesheet_private FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA ofc_timesheet_private TO service_role;
 
--- SET SCHEMA preserves relation identity, contents, membership FK, indexes and policies.
--- It ALSO preserves grants, so remove the old table ACL explicitly, including TRUNCATE.
-ALTER TABLE public.timesheet_notification_preferences SET SCHEMA ofc_timesheet_private;
+-- A schema move would retain public table grants. Recreate the exact 0109
+-- shape under private defaults, then copy and compare all columns under lock.
+CREATE TABLE ofc_timesheet_private.timesheet_notification_preferences (
+  user_id uuid NOT NULL,
+  family_id uuid NOT NULL,
+  event text NOT NULL CHECK (event IN ('submitted', 'resubmitted', 'ready', 'reminder', 'correction', 'approved')),
+  email boolean NOT NULL,
+  push boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (family_id, user_id, event),
+  -- Choices disappear with the household membership (leaving, removal or account deletion).
+  FOREIGN KEY (family_id, user_id) REFERENCES public.family_users (family_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX timesheet_notification_preferences_user_idx ON ofc_timesheet_private.timesheet_notification_preferences (user_id);
+
 ALTER TABLE ofc_timesheet_private.timesheet_notification_preferences ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users read their own timesheet notification preferences" ON ofc_timesheet_private.timesheet_notification_preferences
+  FOR SELECT TO authenticated USING (user_id = (SELECT auth.uid()));
+CREATE POLICY trusted_session_required ON ofc_timesheet_private.timesheet_notification_preferences AS RESTRICTIVE FOR ALL TO authenticated
+  USING ((SELECT public.session_trusted())) WITH CHECK ((SELECT public.session_trusted()));
 REVOKE ALL ON TABLE ofc_timesheet_private.timesheet_notification_preferences
   FROM PUBLIC, anon, authenticated;
-DO $revoke$
-BEGIN
-  IF to_regrole('sandbox_exec') IS NOT NULL THEN
-    REVOKE ALL ON TABLE ofc_timesheet_private.timesheet_notification_preferences FROM sandbox_exec;
-  END IF;
-END
-$revoke$;
 GRANT ALL ON TABLE ofc_timesheet_private.timesheet_notification_preferences TO service_role;
+
+INSERT INTO ofc_timesheet_private.timesheet_notification_preferences
+  (user_id, family_id, event, email, push, created_at, updated_at)
+SELECT user_id, family_id, event, email, push, created_at, updated_at
+FROM public.timesheet_notification_preferences;
+
+DO $copy$
+BEGIN
+  IF EXISTS (
+    (TABLE public.timesheet_notification_preferences EXCEPT ALL TABLE ofc_timesheet_private.timesheet_notification_preferences)
+    UNION ALL
+    (TABLE ofc_timesheet_private.timesheet_notification_preferences EXCEPT ALL TABLE public.timesheet_notification_preferences)
+  ) THEN RAISE EXCEPTION 'Timesheet preference copy mismatch'; END IF;
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'public.timesheet_notification_preferences'::regclass
+             AND attacl IS NOT NULL) THEN RAISE EXCEPTION 'Unexpected timesheet preference ACL'; END IF;
+  IF EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'public.timesheet_notification_preferences'::regclass
+             AND NOT tgisinternal) THEN RAISE EXCEPTION 'Unexpected preference trigger'; END IF;
+END
+$copy$;
 
 -- Service-only Data API. Never expose a client-supplied subject to these functions.
 -- The verified server derives the subject from the session or notification recipient.
@@ -83,7 +113,7 @@ DECLARE
   funcs oid[] := ARRAY(SELECT oid FROM pg_proc WHERE pronamespace = 'public'::regnamespace
     AND proname IN ('read_timesheet_notification_prefs','save_timesheet_notification_pref'));
 BEGIN
-  IF cardinality(funcs) <> 2 OR to_regclass('public.timesheet_notification_preferences') IS NOT NULL
+  IF cardinality(funcs) <> 2
     OR NOT has_schema_privilege(svc,ns,'USAGE')
     OR NOT (SELECT rolbypassrls FROM pg_roles WHERE oid = svc)
     OR EXISTS (SELECT FROM unnest(funcs) f WHERE NOT has_function_privilege(svc,f,'EXECUTE'))
@@ -104,7 +134,12 @@ BEGIN
 
   IF EXISTS (
     SELECT FROM pg_roles p JOIN pg_roles r ON p.oid = r.oid OR pg_has_role(p.oid,r.oid,'SET')
-    WHERE p.rolname IN ('anon','authenticated','sandbox_exec') AND (
+    -- Check all prior non-owner, non-service grantees before retiring the source.
+    WHERE (p.rolname IN ('anon','authenticated') OR p.oid IN (
+      SELECT a.grantee FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a
+      WHERE c.oid = 'public.timesheet_notification_preferences'::regclass
+        AND a.grantee NOT IN (c.relowner,svc)
+    )) AND (
       has_schema_privilege(r.oid,ns,'USAGE,CREATE')
       OR has_table_privilege(r.oid,tbl,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
       OR has_any_column_privilege(r.oid,tbl,'SELECT,INSERT,UPDATE,REFERENCES')
@@ -113,3 +148,6 @@ BEGIN
   ) THEN RAISE EXCEPTION 'Unexpected effective timesheet preference access'; END IF;
 END
 $check$;
+
+-- Dependencies must block retirement rather than cascade to other objects.
+DROP TABLE public.timesheet_notification_preferences RESTRICT;

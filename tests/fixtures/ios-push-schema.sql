@@ -9,7 +9,6 @@ CREATE TABLE public.family_users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
 CREATE TABLE public.caregiver_workspaces (user_id uuid PRIMARY KEY);
 CREATE TABLE public.timesheets (id uuid PRIMARY KEY, family_id uuid NOT NULL, family_member_id uuid NOT NULL, status text NOT NULL DEFAULT 'draft', submitted_at timestamptz, reviewed_at timestamptz);
 CREATE TABLE public.timesheet_settings (family_id uuid PRIMARY KEY, notify_ready boolean NOT NULL DEFAULT true, notify_reminder boolean NOT NULL DEFAULT true, notify_owner_submit boolean NOT NULL DEFAULT true, notify_correction boolean NOT NULL DEFAULT true, notify_approved boolean NOT NULL DEFAULT true);
-CREATE TABLE public.timesheet_notification_preferences (user_id uuid NOT NULL, family_id uuid NOT NULL, event text NOT NULL, email boolean NOT NULL, push boolean NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (family_id, user_id, event));
 CREATE TABLE public.deleting_accounts (user_id uuid PRIMARY KEY);
 CREATE FUNCTION public.session_trusted() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
 CREATE FUNCTION public.account_deletion_blocked(_user_id uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS (SELECT 1 FROM public.deleting_accounts WHERE user_id = _user_id) $$;

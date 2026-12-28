@@ -132,6 +132,10 @@ beforeAll(async () => {
     alter default privileges in schema public grant select, insert on tables to sandbox_exec;`);
   await pg.exec(migrationSql);
   await pg.transaction(tx => tx.exec(privateSql));
+  await pg.exec(`create schema if not exists auth;
+    create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+    alter table public.family_users add unique (family_id,user_id);`);
+  await pg.exec(readFileSync(new URL("../drizzle/migrations/0109_timesheet_notification_preferences.sql", import.meta.url), "utf8"));
   const prefs = "0110_timesheet_notification_preferences_private.sql";
   const trackedPrefs = new URL("../drizzle/migrations/" + prefs, import.meta.url);
   await pg.transaction(tx => tx.exec(readFileSync(existsSync(trackedPrefs) ? trackedPrefs :
