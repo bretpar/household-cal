@@ -42,11 +42,30 @@ async function earlierSwitches(db: AnyDb, familyId: string, userId: string) {
   return { household: { ...DEFAULT_NOTIFY, ...((settings.data as Partial<NotifySettings> | null) ?? {}) }, caregiverEmails };
 }
 
+// Temporary 0109 → 0110 bridge. Only a missing RPC permits the old service path.
+// If the table moves mid-request, retry the RPC after the Data API refreshes.
+async function duringCutover(rpc: () => PromiseLike<any>, legacy: () => Promise<any>) {
+  let result = await rpc();
+  if (result.error?.code !== "PGRST202") return result;
+  result = await legacy();
+  if (!["42P01", "PGRST205"].includes(result.error?.code)) return result;
+  for (const ms of [100, 300, 700, 1500]) {
+    await new Promise(resolve => setTimeout(resolve, ms));
+    result = await rpc();
+    if (result.error?.code !== "PGRST202") break;
+  }
+  return result;
+}
+const LEGACY_TABLE = "timesheet_notification_preferences";
+
 /** Effective choices for one person in one household. Throws when they cannot be read. */
 export async function resolveTimesheetPrefs<E extends TimesheetNotifyEvent>(
   db: AnyDb, familyId: string, userId: string, events: readonly E[],
 ): Promise<Record<E, ChannelPref>> {
-  const saved = await db.rpc("read_timesheet_notification_prefs", { _family: familyId, _user: userId });
+  const saved = await duringCutover(
+    () => db.rpc("read_timesheet_notification_prefs", { _family: familyId, _user: userId }),
+    async () => db.from(LEGACY_TABLE).select("event, email, push").eq("family_id", familyId).eq("user_id", userId),
+  );
   if (saved.error || !Array.isArray(saved.data)) throw new Error("Could not load notification preferences");
   const rows = new Map<string, { email: unknown; push: unknown }>(((saved.data ?? []) as { event: string; email: unknown; push: unknown }[]).map(r => [r.event, r]));
   const earlier = events.every(e => rows.has(e)) ? null : await earlierSwitches(db, familyId, userId);
@@ -69,10 +88,24 @@ export async function saveTimesheetPref(
 ) {
   const events = eventsForRole(input.role);
   const before = await resolveTimesheetPrefs(admin, input.familyId, input.userId, events);
-  const changed = await admin.rpc("save_timesheet_notification_pref", {
-    _family: input.familyId, _user: input.userId, _event: input.event,
-    _channel: input.channel, _enabled: input.enabled, _seed: before,
-  });
+  const changed = await duringCutover(
+    () => admin.rpc("save_timesheet_notification_pref", {
+      _family: input.familyId, _user: input.userId, _event: input.event,
+      _channel: input.channel, _enabled: input.enabled, _seed: before,
+    }),
+    async () => {
+      const seed = await admin.from(LEGACY_TABLE).upsert(
+        events.map(event => ({ family_id: input.familyId, user_id: input.userId, event, ...before[event] })),
+        { onConflict: "family_id,user_id,event", ignoreDuplicates: true },
+      );
+      if (seed.error) return seed;
+      const update = await admin.from(LEGACY_TABLE)
+        .update({ [input.channel]: input.enabled, updated_at: new Date().toISOString() })
+        .eq("family_id", input.familyId).eq("user_id", input.userId).eq("event", input.event)
+        .select("event").single();
+      return { data: update.data?.event === input.event, error: update.error };
+    },
+  );
   if (changed.error || changed.data !== true) throw new Error("Could not save notification preferences");
   return { before, after: await resolveTimesheetPrefs(admin, input.familyId, input.userId, events) };
 }
