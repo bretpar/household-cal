@@ -2699,45 +2699,6 @@ export type Database = {
           },
         ]
       }
-      timesheet_notification_preferences: {
-        Row: {
-          created_at: string
-          email: boolean
-          event: string
-          family_id: string
-          push: boolean
-          updated_at: string
-          user_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          email: boolean
-          event: string
-          family_id: string
-          push: boolean
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          email?: boolean
-          event?: string
-          family_id?: string
-          push?: boolean
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "timesheet_notification_preferences_family_id_user_id_fkey"
-            columns: ["family_id", "user_id"]
-            isOneToOne: false
-            referencedRelation: "family_users"
-            referencedColumns: ["family_id", "user_id"]
-          },
-        ]
-      }
       timesheet_notifications: {
         Row: {
           created_at: string
@@ -3445,6 +3406,10 @@ export type Database = {
         Args: { _event: string }
         Returns: undefined
       }
+      read_timesheet_notification_prefs: {
+        Args: { _family: string; _user: string }
+        Returns: Json
+      }
       reconcile_shift_timesheets_atomic: {
         Args: {
           _family: string
@@ -3599,6 +3564,17 @@ export type Database = {
           _work_date: string
         }
         Returns: undefined
+      }
+      save_timesheet_notification_pref: {
+        Args: {
+          _channel: string
+          _enabled: boolean
+          _event: string
+          _family: string
+          _seed: Json
+          _user: string
+        }
+        Returns: boolean
       }
       save_timesheet_schedule_atomic: {
         Args: { _family: string; _settings: Json; _validated_periods: Json }
