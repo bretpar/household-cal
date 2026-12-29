@@ -1,61 +1,100 @@
 {
   "version": 1,
-  "run_id": "01a25cd1-b60c-79a7-bdb0-576dae2bf619",
-  "refreshed_at": "2026-12-09T22:01:37.436196509Z",
-  "period": "Dec 2 – Dec 9, 2026",
+  "run_id": "01a2c314-7bfb-7073-b02a-35a210a72d66",
+  "refreshed_at": "2026-12-29T18:36:35.929540018Z",
+  "nudged_at": "2026-12-29T18:28:02.011Z",
+  "title": "Next steps so families always know who is where",
+  "period": "Dec 22 – Dec 29, 2026",
   "window": {
-    "from": "2026-12-02",
-    "to": "2026-12-09",
-    "visits": 123
+    "from": "2026-12-22",
+    "to": "2026-12-29",
+    "visits": 104
   },
   "reports": [],
   "steps": [
     {
       "id": "daily-schedule-phone-reminder",
-      "title": "Send caregivers a daily phone reminder to check the schedule",
+      "lane": "polish",
+      "title": "Send a daily iPhone reminder to check today's schedule",
       "status": "open",
-      "why": "24 of 123 visits opened a caregiver page.",
-      "problem": "Caregivers get no nudge on their phone to check today's schedule",
-      "cause": "The app can't send notifications to phones.",
+      "why": "50 of 104 visits this week opened a schedule page, and nothing prompts people to come back each day.",
+      "problem": "Nobody gets a daily nudge on their phone to check today's schedule",
+      "cause": "The iPhone app only sends timesheet alerts, so nothing reminds families or caregivers to look at who is where today.",
       "kind": "feature",
+      "source": "code",
       "target": {
         "metric": "People who view their household's schedule each day",
         "window_days": 14
       },
-      "cta": "Add a daily phone reminder",
-      "change": "Send each caregiver a morning notification that opens Today, so they see who is where.",
-      "message": "Connect Firebase Cloud Messaging and send caregivers a daily push reminder to view today's household schedule.\nThis week 24 of 123 visits opened a caregiver page, and the app has no way to remind anyone on their phone.\nTapping the reminder should open the caregiver's Today page, and caregivers should be able to turn it off or pick the time.\nThis is step daily-schedule-phone-reminder in .lovable/north-star/next-steps.json.",
+      "cta": "Add a daily reminder",
+      "change": "Send a morning iPhone notification that opens Today, so people see the day's plan at a glance.",
+      "message": "Send family members and caregivers a daily morning notification on iPhone that opens today's household schedule.\nThis week 50 of 104 visits opened a schedule page, but the app only sends timesheet notifications, nothing about today's plan.\nTapping it should open Today (the caregiver Today page for caregivers), and each person should be able to turn it off or pick the time in Emails & Notifications.\nThis is step daily-schedule-phone-reminder in .lovable/north-star/next-steps.json.",
       "journey_step": "Opened the household schedule",
-      "context": "Visits Dec 2–9, 2026: 123 in all, 0 flagged as bots and no automated bursts found. 80 of 123 visits opened a schedule page (Today, Calendar or the caregiver Today/Calendar pages); 24 opened a caregiver page; 16 opened the caregiver Today page. The iOS app only sets an icon badge today and has no phone notifications; daily, weekly and monthly email summaries already exist and can serve as the model for send time and recipients. Connector: Firebase Cloud Messaging (picked for this project, not linked yet)."
+      "context": "Visits Dec 22–29, 2026: 104 not flagged as bots, 2 more looked automated and are left out. 50 of 104 visits opened a schedule page (Today 48, caregiver Today 16, Calendar 8, caregiver Calendar 2; visits can hold several). The iPhone app already sends notifications through Apple for timesheet events (submitted, approved, corrections, pay period ending) with per-person Email and Push choices under Emails & Notifications; reuse that delivery and its permission rules rather than adding a new push service. Daily, weekly and monthly email summaries already exist and are a model for send time and recipients. Settings changes are held from publishing until Apple approves version 3.1 (project memory)."
     },
     {
       "id": "invite-caregivers-you-know",
+      "lane": "reach",
       "title": "Invite 5 to 10 sitters and nannies you know to try the app",
       "status": "open",
-      "why": "1 of 123 visits opened the caregiver sign-up.",
+      "why": "0 of 104 visits this week opened the caregiver sign-up.",
       "problem": "Few sitters and nannies reach the caregiver sign-up",
       "cause": "The likely cause is that no one has asked sitters to try it yet, so few set up their own schedule.",
+      "kind": "change",
+      "source": "growth",
       "cta": "Invite sitters you know",
       "change": "Message 5 to 10 sitters personally and ask for feedback after a week, so they try their schedule.",
-      "message": "Help me write a short personal message I can send to 5 to 10 sitters and nannies I know, asking them to try the caregiver side of the app and tell me what they think after a week.\nThis week only 1 of 123 visits opened the caregiver sign-up.\nAsk me who I plan to send it to and how I usually reach them before writing it.\nThis is step invite-caregivers-you-know in .lovable/north-star/next-steps.json.",
+      "message": "Help me write a short personal message I can send to 5 to 10 sitters and nannies I know, asking them to try the caregiver side of the app and tell me what they think after a week.\nThis week 0 of 104 visits opened the caregiver sign-up.\nAsk me who I plan to send it to and how I usually reach them before writing it.\nThis is step invite-caregivers-you-know in .lovable/north-star/next-steps.json.",
       "journey_step": "Arrived",
-      "context": "Action 2 of the saved marketing plan (caregiver launch, 2026-11-21), still marked to do. Visits Dec 2–9, 2026: 123, 0 flagged as bots, no automated bursts; 1 visit opened the caregiver onboarding page, 24 opened any caregiver page. Visits mostly arrive with no referrer (109 of 123). Follow the marketing skill for the outreach message."
+      "context": "Action 2 of the saved marketing plan (caregiver launch, 2026-11-21), still marked to do. Visits Dec 22–29, 2026: 104, 2 automated left out; 0 opened the caregiver onboarding page, 19 opened any caregiver page, 2 opened the public caregiver page. Sources: 74 with no referrer, 12 Instagram, 11 from the custom domain, 5 Facebook, 2 Google. Follow the marketing skill for the outreach message."
+    },
+    {
+      "id": "family-day-video",
+      "lane": "reach",
+      "title": "Make a short video of a family's day in the calendar for Facebook and the home page",
+      "status": "open",
+      "why": "16 of 17 visits from Instagram and Facebook this week left after the home page, after about 9 seconds.",
+      "problem": "Visitors from social posts leave after the home page",
+      "cause": "The likely cause is that the page only describes the calendar in words and pictures, so people from a post don't see quickly how it works.",
+      "kind": "feature",
+      "source": "video",
+      "cta": "Make a family day video",
+      "change": "Make a 20-second video of a family's week and a sitter's shift, for posts and the home page.",
+      "message": "Make a short video showing a family's week in the calendar and a babysitter's shift alongside it, that I can post on Facebook and show at the top of the home page.\nThis week 16 of 17 visits from Instagram and Facebook left after the home page without opening sign-up.\nThis is step family-day-video in .lovable/north-star/next-steps.json.",
+      "journey_step": "Home page",
+      "context": "Visits Dec 22–29, 2026: 17 arrived from Instagram (12) and Facebook (5), all in the US; 16 saw only the home page, none opened sign-in; median time on page about 9 seconds against about 19 for other visits. The home page has no video today. Project memory: social promotion focuses on Facebook and LinkedIn. Use sample, fictional events only. Use the video-router skill; a video spends credits."
+    },
+    {
+      "id": "caregiver-shifts-stay-visible",
+      "lane": "polish",
+      "title": "Keep caregivers' own shifts showing when a family calendar fails to load",
+      "status": "open",
+      "problem": "Caregivers could lose sight of their own shifts on Today",
+      "cause": "Today, Calendar and Quick Look build a caregiver's shifts in two separate ways, so one family calendar failing could hide their own shifts.",
+      "kind": "change",
+      "source": "dreaming",
+      "cta": "Keep shifts showing",
+      "change": "Build Today, Calendar and Quick Look from one set of shift details, so shifts always show.",
+      "message": "Make the caregiver's Today, Calendar and Quick Look build their shifts from the same details, keeping each view's loading and access rules, so a caregiver's own shifts never disappear when a connected family calendar fails to load.\nThis week 16 visits opened the caregiver Today page.\nThis is step caregiver-shifts-stay-visible in .lovable/north-star/next-steps.json.",
+      "context": "Fragile code recorded by Lovable's reviews: id GI4WRKPBEEK3X3YB; files src/components/IndependentCaregiverWorkspace.tsx, src/components/QuickLookCalendar.tsx, src/lib/caregiver-calendar-store.tsx; fix: Share the event-row mapping between the workspace and store while keeping their input sets, display checks, and editing metadata separate (small). Today and Calendar get their events from the workspace, Quick Look from the store, which maps raw calendar rows on its own. Visits Dec 22–29, 2026: caregiver Today 16, caregiver Calendar 2."
     },
     {
       "id": "count-daily-schedule-views",
-      "title": "Count each daily schedule view by a signed-in family member or caregiver",
+      "lane": "measurement",
+      "title": "See how many people check the schedule each day",
       "status": "open",
       "problem": "You can't see how many people check the schedule each day",
-      "cause": "The app doesn't record when a signed-in person opens the schedule.",
+      "cause": "Page visits show how often a schedule opens, but not how many different people that is.",
       "kind": "instrumentation",
+      "source": "code",
       "target": {
         "metric": "People who view their household's schedule each day",
         "window_days": 14
       },
       "cta": "Count daily schedule views",
       "change": "Record one view per person per day on Today and Calendar, so you can follow daily viewers.",
-      "message": "Count each time a signed-in family member or caregiver views the household schedule, once per person per day, on Today, Calendar and the caregiver schedule pages, with their role.\nRight now page visits show 80 of 123 visits opened a schedule this week, but nothing tells me how many people that is.\nThis is step count-daily-schedule-views in .lovable/north-star/next-steps.json.",
-      "context": "Visits Dec 2–9, 2026: 123, 0 flagged as bots, no automated bursts. 80 visits opened a schedule page; per day 3, 8, 21, 4, 10, 13, 9, 12 visits from Dec 2 to Dec 9. No named events are sent today and page visits can't be tied to a person. Use the user-app-events-instrumentation skill."
+      "message": "Count each time a signed-in family member or caregiver views the household schedule, once per person per day, on Today, Calendar and the caregiver schedule pages, with their role, kept inside the app's own data.\nRight now page visits show 50 of 104 visits opened a schedule this week, but nothing tells me how many people that is.\nThis is step count-daily-schedule-views in .lovable/north-star/next-steps.json.",
+      "context": "Visits Dec 22–29, 2026: 104, 2 automated left out. 50 visits opened a schedule page; per day 1, 5, 2, 2, 7, 15, 13, 5 visits from Dec 22 to Dec 29. Visits on the iPhone app are not counted by page visits. No named events are sent and page visits can't be tied to a person. Project memory rules out outside analytics on signed-in and iPhone pages, so keep the count in the app's own data with no outside tracking. Use the user-app-events-instrumentation skill."
     }
   ]
 }
