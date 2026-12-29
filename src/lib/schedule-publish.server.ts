@@ -57,6 +57,7 @@ export async function loadPublishPlan(
   userId: string,
   familyId: string,
   month: string,
+  agreement?: { candidate?: ReturnType<typeof draftSchema.parse> | undefined },
 ): Promise<{
   draft: { id: string; revision: number; content: ReturnType<typeof draftSchema.parse> };
   plan: PublishPlan;
@@ -70,7 +71,7 @@ export async function loadPublishPlan(
     loadFamilyBundle(db, userId, undefined, {
       from: `${month}-01`,
       to: dates.at(-1) ?? `${month}-01`,
-    }),
+    }, agreement ? familyId : undefined),
     db.from("families").select("timezone, babysitter_calendar_source_id").eq("id", familyId).single(),
     db.from("babysitter_schedule_drafts").select("*").eq("family_id", familyId).eq("month", `${month}-01`).maybeSingle(),
     db.from("events").select("id,split_from_event_id,split_from_date").eq("family_id", familyId).not("split_from_event_id", "is", null),
@@ -79,7 +80,8 @@ export async function loadPublishPlan(
     throw new Error("Household changed. Reopen the schedule builder.");
   }
   if (!draft.data) throw new Error("There is no saved draft for this month.");
-  const content = draftSchema.parse(draft.data.content);
+  // Agreement revisions are evaluated privately against the same saved draft journal.
+  const content = draftSchema.parse(agreement?.candidate ?? draft.data.content);
   const { currentMonthOccurrences } = await import("@/lib/schedule-publish");
   // Match the builder: only Babysitter-calendar events are existing shifts.
   const sitterSource = (family.data.babysitter_calendar_source_id as string | null) ?? null;

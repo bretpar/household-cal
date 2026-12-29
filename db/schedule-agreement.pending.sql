@@ -1,0 +1,268 @@
+-- Offline foundation only. Outside the migration chain. No client policies.
+BEGIN;
+CREATE TABLE public.schedule_agreement_log (
+  family_id uuid NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,
+  month date NOT NULL,
+  agreement_id uuid NOT NULL,
+  seq integer NOT NULL CHECK (seq > 0),
+  actor_id uuid NOT NULL,
+  request_id uuid NOT NULL,
+  request jsonb NOT NULL,
+  state jsonb NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (family_id, month, agreement_id, seq),
+  UNIQUE (family_id, month, agreement_id, actor_id, request_id)
+);
+ALTER TABLE public.schedule_agreement_log ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.schedule_agreement_log FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.schedule_agreement_log TO service_role;
+
+-- The final append is also the durable enqueue. Only the service worker may claim it.
+CREATE TABLE public.schedule_agreement_publications (
+  family_id uuid NOT NULL, month date NOT NULL, agreement_id uuid NOT NULL, seq integer NOT NULL,
+  status text NOT NULL DEFAULT 'agreed' CHECK(status IN ('agreed','publishing','publication_failed','published')),
+  token uuid, available_at timestamptz NOT NULL DEFAULT now(), run_id uuid,
+  calendar_snapshot jsonb,
+  PRIMARY KEY(family_id,month,agreement_id),
+  FOREIGN KEY(family_id,month,agreement_id,seq)
+    REFERENCES public.schedule_agreement_log ON DELETE CASCADE
+);
+ALTER TABLE public.schedule_agreement_publications ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.schedule_agreement_publications FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.schedule_agreement_publications TO service_role;
+
+CREATE FUNCTION public.check_schedule_agreement(fam uuid,mon date,_actor uuid,_state jsonb)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+DECLARE
+  item record;
+  local_today date;
+BEGIN
+  SELECT (clock_timestamp() AT TIME ZONE timezone)::date INTO local_today
+    FROM public.families WHERE id=fam AND timezone=_state->>'timeZone'
+      AND babysitter_calendar_source_id=(_state->>'source')::uuid FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Household changed'; END IF;
+  PERFORM 1 FROM public.family_users WHERE family_id=fam AND user_id=(_state->>'ownerId')::uuid
+    AND role='owner' FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Owner changed'; END IF;
+  IF _actor IS DISTINCT FROM (_state->>'ownerId')::uuid AND
+    NOT EXISTS (SELECT FROM jsonb_each_text(_state->'roster') WHERE value::uuid=_actor)
+  THEN RAISE EXCEPTION 'Invalid actor'; END IF;
+  FOR item IN SELECT * FROM jsonb_each_text(_state->'roster') LOOP
+    PERFORM 1 FROM public.family_users u
+      JOIN public.babysitter_access_profiles p ON p.family_user_id=u.id AND p.family_id=fam
+      JOIN public.family_members m ON m.id=u.family_member_id AND m.family_id=fam
+      WHERE u.family_id=fam AND u.user_id=item.value::uuid AND u.role='viewer'
+        AND m.id=item.key::uuid AND m.active AND m.removed_at IS NULL AND m.role='caregiver' FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Caregiver changed'; END IF;
+  END LOOP;
+  PERFORM 1 FROM public.babysitter_schedule_drafts WHERE family_id=fam AND month=mon
+    AND id=(_state->>'draftId')::uuid AND revision=(_state->>'draftRevision')::integer FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Stale draft'; END IF;
+  FOR item IN SELECT * FROM jsonb_each_text(_state->'versions') ORDER BY key LOOP
+    PERFORM 1 FROM public.events WHERE family_id=fam AND id=item.key::uuid
+      AND updated_at=item.value::timestamptz AND calendar_source_id=(_state->>'source')::uuid FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Stale event'; END IF;
+  END LOOP;
+  IF EXISTS (
+    SELECT FROM jsonb_array_elements(_state->'ops') op
+    JOIN jsonb_array_elements((_state#>'{draft,shifts}') || coalesce(_state#>'{draft,removals}','[]')) s
+      ON s->>'id'=op->>'shiftId'
+    WHERE (op#>>'{original,date}')::date < local_today
+      OR (op->>'kind'<>'exclude' AND (s->>'date')::date < local_today)
+      OR (op->>'kind' IN ('update','exclude') AND EXISTS (
+        SELECT FROM public.timesheet_entries e JOIN public.timesheets t ON t.id=e.timesheet_id
+        WHERE e.family_id=fam AND (e.actual_time_confirmed OR e.paid_hours IS NOT NULL
+          OR e.paid_note IS NOT NULL OR e.owner_edited_at IS NOT NULL OR e.note IS NOT NULL
+          OR t.status NOT IN ('draft','needs_correction'))
+          AND ARRAY[e.occurrence_key, e.event_id::text || ':' || e.work_date::text] &&
+            ARRAY[(op#>>'{original,eventId}') || ':' || (op#>>'{original,date}'),
+                  (s#>>'{existing,splitFromEventId}') || ':' || (s#>>'{existing,splitFromDate}')]
+      ))
+  ) THEN RAISE EXCEPTION 'Schedule protected'; END IF;
+END $$;
+REVOKE ALL ON FUNCTION public.check_schedule_agreement(uuid,date,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+
+-- Trusted server computes the transition. Serialize even the first append,
+-- and distinguish concurrent approvals of the same content version via seq.
+CREATE FUNCTION public.append_schedule_agreement(_actor uuid, _expected integer, _request jsonb, _state jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+  fam uuid := (_request->>'familyId')::uuid;
+  mon date := ((_request->>'month') || '-01')::date;
+  aid uuid := (_request->>'agreementId')::uuid;
+  rid uuid := (_request->>'requestId')::uuid;
+  prior public.schedule_agreement_log;
+  head public.schedule_agreement_log;
+  approver text;
+BEGIN
+  PERFORM public.lock_timesheet_household(fam);
+  SELECT * INTO prior FROM public.schedule_agreement_log
+    WHERE family_id=fam AND month=mon AND agreement_id=aid AND actor_id=_actor AND request_id=rid;
+  IF FOUND THEN
+    IF prior.request <> _request THEN RAISE EXCEPTION 'Request ID reused'; END IF;
+    RETURN prior.state;
+  END IF;
+  SELECT * INTO head FROM public.schedule_agreement_log
+    WHERE family_id=fam AND month=mon AND agreement_id=aid ORDER BY seq DESC LIMIT 1;
+  IF coalesce(head.seq,0) IS DISTINCT FROM _expected OR head.state->>'status'='agreed'
+    OR (head.seq IS NULL) IS DISTINCT FROM (_request->>'action'='propose')
+    OR head.state->>'version' IS DISTINCT FROM _request->>'version'
+    OR (_state->>'familyId',_state->>'month',_state->>'agreementId') IS DISTINCT FROM
+       (_request->>'familyId',_request->>'month',_request->>'agreementId')
+  THEN RAISE EXCEPTION 'Stale agreement'; END IF;
+
+  IF _request->>'action'='accept' THEN
+    -- A response can add exactly the authenticated participant's approval.
+    IF (head.state - 'accepted' - 'status') IS DISTINCT FROM (_state - 'accepted' - 'status')
+      THEN RAISE EXCEPTION 'Agreement changed'; END IF;
+    IF head.state->>'status'='awaiting_owner' THEN
+      IF _actor IS DISTINCT FROM (head.state->>'ownerId')::uuid
+         OR head.state->'accepted' IS DISTINCT FROM _state->'accepted'
+        THEN RAISE EXCEPTION 'Owner response required'; END IF;
+    ELSE
+      SELECT key INTO STRICT approver FROM jsonb_each_text(head.state->'roster') WHERE value::uuid=_actor;
+      IF head.state->'accepted' ? approver OR
+        (head.state->'accepted') || jsonb_build_array(approver) IS DISTINCT FROM _state->'accepted'
+        THEN RAISE EXCEPTION 'Invalid caregiver response'; END IF;
+    END IF;
+  END IF;
+  PERFORM public.check_schedule_agreement(fam,mon,_actor,_state);
+  INSERT INTO public.schedule_agreement_log(family_id,month,agreement_id,seq,actor_id,request_id,request,state)
+    VALUES(fam,mon,aid,_expected+1,_actor,rid,_request,_state);
+  IF _state->>'status'='agreed' THEN
+    IF _request->>'action' IS DISTINCT FROM 'accept'
+      OR jsonb_array_length(_state->'required')=0
+      OR NOT (_state->'accepted' @> (_state->'required'))
+    THEN RAISE EXCEPTION 'Incomplete agreement'; END IF;
+    INSERT INTO public.schedule_agreement_publications(family_id,month,agreement_id,seq)
+      VALUES(fam,mon,aid,_expected+1);
+  END IF;
+  RETURN _state;
+END $$;
+REVOKE ALL ON FUNCTION public.append_schedule_agreement(uuid,integer,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.append_schedule_agreement(uuid,integer,jsonb,jsonb) TO service_role;
+
+-- Include unreferenced shifts too. A new overlap between planning and applying
+-- must invalidate the plan, even if every targeted event still matches.
+CREATE FUNCTION public.agreement_calendar_snapshot(fam uuid,src uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+  SELECT coalesce(jsonb_object_agg(e.id,jsonb_build_array(e.updated_at,s.assignee_member_id,s.assignment)), '{}')
+    FROM public.events e LEFT JOIN public.babysitter_shifts s ON s.event_id=e.id
+    WHERE e.family_id=fam AND e.calendar_source_id=src
+$$;
+REVOKE ALL ON FUNCTION public.agreement_calendar_snapshot(uuid,uuid) FROM PUBLIC,anon,authenticated;
+
+CREATE FUNCTION public.claim_schedule_agreement(_family uuid,_month date,_agreement uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE
+  job public.schedule_agreement_publications;
+  snap jsonb;
+BEGIN
+  SELECT * INTO STRICT job FROM public.schedule_agreement_publications
+    WHERE family_id=_family AND month=_month AND agreement_id=_agreement FOR UPDATE;
+  IF job.status='published' OR (job.status='publishing' AND job.available_at>clock_timestamp()) THEN
+    RETURN jsonb_build_object('status',job.status);
+  END IF;
+  SELECT state INTO STRICT snap FROM public.schedule_agreement_log
+    WHERE family_id=_family AND month=_month AND agreement_id=_agreement AND seq=job.seq;
+  UPDATE public.schedule_agreement_publications SET status='publishing',token=gen_random_uuid(),
+    available_at=clock_timestamp()+interval '2 minutes',
+    calendar_snapshot=public.agreement_calendar_snapshot(_family,(snap->>'source')::uuid)
+    WHERE family_id=_family AND month=_month AND agreement_id=_agreement RETURNING * INTO job;
+  RETURN jsonb_build_object('status',job.status,'token',job.token,'state',snap);
+END $$;
+
+-- The lease guards both completion and failure. A late worker cannot undo a
+-- newer attempt. A lost response after commit observes published on replay.
+CREATE FUNCTION public.finish_schedule_agreement(_family uuid,_month date,_agreement uuid,_token uuid,_ready boolean)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE
+  job public.schedule_agreement_publications;
+  snap jsonb;
+  owner_id uuid;
+  source_id uuid;
+  draft_id_arg uuid;
+  rev integer;
+  preview uuid;
+  run uuid;
+  op jsonb;
+  proposal jsonb;
+  result jsonb;
+  versions jsonb;
+  remaining jsonb;
+  section text;
+BEGIN
+  PERFORM public.lock_timesheet_household(_family);
+  SELECT * INTO STRICT job FROM public.schedule_agreement_publications
+    WHERE family_id=_family AND month=_month AND agreement_id=_agreement FOR UPDATE;
+  IF job.status<>'publishing' OR job.token IS DISTINCT FROM _token OR job.available_at<=clock_timestamp()
+    THEN RETURN job.status; END IF;
+  IF _ready IS NOT TRUE THEN
+    UPDATE public.schedule_agreement_publications SET status='publication_failed',token=NULL,
+      available_at=clock_timestamp()+interval '5 minutes',calendar_snapshot=NULL
+      WHERE family_id=_family AND month=_month AND agreement_id=_agreement;
+    RETURN 'publication_failed';
+  END IF;
+
+  SELECT state INTO STRICT snap FROM public.schedule_agreement_log
+    WHERE family_id=_family AND month=_month AND agreement_id=_agreement AND seq=job.seq
+      AND state->>'status'='agreed' AND (state->'accepted') @> (state->'required');
+  owner_id := (snap->>'ownerId')::uuid;
+  source_id := (snap->>'source')::uuid;
+  draft_id_arg := (snap->>'draftId')::uuid;
+  rev := (snap->>'draftRevision')::integer;
+  -- Lock the referenced parent and current rows before comparing the planning snapshot.
+  PERFORM 1 FROM public.families WHERE id=_family FOR UPDATE;
+  PERFORM 1 FROM public.babysitter_schedule_drafts WHERE id=draft_id_arg AND family_id=_family FOR UPDATE;
+  PERFORM 1 FROM public.events WHERE family_id=_family AND calendar_source_id=source_id ORDER BY id FOR UPDATE;
+  PERFORM 1 FROM public.babysitter_shifts WHERE family_id=_family ORDER BY event_id FOR SHARE;
+  PERFORM public.check_schedule_agreement(_family,_month,owner_id,snap);
+  IF job.calendar_snapshot IS DISTINCT FROM public.agreement_calendar_snapshot(_family,source_id)
+    THEN RAISE EXCEPTION 'Calendar changed while planning'; END IF;
+  IF EXISTS (SELECT FROM public.babysitter_schedule_publish_ops WHERE family_id=_family
+    AND draft_id=draft_id_arg AND draft_revision=rev AND status='applied')
+    THEN RAISE EXCEPTION 'Draft already partially published'; END IF;
+
+  -- Stage the negotiated content at a fresh revision. Both revisions are
+  -- invisible outside this transaction until the complete batch succeeds.
+  rev := rev+1;
+  UPDATE public.babysitter_schedule_drafts SET content=snap->'draft',revision=rev WHERE id=draft_id_arg;
+  versions := snap->'versions';
+  INSERT INTO public.babysitter_schedule_publish_previews
+    (family_id,draft_id,draft_revision,created_by,plan,event_versions)
+    VALUES(_family,draft_id_arg,rev,owner_id,jsonb_build_object('ops',snap->'ops'),versions) RETURNING id INTO preview;
+  INSERT INTO public.babysitter_schedule_publish_runs(family_id,draft_id,month,draft_revision,status,started_by)
+    VALUES(_family,draft_id_arg,_month,rev,'applying',owner_id) RETURNING id INTO run;
+  remaining := snap->'draft';
+  IF jsonb_array_length(snap->'ops')>0 THEN
+    INSERT INTO public.timesheet_reconcile_jobs(family_id,member_ids)
+      VALUES(_family,ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(snap->'required')));
+  END IF;
+  FOR op IN SELECT value FROM jsonb_array_elements(snap->'ops') LOOP
+    SELECT value INTO STRICT proposal FROM jsonb_array_elements(
+      (remaining->'shifts') || coalesce(remaining->'removals','[]')) WHERE value->>'id'=op->>'shiftId';
+    result := public.apply_schedule_publish_op(owner_id,_family,draft_id_arg,rev,run,proposal,
+      op || jsonb_build_object('previewId',preview,'expectedUpdatedAt',versions->>(op->>'eventId')),
+      source_id,snap->>'timeZone');
+    IF result->>'outcome' IS DISTINCT FROM 'applied' THEN RAISE EXCEPTION 'Unexpected journal collision'; END IF;
+    IF result->>'series_version' IS NOT NULL THEN
+      versions := jsonb_set(versions,ARRAY[op->>'eventId'],result->'series_version');
+    END IF;
+  END LOOP;
+  FOR section IN SELECT key FROM jsonb_object_keys(remaining) key WHERE key IN ('shifts','removals') LOOP
+    remaining := jsonb_set(remaining,ARRAY[section],coalesce((
+      SELECT jsonb_agg(s.value ORDER BY s.idx) FROM jsonb_array_elements(remaining->(section)) WITH ORDINALITY s(value,idx)
+      WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(snap->'ops') o WHERE o->>'shiftId'=s.value->>'id')
+    ),'[]'));
+  END LOOP;
+  UPDATE public.babysitter_schedule_drafts SET content=remaining,revision=rev+1 WHERE id=draft_id_arg;
+  UPDATE public.babysitter_schedule_publish_runs SET status='applied',completed_at=now() WHERE id=run;
+  UPDATE public.schedule_agreement_publications SET status='published',run_id=run,token=NULL,calendar_snapshot=NULL
+    WHERE family_id=_family AND month=_month AND agreement_id=_agreement;
+  RETURN 'published';
+END $$;
+REVOKE ALL ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
+  public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
+  public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean) TO service_role;
+COMMIT;

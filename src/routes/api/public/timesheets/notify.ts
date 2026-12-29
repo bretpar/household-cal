@@ -9,6 +9,12 @@ export const Route = createFileRoute("/api/public/timesheets/notify")({
       POST: async ({ request }) =>
         runScheduledJob("timesheet-notifications", request, async () => {
           const { runTimesheetNotifications } = await import("@/lib/timesheet-notify.server");
+          try {
+            const agreements = await import("@/lib/schedule-agreement.server");
+            await agreements.drainAgreementPublications();
+          } catch {
+            console.error("Agreement recovery unavailable");
+          }
           // Retry any pending shift-change reconciliations first (durable, idempotent).
           try {
             const ts = await import("@/lib/timesheets.server");

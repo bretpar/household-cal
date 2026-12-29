@@ -1,0 +1,458 @@
+import { expect, it } from "vitest";
+import { randomUUID as uuid } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { existingToProposal, type ScheduleDraft } from "@/lib/schedule-builder";
+import { planPublish } from "@/lib/schedule-publish";
+import { agreementCommand } from "@/lib/schedule-agreement";
+import {
+  review,
+  transition,
+  type State,
+  type Actor,
+  type Snapshot,
+} from "@/lib/schedule-agreement-engine.server";
+import {
+  publishFinalAgreement,
+  type PublicationStore,
+} from "@/lib/schedule-agreement-publication.server";
+import {
+  readAgreement,
+  retryAgreementPublication,
+  submitAgreement,
+} from "@/lib/schedule-agreement.server";
+
+const owner = { userId: uuid(), memberId: null };
+const a = { userId: uuid(), memberId: uuid() },
+  b = { userId: uuid(), memberId: uuid() };
+const roster = { [a.memberId]: a.userId, [b.memberId]: b.userId };
+const date = "2099-05-03",
+  month = "2099-05",
+  source = uuid(),
+  eventId = uuid(),
+  stamp = "2026-01-01T00:00:00Z";
+const scope = { familyId: uuid(), agreementId: uuid(), month };
+const original = {
+  date,
+  endDate: date,
+  title: "Morning",
+  start: "09:00",
+  end: "11:00",
+  allDay: false,
+  eventId,
+  key: eventId + ":" + date,
+  startAt: date + "T09:00:00Z",
+  splitFromEventId: null,
+  splitFromDate: null,
+  assignment: { kind: "caregiver" as const, family_member_id: a.memberId },
+};
+const first = { ...existingToProposal(original, uuid()), end: "12:00" };
+const second = {
+  date,
+  title: "Private B",
+  id: uuid(),
+  start: "13:00",
+  end: "15:00",
+  assignment: { kind: "caregiver" as const, family_member_id: b.memberId },
+};
+const saved = { shifts: [first, second] };
+const propose = {
+  action: "propose",
+  draftId: uuid(),
+  draftRevision: 3,
+  comments: [{ date, text: "Private note", memberId: b.memberId }],
+};
+const accept = { action: "accept", version: 1 };
+const counter = {
+  action: "counter",
+  version: 1,
+  edits: [{ kind: "remove", id: first.id }],
+  comments: [{ date, text: "Unavailable" }],
+};
+function command(data: object) {
+  return agreementCommand.parse({ ...scope, requestId: uuid(), ...data });
+}
+async function plan(_owner: string, content: ScheduleDraft = saved): Promise<Snapshot> {
+  const plan = planPublish(content, [original]);
+  for (const op of plan.ops) if (op.original) op.original.eventVersion = stamp;
+  return {
+    draft: { id: propose.draftId, revision: 3, content },
+    plan,
+    timeZone: "UTC",
+    babysitterSourceId: source,
+    eventVersions: { [eventId]: stamp },
+  };
+}
+function act(state: State | null, actor: Actor, data: object, planner = plan) {
+  return transition(state, actor, command(data), planner, async (ids) =>
+    Object.fromEntries(ids.map((id) => [id, roster[id]!])),
+  );
+}
+const open = () => act(null, owner, propose);
+
+it("blocks reads and writes before database access", async () => {
+  for (const fn of [readAgreement, submitAgreement, retryAgreementPublication])
+    await expect(
+      fn(
+        {
+          from() {
+            throw Error("db");
+          },
+        },
+        owner.userId,
+        {},
+      ),
+    ).rejects.toThrow("disabled");
+});
+it("requires every caregiver on the same version and closes permanently", async () => {
+  const s = await act(await open(), a, accept);
+  expect(s.status).toBe("awaiting_caregivers");
+  await expect(act(s, a, accept)).rejects.toThrow();
+  const done = await act(s, b, accept);
+  expect(done.status).toBe("agreed");
+  await expect(act(done, a, counter)).rejects.toThrow();
+});
+it("resets approvals on removal, alternates turns and keeps the saved draft intact", async () => {
+  const s = await act(await act(await open(), b, accept), a, counter);
+  expect(s.accepted).toEqual([a.memberId]);
+  expect(s.ops[0]?.kind).toBe("exclude");
+  expect(saved.shifts).toHaveLength(2);
+  await expect(act(s, b, { ...accept, version: 2 })).rejects.toThrow();
+  await expect(act(s, owner, accept)).rejects.toThrow("Stale");
+  const next = await act(s, owner, { ...accept, version: 2 });
+  expect(next.status).toBe("awaiting_caregivers");
+  expect((await act(next, b, { ...accept, version: 2 })).status).toBe("agreed");
+});
+it("supports own changes and additions, then owner revision and fresh approvals", async () => {
+  const s = await act(await open(), a, {
+    ...counter,
+    edits: [
+      { kind: "change", id: first.id, date, start: "08:00", end: "12:00", title: "Early" },
+      { kind: "add", date, start: "16:00", end: "17:00", title: "Extra" },
+    ],
+  });
+  expect(s.draft.shifts.at(-1)?.assignment).toEqual(first.assignment);
+  const next = await act(s, owner, { action: "revise", version: 2, draft: saved, comments: [] });
+  expect(next.accepted).toEqual([]);
+  expect(next.version).toBe(3);
+  expect(next.comments.at(-1)?.version).toBe(2);
+});
+it("redacts private data and rejects spoofing, unrelated users and cross-caregiver edits", async () => {
+  const s = await open();
+  const view = JSON.stringify(review(s, a));
+  for (const secret of [eventId, b.memberId, "Private", second.id, owner.userId])
+    expect(view).not.toContain(secret);
+  expect(() => review(s, { ...a, userId: uuid() })).toThrow();
+  await expect(
+    act(s, a, { ...counter, edits: [{ kind: "remove", id: second.id }] }),
+  ).rejects.toThrow();
+  await expect(act(null, b, propose)).rejects.toThrow();
+  await expect(act(s, owner, accept)).rejects.toThrow();
+  expect(() => command({ ...counter, memberId: b.memberId })).toThrow();
+  await expect(
+    act(s, a, { ...counter, comments: [{ date: "2099-06-01", text: "other" }] }),
+  ).rejects.toThrow();
+});
+it("requires both sides of a reassignment and hides the other side", async () => {
+  const s = await act(null, owner, propose, async (id) =>
+    plan(id, { shifts: [{ ...first, assignment: second.assignment }] }),
+  );
+  expect(s.required).toEqual([a.memberId, b.memberId]);
+  expect(review(s, a)).toMatchObject({ changes: [{ after: null, editable: false }] });
+  expect(review(s, b)).toMatchObject({ changes: [{ before: null, editable: false }] });
+  await expect(act(s, a, counter)).rejects.toThrow();
+});
+it("fails closed on stale snapshots, roster changes, and planner protections", async () => {
+  const s = await open();
+  await expect(act({ ...s, draftRevision: 1 }, a, accept)).rejects.toThrow("Stale");
+  await expect(act({ ...s, versions: {} }, a, accept)).rejects.toThrow("Stale");
+  await expect(
+    act({ ...s, roster: { ...roster, [b.memberId]: uuid() } }, a, accept),
+  ).rejects.toThrow();
+  await expect(
+    act(s, a, accept, async (id) => {
+      const snap = await plan(id);
+      snap.plan.ops[0]!.kind = "conflict";
+      return snap;
+    }),
+  ).rejects.toThrow("requires review");
+});
+
+async function fixture() {
+  const db = new PGlite();
+
+  await db.exec(`
+      create role anon; create role authenticated; create role service_role bypassrls;
+      create function lock_timesheet_household(uuid) returns void language sql as 'select pg_advisory_xact_lock(1)';
+      create table families(id uuid primary key,timezone text,babysitter_calendar_source_id uuid);
+      create table family_users(id uuid,family_id uuid,user_id uuid,role text,family_member_id uuid);
+      create table babysitter_access_profiles(family_user_id uuid,family_id uuid);
+      create table family_members(id uuid,family_id uuid,role text,active boolean,removed_at timestamp);
+      create table babysitter_schedule_drafts(id uuid,family_id uuid,month date,revision int);
+      create table events(id uuid,family_id uuid,updated_at timestamptz,calendar_source_id uuid);
+      create table timesheets(id uuid,status text);
+      create table timesheet_entries(family_id uuid,timesheet_id uuid,occurrence_key text,event_id uuid,work_date date,
+        actual_time_confirmed boolean,paid_hours numeric,paid_note text,owner_edited_at timestamp,note text);
+    `);
+
+  const f = scope.familyId;
+  await db.exec(`
+      insert into families values ('${f}','UTC','${source}');
+      insert into family_users values(gen_random_uuid(),'${f}','${owner.userId}','owner',null);
+      insert into babysitter_schedule_drafts values('${propose.draftId}','${f}','${month}-01',3);
+      insert into events values('${eventId}','${f}','${stamp}','${source}');
+    `);
+  for (const who of [a, b])
+    await db.exec(`
+      insert into family_users values('${who.userId}','${f}','${who.userId}','viewer','${who.memberId}');
+      insert into family_members values('${who.memberId}','${f}','caregiver',true,null);
+      insert into babysitter_access_profiles values('${who.userId}','${f}');
+    `);
+  await db.exec(`
+      alter table babysitter_schedule_drafts add content jsonb;
+      alter table events alter column id set default gen_random_uuid(), add title text,add start_at timestamptz,
+        add end_at timestamptz,add recurrence_rule text,add excluded_dates date[],add all_day boolean,
+        add last_change_source text,add event_type text;
+      create table babysitter_shifts(family_id uuid,event_id uuid,assignment text,assignee_member_id uuid,family_user_id uuid);
+      create table timesheet_reconcile_jobs(family_id uuid,member_ids uuid[]);
+      create table babysitter_schedule_publish_runs(id uuid default gen_random_uuid(),family_id uuid,draft_id uuid,
+        month date,draft_revision int,status text,started_by uuid,completed_at timestamptz);
+      create table babysitter_schedule_publish_previews(id uuid default gen_random_uuid(),family_id uuid,draft_id uuid,
+        draft_revision int,created_by uuid,plan jsonb,event_versions jsonb);
+      create table babysitter_schedule_publish_ops(id uuid default gen_random_uuid(),family_id uuid,run_id uuid,draft_id uuid,
+        draft_revision int,op_key text,draft_shift_id uuid,kind text,status text,payload jsonb,event_id uuid,
+        updated_at timestamptz,last_error text,unique(family_id,op_key));
+    `);
+  await db.exec(readFileSync("drizzle/migrations/0048_chain_publish_series_versions.sql", "utf8"));
+  await db.exec(readFileSync("db/schedule-agreement.pending.sql", "utf8"));
+  const s = await open(),
+    req = command(propose);
+  const append = (actor: Actor, seq: number, data: object, state: State) =>
+    db.query("select append_schedule_agreement($1,$2,$3,$4)", [
+      actor.userId,
+      seq,
+      JSON.stringify(data),
+      JSON.stringify(state),
+    ]);
+
+  const args = [f, month + "-01", scope.agreementId];
+  async function scalar<T>(sql: string, params: unknown[] = []): Promise<T> {
+    const row = await db.query<{ v: T }>(sql, params);
+    return row.rows[0]!.v;
+  }
+  const store: PublicationStore = {
+    claim: () => scalar("select claim_schedule_agreement($1,$2,$3) v", args),
+    finish: (token, ready) =>
+      scalar("select finish_schedule_agreement($1,$2,$3,$4,$5) v", [...args, token, ready]),
+    status: () => scalar("select status v from schedule_agreement_publications"),
+    plan: (state) => plan(state.ownerId, state.draft),
+  };
+  const count = (name: string) => scalar<number>("select count(*)::int v from " + name);
+  async function agree() {
+    await append(owner, 0, req, s);
+    const next = await act(s, a, accept);
+    await append(a, 1, command(accept), next);
+    expect(await count("schedule_agreement_publications")).toBe(0);
+    const final = await act(next, b, accept),
+      cmd = command(accept);
+    await Promise.all([append(b, 2, cmd, final), append(b, 2, cmd, final)]);
+    expect(await count("schedule_agreement_publications")).toBe(1);
+    expect(await store.status()).toBe("agreed");
+  }
+  return { db, append, s, req, store, agree, count, scalar };
+}
+
+it("persists only service-side snapshots with atomic retries, stale writers and protected hours fenced", async () => {
+  const { db, append, s, req } = await fixture();
+  const f = scope.familyId;
+  try {
+    await append(owner, 0, req, s);
+    await append(owner, 0, req, s);
+    await expect(append(owner, 0, { ...req, comments: [] }, s)).rejects.toThrow("reused");
+    const next = await act(s, a, accept);
+    await append(a, 1, command(accept), next);
+    await expect(append(b, 1, command(accept), await act(s, b, accept))).rejects.toThrow("Stale");
+    await db.exec(`insert into timesheets values(gen_random_uuid(),'draft');
+      insert into timesheet_entries select '${f}',id,null,'${eventId}','${date}',true,null,null,null,null from timesheets`);
+    await expect(append(b, 2, command(accept), await act(next, b, accept))).rejects.toThrow(
+      "protected",
+    );
+    expect((await db.query("select * from schedule_agreement_log")).rows).toHaveLength(2);
+    await db.exec("set role authenticated");
+    await expect(db.query("select * from schedule_agreement_log")).rejects.toThrow(
+      "permission denied",
+    );
+    await expect(append(owner, 0, req, s)).rejects.toThrow("permission denied");
+  } finally {
+    await db.close();
+  }
+});
+
+it("allows comment-only counters, rejects unchanged edits and agrees on owner acceptance for one caregiver", async () => {
+  const one = await act(null, owner, { ...propose, comments: [] }, async (id) =>
+    plan(id, { shifts: [first] }),
+  );
+  await expect(
+    act(one, a, {
+      ...counter,
+      comments: [],
+      edits: [
+        {
+          kind: "change",
+          id: first.id,
+          date,
+          start: first.start,
+          end: first.end,
+          title: first.title,
+        },
+      ],
+    }),
+  ).rejects.toThrow("Empty revision");
+  const response = await act(one, a, { ...counter, edits: [] });
+  expect(response.version).toBe(2);
+  expect((await act(response, owner, { ...accept, version: 2 })).status).toBe("agreed");
+});
+
+it("cannot convert a cross-household response or a stale counter into an approval", async () => {
+  const s = await open();
+  await expect(act(s, a, { ...accept, familyId: uuid() })).rejects.toThrow("Stale");
+  await expect(act(await act(s, a, counter), b, accept)).rejects.toThrow("Stale");
+});
+
+it("queues only final acceptance, fences concurrent workers and recovers a lost commit response", async () => {
+  const { db, store, agree, count, scalar } = await fixture();
+  try {
+    await agree();
+    const interrupted = await store.claim();
+    expect(interrupted.token).toBeTruthy();
+    expect(await publishFinalAgreement(scope, store)).toBe("publishing");
+    await db.exec(
+      "update schedule_agreement_publications set available_at=now()-interval '1 second'",
+    );
+    const attempt = await store.claim();
+    expect(await store.finish(interrupted.token!, true)).toBe("publishing");
+    expect(await count("babysitter_schedule_publish_runs")).toBe(0);
+    const lost = {
+      ...store,
+      claim: async () => attempt,
+      finish: async (token: string, ready: boolean) => {
+        const result = await store.finish(token, ready);
+        if (ready) throw Error("lost response");
+        return result;
+      },
+    };
+    expect(await publishFinalAgreement(scope, lost)).toBe("published");
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    expect(await count("babysitter_schedule_publish_runs")).toBe(1);
+    expect(await scalar("select started_by v from babysitter_schedule_publish_runs")).toBe(
+      owner.userId,
+    );
+    expect(await count("babysitter_schedule_publish_ops")).toBe(2);
+    expect(await count("events")).toBe(2);
+    expect(await count("timesheet_reconcile_jobs")).toBe(1);
+    expect(await scalar("select content->'shifts' v from babysitter_schedule_drafts")).toEqual([]);
+    await db.exec("set role authenticated");
+    await expect(store.claim()).rejects.toThrow("permission denied");
+    await expect(store.finish(attempt.token!, true)).rejects.toThrow("permission denied");
+  } finally {
+    await db.close();
+  }
+});
+
+it("rolls back the entire batch on second shift failure and retries exactly once", async () => {
+  const { db, store, agree, count, scalar } = await fixture();
+  try {
+    await agree();
+    await db.exec(
+      "alter table events add constraint simulated_failure check(title <> 'Private B')",
+    );
+    expect(await publishFinalAgreement(scope, store)).toBe("publication_failed");
+    expect(await store.status()).toBe("publication_failed");
+    expect(await scalar("select title v from events")).toBeNull();
+    expect(await scalar("select revision v from babysitter_schedule_drafts")).toBe(3);
+    for (const table of [
+      "babysitter_schedule_publish_runs",
+      "babysitter_schedule_publish_ops",
+      "timesheet_reconcile_jobs",
+    ])
+      expect(await count(table)).toBe(0);
+    await db.exec("alter table events drop constraint simulated_failure");
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    expect(await count("events")).toBe(2);
+  } finally {
+    await db.close();
+  }
+});
+
+it("rechecks planning, intervening calendar changes, roles, hours and draft revision before committing", async () => {
+  const { db, store, agree, count } = await fixture();
+  try {
+    await agree();
+    const conflict = await plan(owner.userId);
+    conflict.plan.ops[0]!.kind = "conflict";
+    expect(await publishFinalAgreement(scope, { ...store, plan: async () => conflict })).toBe(
+      "publication_failed",
+    );
+    for (const [change, restore, reason] of [
+      [
+        "update family_users set role='editor' where role='owner'",
+        "update family_users set role='owner' where role='editor'",
+        "Owner changed",
+      ],
+      [
+        "update family_members set active=false",
+        "update family_members set active=true",
+        "Caregiver changed",
+      ],
+      [
+        "update babysitter_schedule_drafts set revision=4",
+        "update babysitter_schedule_drafts set revision=3",
+        "Stale draft",
+      ],
+      [
+        `insert into events(family_id,calendar_source_id) values('${scope.familyId}','${source}')`,
+        `delete from events where id<>'${eventId}'`,
+        "Calendar changed",
+      ],
+      [
+        `insert into timesheets values(gen_random_uuid(),'approved');insert into timesheet_entries select '${scope.familyId}',id,null,'${eventId}','${date}',false,null,null,null,null from timesheets`,
+        "delete from timesheet_entries",
+        "protected",
+      ],
+    ] as const) {
+      const lease = await store.claim();
+      await db.exec(change);
+      await expect(store.finish(lease.token!, true)).rejects.toThrow(reason);
+      await store.finish(lease.token!, false);
+      await db.exec(restore);
+    }
+    expect(await count("babysitter_schedule_publish_runs")).toBe(0);
+  } finally {
+    await db.close();
+  }
+});
+
+it("publishes the counterproposal removal only after owner and second caregiver accept version two", async () => {
+  const { db, store, append, s, req, count, scalar } = await fixture();
+  try {
+    await append(owner, 0, req, s);
+    const v2 = await act(s, a, counter);
+    await append(a, 1, command(counter), v2);
+    const approval = { ...accept, version: 2 };
+    const ownerApproved = await act(v2, owner, approval);
+    await append(owner, 2, command(approval), ownerApproved);
+    expect(await count("schedule_agreement_publications")).toBe(0);
+    expect(await scalar("select id v from events")).toBe(eventId);
+    const done = await act(ownerApproved, b, approval);
+    await expect(append(a, 3, command(approval), done)).rejects.toThrow("Invalid caregiver");
+    await append(b, 3, command(approval), done);
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    expect(await count("events")).toBe(1);
+    expect(await scalar("select title v from events")).toBe(second.title);
+    expect(await scalar("select content->'removals' v from babysitter_schedule_drafts")).toEqual(
+      [],
+    );
+  } finally {
+    await db.close();
+  }
+});
