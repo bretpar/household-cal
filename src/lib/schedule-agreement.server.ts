@@ -105,7 +105,7 @@ export async function readAgreement(
   check(state);
   const view = review(state, actor);
   if (state.status === "agreed") view.status = await publicationStore(admin, state).status();
-  if (view.role === "caregiver") {
+  {
     const { loadFamilyBundle } = await import("./calendar-ops");
     const { loadSecureCaregiverOccurrences } = await import("./caregiver-occurrences.server");
     const range = { from: state.month + "-01", to: monthDates(state.month).at(-1)! };
@@ -118,24 +118,44 @@ export async function readAgreement(
       state.familyId,
     );
     check(bundle.family?.id === state.familyId);
-    view.confirmed = existingMonthShifts(
-      bundle.events.filter(
-        (e) =>
-          e.calendar_source_id === state.source &&
-          e.shift_assignment?.kind === "caregiver" &&
-          e.shift_assignment.family_member_id === actor.memberId,
-      ),
-      state.month,
-      state.timeZone,
-      {},
-    ).map(({ date, start, end, title, endDate, allDay }) => ({
-      date,
-      start,
-      end,
-      title,
-      endDate,
-      allDay,
-    }));
+    const events = bundle.events.filter(
+      (e) =>
+        e.calendar_source_id === state.source &&
+        (view.role === "owner" ||
+          (e.shift_assignment?.kind === "caregiver" &&
+            e.shift_assignment.family_member_id === actor.memberId)),
+    );
+    // Secure recurring occurrences have synthetic IDs. Match their master and
+    // instant on the server, independently of the submitted comparison times.
+    const masters = new Map(events.map((e) => [e.id, e.caregiver_event_id ?? e.id]));
+    const covered = new Set(state.ops.map((op) => op.original?.occurrenceKey));
+    const comparisons = view.role === "owner" ? view.counter?.changes : view.changes;
+    for (const change of comparisons ?? []) {
+      const key = state.previousTerms?.[change.id]?.occurrenceKey;
+      if (key) covered.add(key);
+    }
+    const names = new Map(bundle.members.map((m) => [m.id, m.name]));
+    view.confirmed = existingMonthShifts(events, state.month, state.timeZone, {}).map(
+      ({ date, start, end, title, endDate, allDay, eventId, startAt, assignment }) => ({
+        date,
+        start,
+        end,
+        title,
+        endDate,
+        allDay,
+        coveredByProposal: covered.has(`${masters.get(eventId)}-${startAt}`),
+        ...(view.role === "owner"
+          ? {
+              caption:
+                assignment.kind === "caregiver"
+                  ? (names.get(assignment.family_member_id) ?? "Caregiver")
+                  : assignment.kind === "other"
+                    ? assignment.name
+                    : "Unassigned",
+            }
+          : {}),
+      }),
+    );
   }
   if (view.role === "owner") {
     const members = await admin

@@ -19,7 +19,7 @@ export function shiftMember(v: OwnerReview, id: string) {
 }
 export function ownerRows(v: OwnerReview, draft: Exceptions) {
   const ids = new Set([
-    ...v.draft.shifts.map((s) => s.id),
+    ...(v.confirmed ? [] : v.draft.shifts.map((s) => s.id)),
     ...v.ops.map((o) => o.shiftId),
     ...(v.counter?.changes ?? []).map((c) => c.id),
   ]);
@@ -40,10 +40,11 @@ export function ownerRows(v: OwnerReview, draft: Exceptions) {
     };
   });
   const rows = scheduleRows(
-    { status: v.status === "published" ? "published" : "awaiting_caregivers", changes },
+    { status: v.status, changes, ...(v.confirmed && { confirmed: v.confirmed }) },
     draft,
   );
   return rows.map((r) => {
+    if (r.caption) return r;
     const id = r.id;
     const member =
       draft.edits[id]?.kind === "add" ? recipient(v, draft, r.slot.date) : shiftMember(v, id);

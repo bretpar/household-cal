@@ -18,6 +18,17 @@ import type {
 export type Snapshot = Awaited<ReturnType<typeof loadPublishPlan>>;
 export type Actor = { userId: string; memberId: string | null }; // null only for a verified owner
 export type State = OwnerReview & {
+  // Only the last submitted terms. Approvals on the same version retain this baseline.
+  previousTerms?: Record<
+    string,
+    {
+      offered: ReviewSlot | null;
+      memberId: string | null;
+      original: ReviewSlot | null;
+      originalMemberId: string | null;
+      occurrenceKey?: string;
+    }
+  >;
   ownerId: string;
   source: string;
   versions: Record<string, string>;
@@ -81,19 +92,53 @@ export function review(s: State, actor: Actor): OwnerReview | CaregiverReview {
     timeZone,
     accepted: accepted.includes(id),
     comments: comments.filter((c) => c.memberId === id).map(({ memberId, ...c }) => c),
-    changes: s.ops.flatMap((op) => {
+    changes: caregiverChanges(s, id),
+  };
+}
+
+function submittedTerms(s: State): NonNullable<State["previousTerms"]> {
+  return Object.fromEntries(
+    s.ops.map((op) => {
       const { before, after, from, to } = sides(s, op);
-      if (from !== id && to !== id) return [];
       return [
+        op.shiftId,
         {
-          id: op.shiftId,
-          before: from === id && before ? slot(before) : null,
-          after: to === id && after ? slot(after) : null,
-          editable: (!from || from === id) && (!to || to === id),
+          offered: after ? slot(after) : null,
+          memberId: to,
+          original: before ? slot(before) : null,
+          originalMemberId: from,
+          ...(before ? { occurrenceKey: before.occurrenceKey } : {}),
         },
       ];
     }),
-  };
+  );
+}
+
+function caregiverChanges(s: State, memberId: string): CaregiverReview["changes"] {
+  const current = new Map(s.ops.map((op) => [op.shiftId, op]));
+  const ids = new Set([...current.keys(), ...Object.keys(s.previousTerms ?? {})]);
+  return [...ids].flatMap((id) => {
+    const prior = s.previousTerms?.[id];
+    const op = current.get(id);
+    // A withdrawn create disappears from the plan. A reverted update returns
+    // to its original calendar slot. Neither is an editable publication op.
+    const original = op?.original;
+    const proposed = s.draft.shifts.find((shift) => shift.id === id);
+    const from = prior ? prior.memberId : member(original?.assignment);
+    const to = proposed ? member(proposed.assignment) : op ? null : prior?.originalMemberId;
+    const before = prior ? prior.offered : original;
+    const after = proposed ?? (op ? null : prior?.original);
+    if (from !== memberId && to !== memberId) return [];
+    const liveMember = member(original?.assignment);
+    return [
+      {
+        id,
+        before: from === memberId && before ? slot(before) : null,
+        after: to === memberId && after ? slot(after) : null,
+        editable: !!op && [liveMember, from, to].every((who) => !who || who === memberId),
+      },
+    ];
+  });
 }
 
 function counterDraft(s: State, actor: Actor, cmd: CaregiverCounter) {
@@ -233,6 +278,10 @@ export async function transition(
     accepted: accepting ? [...(previous?.accepted ?? [])] : [],
     comments: [...(previous?.comments ?? [])],
   };
+  if (previous) {
+    if (!accepting) state.previousTerms = submittedTerms(previous);
+    else if (previous.previousTerms) state.previousTerms = previous.previousTerms;
+  }
   // Compare to the previous offer, not the live calendar. Dropping an
   // unpublished addition must also appear as a removal for the owner.
   if (cmd.action === "counter" && previous && id) {

@@ -1,3 +1,4 @@
+import { emptyDraft, scheduleRows } from "@/lib/schedule-review-mobile";
 import { expect, it } from "vitest";
 import { randomUUID as uuid } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -708,5 +709,49 @@ it("honors each recipient's email choices, revocation, stale drafts and service-
     );
   } finally {
     await db.close();
+  }
+});
+
+it("compares each caregiver to the preceding offer and retains it across approvals", async () => {
+  const v2 = await act(await open(), a, {
+    ...counter,
+    edits: [
+      { kind: "change", id: first.id, date, start: "08:30", end: "12:00", title: first.title },
+      { kind: "add", date, start: "16:00", end: "17:00", title: "Extra" },
+    ],
+  });
+  const extra = v2.draft.shifts.at(-1)!;
+  const revised = { ...first, start: "08:45" };
+  for (const keep of [true, false]) {
+    const v3 = await act(v2, owner, {
+      action: "revise",
+      version: 2,
+      comments: [],
+      draft: { shifts: [revised, second, ...(keep ? [extra] : [])] },
+    });
+    const accepted = await act(v3, b, { action: "accept", version: 3 });
+    for (const state of [v3, accepted]) {
+      const own = review(state, a);
+      const other = review(state, b);
+      if (own.role !== "caregiver" || other.role !== "caregiver") throw Error("Unexpected role");
+      expect(own.changes).toMatchObject([
+        { id: first.id, before: { start: "08:30" }, after: { start: "08:45" } },
+        {
+          id: extra.id,
+          before: { title: "Extra" },
+          after: keep ? { title: "Extra" } : null,
+          editable: keep,
+        },
+      ]);
+      expect(scheduleRows(own, emptyDraft()).map((r) => r.kind)).toEqual([
+        "modified",
+        keep ? "confirmed" : "removed",
+      ]);
+      expect(scheduleRows(other, emptyDraft())).toMatchObject([
+        { id: second.id, kind: "confirmed" },
+      ]);
+      expect(JSON.stringify(other)).not.toContain(extra.id);
+      expect(JSON.stringify(own)).not.toContain(second.id);
+    }
   }
 });

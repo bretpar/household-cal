@@ -84,21 +84,28 @@ export function scheduleRows(
   draft: Exceptions,
 ): DayRow[] {
   const published = v.status === "published";
-  const rows: DayRow[] = (v.confirmed ?? []).map((slot, i) => ({
-    id: "live-" + i,
-    slot,
-    kind: "confirmed",
-    editable: false,
-  }));
+  const legacyFeed = v.confirmed?.every((slot) => slot.coveredByProposal === undefined);
+  const rows: DayRow[] = (v.confirmed ?? []).flatMap((slot, i): DayRow[] =>
+    !published && slot.coveredByProposal
+      ? []
+      : [
+          {
+            ...(slot.caption ? { caption: slot.caption } : {}),
+            id: "live-" + i,
+            slot,
+            kind: "confirmed",
+            editable: false,
+          },
+        ],
+  );
   if (published && v.confirmed) return rows;
   for (const { id, before, after, editable } of v.changes) {
     if (published) {
       if (after) rows.push({ id, slot: after, kind: "confirmed", editable: false });
       continue;
     }
-    // The scoped calendar feed has no event IDs. Consume just one matching
-    // original per change, never a destination or every shift on that date.
-    if (before) {
+    // Legacy previews lack server-side occurrence matching.
+    if (legacyFeed && before) {
       const index = rows.findIndex(
         (r) => r.id.startsWith("live-") && sameReviewSlot(r.slot, before),
       );

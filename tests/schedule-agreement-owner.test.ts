@@ -133,3 +133,37 @@ it("highlights only the counter's changes while keeping both offered shifts edit
     draft: { shifts: [{ id: evening.id, start: "17:15", end: "19:00" }] },
   });
 });
+
+it("keeps untouched owner occurrences throughout negotiation and uses the full published month", () => {
+  const live = { ...slot, start: "09:00", endDate: date, allDay: false };
+  const confirmed = [
+    { ...live, caption: "A", coveredByProposal: true },
+    // Identical original time and title, distinct occurrence and caregiver.
+    { ...live, caption: "B", coveredByProposal: false },
+    {
+      ...live,
+      date: "2099-01-07",
+      endDate: "2099-01-07",
+      title: "Standing",
+      caption: "A",
+      coveredByProposal: false,
+    },
+  ];
+  for (const status of ["awaiting_owner", "awaiting_caregivers", "publishing"] as const) {
+    expect(ownerRows({ ...view, confirmed, status }, emptyDraft())).toMatchObject([
+      { id, kind: "modified", slot: { start: "08:00" } },
+      { kind: "confirmed", editable: false, caption: "B" },
+      { kind: "confirmed", editable: false, slot: { title: "Standing" } },
+    ]);
+  }
+  const published = ownerRows(
+    {
+      ...view,
+      confirmed: [{ ...confirmed[0]!, start: "08:00" }, ...confirmed.slice(1)],
+      status: "published",
+    },
+    emptyDraft(),
+  );
+  expect(published.map((r) => r.slot.title)).toEqual(["Morning", "Morning", "Standing"]);
+  expect(published.every((r) => r.kind === "confirmed" && !r.editable)).toBe(true);
+});

@@ -74,18 +74,26 @@ export type DayComment = z.infer<typeof comment> & {
   author: "owner" | "caregiver";
 };
 export type ReviewSlot = z.infer<typeof slot>;
+type ConfirmedSlot = ReviewSlot & {
+  endDate: string;
+  allDay: boolean;
+  // Computed by occurrence identity without exposing event IDs.
+  coveredByProposal?: boolean;
+  caption?: string;
+};
 export type CaregiverReview = AgreementReceipt & {
   role: "caregiver";
   recovery?: Recovery;
   timeZone: string;
   accepted: boolean;
-  confirmed?: (ReviewSlot & { endDate: string; allDay: boolean })[];
+  confirmed?: ConfirmedSlot[];
   comments: DayComment[];
   changes: { id: string; before: ReviewSlot | null; after: ReviewSlot | null; editable: boolean }[];
 };
 export type OwnerReview = AgreementReceipt & {
   role: "owner";
   recovery?: Recovery;
+  confirmed?: ConfirmedSlot[];
   names?: Record<string, string>;
   counter?: {
     memberId: string;
