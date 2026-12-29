@@ -1,3 +1,4 @@
+import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
 import { Link, useElementScrollRestoration, useRouterState } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, Home, Settings, Sparkles, Users } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -43,7 +44,7 @@ const CAREGIVER_NAV = [
 const INDEPENDENT_NAV = [
   { to: "/caregiver/today", label: "Today", icon: Home },
   { to: "/caregiver/calendar", label: "Calendar", icon: CalendarDays },
-  { to: "/caregiver/timesheets", label: "Timesheets", icon: ClipboardList },
+  { to: "/caregiver/timesheets", label: scheduleAgreementsEnabled ? "Work" : "Timesheets", icon: ClipboardList },
   { to: "/caregiver/settings", label: "Settings", icon: Settings },
 ] as const;
 

@@ -267,6 +267,11 @@ it("persists only service-side snapshots with atomic retries, stale writers and 
   const f = scope.familyId;
   try {
     await append(owner, 0, req, s);
+    const list = (family: string, user: string) =>
+      db.query("select * from caregiver_agreement_scopes($1,$2)", [family, user]);
+    expect((await list(f, a.userId)).rows).toHaveLength(1);
+    expect((await list(f, owner.userId)).rows).toHaveLength(0);
+    expect((await list(uuid(), a.userId)).rows).toHaveLength(0);
     await append(owner, 0, req, s);
     await expect(append(owner, 0, { ...req, comments: [] }, s)).rejects.toThrow("reused");
     const next = await act(s, a, accept);
@@ -283,6 +288,7 @@ it("persists only service-side snapshots with atomic retries, stale writers and 
       "permission denied",
     );
     await expect(append(owner, 0, req, s)).rejects.toThrow("permission denied");
+    await expect(list(f, a.userId)).rejects.toThrow("permission denied");
   } finally {
     await db.close();
   }

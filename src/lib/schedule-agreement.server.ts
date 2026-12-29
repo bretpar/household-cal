@@ -23,7 +23,8 @@ import {
   type State,
 } from "./schedule-agreement-engine.server";
 
-export const scheduleAgreementsEnabled = false;
+import { scheduleAgreementsEnabled } from "./schedule-agreement-gate";
+import { existingMonthShifts, monthDates } from "./schedule-builder";
 
 async function context(db: Db, userId: string, scope: AgreementScope) {
   const { familyId, month, agreementId } = scope;
@@ -90,7 +91,7 @@ async function context(db: Db, userId: string, scope: AgreementScope) {
   return { actor, admin, state, rows, resolve, seq: latest.data?.seq ?? 0 };
 }
 
-// No server functions, routes, feature overrides or client-accessible tables.
+// Adapter identity is supplied by requireSupabaseAuth. No direct table access.
 export async function readAgreement(
   db: Db,
   userId: string,
@@ -101,6 +102,38 @@ export async function readAgreement(
   check(state);
   const view = review(state, actor);
   if (state.status === "agreed") view.status = await publicationStore(admin, state).status();
+  if (view.role === "caregiver") {
+    const { loadFamilyBundle } = await import("./calendar-ops");
+    const { loadSecureCaregiverOccurrences } = await import("./caregiver-occurrences.server");
+    const range = { from: state.month + "-01", to: monthDates(state.month).at(-1)! };
+    const bundle = await loadFamilyBundle(
+      db,
+      userId,
+      (familyId, sources, r) =>
+        loadSecureCaregiverOccurrences(userId, familyId, sources, undefined, r),
+      range,
+      state.familyId,
+    );
+    check(bundle.family?.id === state.familyId);
+    view.confirmed = existingMonthShifts(
+      bundle.events.filter(
+        (e) =>
+          e.calendar_source_id === state.source &&
+          e.shift_assignment?.kind === "caregiver" &&
+          e.shift_assignment.family_member_id === actor.memberId,
+      ),
+      state.month,
+      state.timeZone,
+      {},
+    ).map(({ date, start, end, title, endDate, allDay }) => ({
+      date,
+      start,
+      end,
+      title,
+      endDate,
+      allDay,
+    }));
+  }
   return view;
 }
 
@@ -253,4 +286,24 @@ export async function drainAgreementPublications() {
       console.error("Agreement publication recovery unavailable");
     }
   }
+}
+
+export async function listCaregiverAgreements(
+  db: Db,
+  userId: string,
+  familyId: string,
+): Promise<AgreementScope[]> {
+  check(scheduleAgreementsEnabled, "Schedule agreements disabled");
+  check(db.rpc);
+  const me = await db.rpc("my_caregiver_member_id", { _family_id: familyId });
+  check(!me.error && me.data);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const rows = await (supabaseAdmin as unknown as Required<Db>).rpc("caregiver_agreement_scopes", {
+    _family: familyId,
+    _user: userId,
+  });
+  check(!rows.error && rows.data);
+  return rows.data.map((r: { month: string; agreement_id: string }) =>
+    agreementScope.parse({ familyId, month: r.month.slice(0, 7), agreementId: r.agreement_id }),
+  );
 }

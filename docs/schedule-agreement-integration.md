@@ -1,15 +1,41 @@
 # Schedule agreement UI contract
 
-The backend is disabled. No browser RPC or UI endpoint is registered. The SQL in
-`db/schedule-agreement.pending.sql` is outside the migration chain. Keep the
-existing direct Schedule Creator publish flow independent of agreements.
+The feature stays disabled by `scheduleAgreementsEnabled`. The authenticated
+server functions reject requests while disabled. The pending SQL stays outside
+the migration chain. Direct owner publishing remains independent.
 
-## Future authenticated adapter
+## Work and the authenticated adapter
 
-Import client types and validators from `src/lib/schedule-agreement.ts`. Only a
-server adapter may import `schedule-agreement.server.ts`. Supply the authenticated
-session database and user ID from middleware. Never forward client-supplied
-actors, approval sets, event versions, service credentials or publication plans.
+The existing caregiver Timesheets route hosts Work when enabled. Timesheet
+links and Log Hours open the existing Timesheets panel. Other connected
+caregivers can select a household and schedule on the Schedule tab.
+
+Use `useServerFn` with exports from `src/lib/schedule-agreement.functions.ts`.
+All calls take `{ data }` and obtain the user and database from
+`requireSupabaseAuth`. The UI must never pass an actor or an approval list.
+
+- `listWorkSchedules` takes `{familyId}` and returns authorized scopes only.
+- `getScheduleAgreement` takes a scope. Caregiver results include confirmed
+  shifts from the authorized household calendar. Confirmed shifts are read-only.
+- `respondToSchedule` takes an agreement command. The caregiver panel emits
+  only accept or counter. No direct publish call follows acceptance.
+- `retrySchedulePublication` takes a scope and version. Only the original
+  owner may retry. There is no owner review screen in this release.
+
+Drafts live in the persistent workspace, isolated by user, permission generation,
+family, month, agreement and version. They survive tab changes. A reload,
+sign-out or permission reset clears them. An uncertain retry reuses the same
+request ID until the draft changes.
+
+## Offline preview
+
+Run `node preview/schedule/build.mjs` and open `dist/schedule-preview.html`.
+The standalone fixture uses the real review components and fictional data.
+It simulates responses and uses a placeholder for Timesheets. It has no backend
+connection or feature override. February 9 has a time change and a comment,
+February 18 has a removal, and empty days support additions.
+
+## Server contract
 
 - `readAgreement(db, userId, scope)` returns `OwnerReview | CaregiverReview`.
   Scope contains `familyId`, household-local `month` (YYYY-MM) and `agreementId`.

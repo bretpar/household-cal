@@ -1,0 +1,68 @@
+import { expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+const mocks = vi.hoisted(() => ({
+  auth: {},
+  readAgreement: vi.fn(),
+  submitAgreement: vi.fn(),
+  listCaregiverAgreements: vi.fn(),
+  retryAgreementPublication: vi.fn(),
+}));
+vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: mocks.auth }));
+vi.mock("@/lib/schedule-agreement.server", () => mocks);
+vi.mock("@tanstack/react-start", () => ({
+  createServerFn: () => ({
+    middleware: (stack: unknown[]) => {
+      if (stack.length !== 1 || stack[0] !== mocks.auth) throw Error("Missing authentication");
+      return {
+        validator: (parse: (value: unknown) => unknown) => ({
+          handler:
+            (fn: (params: unknown) => unknown) =>
+            async ({ context, data }: { context: unknown; data: unknown }) =>
+              fn({ context, data: parse(data) }),
+        }),
+      };
+    },
+  }),
+}));
+import {
+  listWorkSchedules,
+  getScheduleAgreement,
+  respondToSchedule,
+  retrySchedulePublication,
+} from "@/lib/schedule-agreement.functions";
+const context = { userId: randomUUID(), supabase: {} };
+const scope = { familyId: randomUUID(), month: "2099-01", agreementId: randomUUID() };
+const invoke = (fn: unknown, data: unknown) =>
+  (fn as (p: unknown) => Promise<unknown>)({ context, data });
+it("binds all adapter operations to the middleware session", async () => {
+  const request = { ...scope, version: 2, action: "accept", requestId: randomUUID() };
+  await invoke(listWorkSchedules, { familyId: scope.familyId });
+  await invoke(getScheduleAgreement, scope);
+  await invoke(respondToSchedule, request);
+  await invoke(retrySchedulePublication, { ...scope, version: 2 });
+  expect(mocks.listCaregiverAgreements).toHaveBeenCalledWith(
+    context.supabase,
+    context.userId,
+    scope.familyId,
+  );
+  expect(mocks.readAgreement).toHaveBeenCalledWith(context.supabase, context.userId, scope);
+  expect(mocks.submitAgreement).toHaveBeenCalledWith(context.supabase, context.userId, request);
+  expect(mocks.retryAgreementPublication).toHaveBeenCalledWith(context.supabase, context.userId, {
+    ...scope,
+    version: 2,
+  });
+});
+it("rejects forged identity and approvals before dispatch", async () => {
+  vi.clearAllMocks();
+  await expect(
+    invoke(respondToSchedule, {
+      ...scope,
+      action: "accept",
+      version: 2,
+      requestId: randomUUID(),
+      userId: randomUUID(),
+      accepted: ["all"],
+    }),
+  ).rejects.toThrow();
+  expect(mocks.submitAgreement).not.toHaveBeenCalled();
+});

@@ -1,0 +1,38 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { agreementCommand, agreementScope, retryPublication } from "./schedule-agreement";
+import type { Db } from "./calendar-ops";
+
+export const listWorkSchedules = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => z.strictObject({ familyId: z.uuid() }).parse(data))
+  .handler(async ({ data, context }) => {
+    const { listCaregiverAgreements } = await import("./schedule-agreement.server");
+    return listCaregiverAgreements(
+      context.supabase as unknown as Db,
+      context.userId,
+      data.familyId,
+    );
+  });
+export const getScheduleAgreement = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => agreementScope.parse(data))
+  .handler(async ({ data, context }) => {
+    const { readAgreement } = await import("./schedule-agreement.server");
+    return readAgreement(context.supabase as unknown as Db, context.userId, data);
+  });
+export const respondToSchedule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => agreementCommand.parse(data))
+  .handler(async ({ data, context }) => {
+    const { submitAgreement } = await import("./schedule-agreement.server");
+    return submitAgreement(context.supabase as unknown as Db, context.userId, data);
+  });
+export const retrySchedulePublication = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => retryPublication.parse(data))
+  .handler(async ({ data, context }) => {
+    const { retryAgreementPublication } = await import("./schedule-agreement.server");
+    return retryAgreementPublication(context.supabase as unknown as Db, context.userId, data);
+  });

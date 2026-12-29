@@ -60,6 +60,7 @@ export type CaregiverReview = AgreementReceipt & {
   role: "caregiver";
   timeZone: string;
   accepted: boolean;
+  confirmed?: (ReviewSlot & { endDate: string; allDay: boolean })[];
   comments: DayComment[];
   changes: { id: string; before: ReviewSlot | null; after: ReviewSlot | null; editable: boolean }[];
 };

@@ -265,4 +265,22 @@ REVOKE ALL ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
   public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
   public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean) TO service_role;
+-- Only current participants can discover a schedule. Return identifiers only.
+CREATE FUNCTION public.caregiver_agreement_scopes(_family uuid,_user uuid)
+RETURNS TABLE(month date,agreement_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+  WITH heads AS (
+    SELECT DISTINCT ON (l.month,l.agreement_id) l.month,l.agreement_id,l.state,l.recorded_at
+    FROM public.schedule_agreement_log l WHERE l.family_id=_family
+    ORDER BY l.month,l.agreement_id,l.seq DESC
+  )
+  SELECT h.month,h.agreement_id FROM heads h
+  JOIN public.family_users u ON u.family_id=_family AND u.user_id=_user AND u.role='viewer'
+  JOIN public.family_members m ON m.id=u.family_member_id AND m.family_id=_family
+    AND m.role='caregiver' AND m.active AND m.removed_at IS NULL
+  JOIN public.babysitter_access_profiles p ON p.family_user_id=u.id AND p.family_id=_family
+  WHERE h.state->'roster'->>(m.id::text)=_user::text
+  ORDER BY h.recorded_at DESC
+$$;
+REVOKE ALL ON FUNCTION public.caregiver_agreement_scopes(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.caregiver_agreement_scopes(uuid,uuid) TO service_role;
 COMMIT;
