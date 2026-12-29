@@ -77,7 +77,7 @@ it("restores a declined addition with its original caregiver", () => {
     draft: { shifts: [] },
     counter: { memberId: first, changes: [{ id, before: slot, after: null }] },
   };
-  expect(ownerRows(removed, emptyDraft())[0]).toMatchObject({ removed: true, editable: true });
+  expect(ownerRows(removed, emptyDraft())[0]).toMatchObject({ kind: "removed", editable: true });
   const edits = emptyDraft();
   edits.edits[id] = { kind: "change", id, ...slot };
   expect(ownerResponse(removed, edits, uuid())).toMatchObject({ draft: { shifts: [shift] } });
@@ -87,4 +87,17 @@ it("keeps private drafts and discovery unavailable while disabled", async () => 
   await expect(ownerAgreementScopes(db, uuid(), view.familyId)).rejects.toThrow("disabled");
   await expect(saveReviewDraft(db, uuid(), {})).rejects.toThrow("disabled");
   expect(db.from).not.toHaveBeenCalled();
+});
+
+it("uses the prior offer for countered additions and shows unchanged shifts read-only", () => {
+  const other = { ...shift, id: uuid(), start: "16:00", end: "19:00" };
+  const review = { ...view, draft: { shifts: [shift, other] } };
+  expect(ownerRows(review, emptyDraft())).toMatchObject([
+    { kind: "modified", id, editable: true, slot: { start: "08:00" } },
+    { kind: "confirmed", id: other.id, editable: false, slot: { start: "16:00" } },
+  ]);
+  const edits = emptyDraft();
+  edits.edits[id] = { kind: "change", id, ...slot, start: "08:30" };
+  expect(ownerRows(review, edits)).toHaveLength(2);
+  expect(ownerRows(review, edits)[0]?.slot.start).toBe("08:30");
 });

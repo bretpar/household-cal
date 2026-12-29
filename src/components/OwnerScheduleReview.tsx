@@ -1,21 +1,11 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { format, parseISO } from "date-fns";
-import {
-  Check,
-  Clock3,
-  MessageCircle,
-  Plus,
-  Minus,
-  ArrowRight,
-  RefreshCw,
-  ChevronRight,
-} from "lucide-react";
+import { MessageCircle, RefreshCw } from "lucide-react";
 import type { OwnerReview } from "@/lib/schedule-agreement";
 import {
   ReviewDrafts,
   sessionKey,
   emptyDraft,
-  range,
   statuses,
   type PersistDraft,
   type Exceptions,
@@ -27,7 +17,7 @@ import {
   recipient,
   type OwnerResponse,
 } from "@/lib/schedule-owner-review";
-import { ScheduleDaySheet, ScheduleMonth } from "./ScheduleMonthEditor";
+import { ReviewAction, ScheduleDaySheet, ScheduleMonth } from "./ScheduleMonthEditor";
 import { DraftStatus } from "./CaregiverScheduleReview";
 import { Button } from "./ui/button";
 
@@ -103,68 +93,27 @@ export function OwnerScheduleReview({
       refresh();
     }
   }
-  const dateLabel = (date: string) => format(parseISO(date), "EEE, MMM d");
+  const changes = v.counter?.changes ?? [];
+  const summary = [
+    [changes.filter((c) => c.before && c.after).length, "changed"],
+    [changes.filter((c) => !c.before).length, "added"],
+    [changes.filter((c) => !c.after).length, "removed"],
+  ]
+    .filter(([count]) => count)
+    .map((pair) => pair.join(" "))
+    .join(" · ");
   return (
-    <section className="space-y-4">
+    <section className="schedule-review space-y-2">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-bold">{format(parseISO(v.month + "-01"), "MMMM yyyy")}</h2>
-          <p className="text-xs text-muted-foreground">
-            Version {v.version} · {v.timeZone.replaceAll("_", " ")}
-          </p>
-        </div>
+        <h2 className="text-xl font-bold">{format(parseISO(v.month + "-01"), "MMMM yyyy")}</h2>
         <Button variant="ghost" size="icon" aria-label="Refresh review" onClick={refresh}>
           <RefreshCw />
         </Button>
       </div>
-      {active && v.counter ? (
-        <div className="overflow-hidden rounded-2xl border border-border-soft bg-card">
-          <h3 className="bg-member-sky-soft px-4 py-3 font-bold text-member-sky-ink">
-            {name(v.counter.memberId)} requested changes
-          </h3>
-          {v.counter.changes.map(({ id, before, after }) => {
-            const slot = after ?? before!;
-            const Icon = !before ? Plus : !after ? Minus : Clock3;
-            return (
-              <button
-                key={id}
-                className="flex w-full items-center gap-3 border-b border-border-soft px-4 py-3 text-left text-sm"
-                onClick={() => setDay(slot.date)}
-              >
-                <Icon className="size-5 shrink-0 text-primary" />
-                <span className="flex-1">
-                  <strong>{!before ? "Add shift" : !after ? "Remove shift" : "Change time"}</strong>{" "}
-                  · {dateLabel(slot.date)}
-                  <span className="mt-1 flex items-center gap-2 text-muted-foreground">
-                    {before && (
-                      <s>
-                        {before.date !== slot.date ? dateLabel(before.date) + " " : ""}
-                        {range(before)}
-                      </s>
-                    )}
-                    {before && after && <ArrowRight className="size-4" />}
-                    {after && <b className="text-foreground">{range(after)}</b>}
-                  </span>
-                </span>
-                <ChevronRight className="size-4" />
-              </button>
-            );
-          })}
-          {newNotes.map((n, i) => (
-            <button
-              key={i}
-              className="flex w-full items-start gap-3 px-4 py-3 text-left text-sm"
-              onClick={() => setDay(n.date)}
-            >
-              <MessageCircle className="size-5 shrink-0 text-primary" />
-              <span className="min-w-0 break-words">
-                <strong>{dateLabel(n.date)}</strong>
-                <br />
-                {n.text}
-              </span>
-            </button>
-          ))}
-        </div>
+      {active ? (
+        <p className="text-sm [@media(max-height:600px)]:sr-only">
+          Tap a day to edit shifts or comment.
+        </p>
       ) : (
         <p role="status" className="rounded-xl bg-accent p-3 text-sm font-semibold">
           {sent && v.status === "awaiting_owner"
@@ -173,58 +122,6 @@ export function OwnerScheduleReview({
               ? "Waiting for caregiver approval."
               : statuses[v.status]}
         </p>
-      )}
-      <div className="space-y-2 rounded-xl border border-border-soft bg-card p-3 text-sm">
-        <h3 className="font-bold">
-          Caregiver approvals · {v.accepted.length} of {v.required.length}
-        </h3>
-        {v.required.map((id) => (
-          <div key={id} className="flex items-center justify-between gap-2">
-            <span className="break-words">{name(id)}</span>
-            {pending.includes(id) ? (
-              <span className="rounded-lg bg-member-amber-soft px-2 py-1 text-xs font-bold text-member-amber-ink">
-                Outstanding
-              </span>
-            ) : (
-              <span className="flex gap-1 text-xs font-bold text-member-teal-ink">
-                <Check className="size-4" />
-                Approved
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {active && (
-        <>
-          <p className="text-sm">
-            {changed
-              ? "Sending edits starts a new version for all caregivers."
-              : pending.length
-                ? "After you accept, the remaining caregivers must approve before publication."
-                : "Accepting publishes the entire revised schedule automatically."}
-          </p>
-          <DraftStatus sync={session.sync} />
-          <Button
-            className="h-12 w-full rounded-xl font-bold"
-            onClick={submit}
-            disabled={busy || !!day || session.sync === "saving" || session.sync === "conflict"}
-          >
-            {busy ? "Sending…" : changed ? "Send Revised Schedule" : "Accept Revised Schedule"}
-          </Button>
-          <p className="text-sm text-muted-foreground">
-            Tap a day to adjust a shift or leave a comment.
-          </p>
-        </>
-      )}
-      {v.status === "publication_failed" && (
-        <Button className="w-full" onClick={submit} disabled={busy}>
-          Retry publication
-        </Button>
       )}
       <ScheduleMonth
         month={v.month}
@@ -235,6 +132,65 @@ export function OwnerScheduleReview({
         ]}
         onDay={setDay}
       />
+
+      {active && v.counter && (
+        <div className="space-y-1 text-sm">
+          <p className="break-words">
+            <strong>{name(v.counter.memberId)}</strong> · {summary || "Commented on your schedule"}
+          </p>
+          {newNotes.map((note, i) => (
+            <button
+              key={i}
+              onClick={() => setDay(note.date)}
+              className="flex w-full items-center gap-2 rounded-xl bg-accent px-3 py-2 text-left text-sm"
+            >
+              <MessageCircle className="size-4 shrink-0 text-primary" />
+              <span className="min-w-0 line-clamp-2 break-words">
+                <strong>{format(parseISO(note.date), "MMM d")}</strong> · {note.text}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {(active || v.status === "awaiting_caregivers") && (
+        <p className="break-words text-sm text-muted-foreground" role="status">
+          <strong className="text-foreground">
+            {v.accepted.length} of {v.required.length} approved
+          </strong>
+          {pending.length > 0 && <> · Waiting for {pending.map(name).join(", ")}</>}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {active && (
+        <ReviewAction>
+          <DraftStatus sync={session.sync} />
+          <Button
+            className="h-12 w-full rounded-xl text-base font-bold"
+            onClick={submit}
+            disabled={busy || !!day || session.sync === "saving" || session.sync === "conflict"}
+          >
+            {busy ? "Sending…" : changed ? "Send Revised Schedule" : "Accept Revised Schedule"}
+          </Button>
+          <p className="text-center text-xs text-muted-foreground">
+            {changed
+              ? "All caregivers will review your changes."
+              : pending.length
+                ? "Publishes once all caregivers approve."
+                : "Accepting publishes this schedule."}
+          </p>
+        </ReviewAction>
+      )}
+      {v.status === "publication_failed" && (
+        <ReviewAction>
+          <Button className="w-full" onClick={submit} disabled={busy}>
+            Retry publication
+          </Button>
+        </ReviewAction>
+      )}
       {day && (
         <ScheduleDaySheet
           date={day}
@@ -245,22 +201,24 @@ export function OwnerScheduleReview({
           close={() => setDay("")}
           canEdit={active && !busy}
           recipientPicker={
-            <label className="block text-sm font-bold">
-              New shifts and comment for
-              <select
-                className="mt-1 h-11 w-full rounded-xl border bg-card px-3"
-                value={recipient(v, draft, day)}
-                onChange={(e) =>
-                  edit({ ...draft, recipients: { ...draft.recipients, [day]: e.target.value } })
-                }
-              >
-                {v.required.map((id) => (
-                  <option key={id} value={id}>
-                    {name(id)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            v.required.length > 1 && (
+              <label className="block text-sm font-bold">
+                New shifts and comment for
+                <select
+                  className="mt-1 h-11 w-full rounded-xl border bg-card px-3"
+                  value={recipient(v, draft, day)}
+                  onChange={(e) =>
+                    edit({ ...draft, recipients: { ...draft.recipients, [day]: e.target.value } })
+                  }
+                >
+                  {v.required.map((id) => (
+                    <option key={id} value={id}>
+                      {name(id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
           }
         />
       )}

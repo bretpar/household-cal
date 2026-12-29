@@ -68,46 +68,64 @@ export function responseFor(view: CaregiverReview, draft: Exceptions, requestId:
 export type DayRow = {
   id: string;
   slot: ReviewSlot;
-  kind: "confirmed" | "proposed" | "requested";
-  removed?: boolean;
+  kind: "confirmed" | "added" | "modified" | "removed";
+  // The offered value allows a draft edit to be reverted without rendering a second shift.
+  offered?: ReviewSlot;
   caption?: string;
   editable: boolean;
 };
+
+function sameReviewSlot(a: ReviewSlot, b: ReviewSlot) {
+  return a.date === b.date && a.start === b.start && a.end === b.end && a.title === b.title;
+}
+
 export function scheduleRows(
   v: Pick<CaregiverReview, "status" | "confirmed" | "changes">,
   draft: Exceptions,
 ): DayRow[] {
-  const rows: DayRow[] = [];
   const published = v.status === "published";
-  const confirmed = v.confirmed ?? [];
-  confirmed.forEach((s, i) =>
-    rows.push({ id: "live-" + i, slot: s, kind: "confirmed", editable: false }),
-  );
+  const rows: DayRow[] = (v.confirmed ?? []).map((slot, i) => ({
+    id: "live-" + i,
+    slot,
+    kind: "confirmed",
+    editable: false,
+  }));
   if (published && v.confirmed) return rows;
   for (const { id, before, after, editable } of v.changes) {
-    if (before && !published && !v.confirmed)
-      rows.push({ id: "before-" + id, slot: before, kind: "confirmed", editable: false });
     if (published) {
       if (after) rows.push({ id, slot: after, kind: "confirmed", editable: false });
       continue;
     }
+    // The scoped calendar feed has no event IDs. Consume just one matching
+    // original per change, never a destination or every shift on that date.
+    if (before) {
+      const index = rows.findIndex(
+        (r) => r.id.startsWith("live-") && sameReviewSlot(r.slot, before),
+      );
+      if (index >= 0) rows.splice(index, 1);
+    }
     const edit = draft.edits[id];
-    const slot = after ?? before;
+    const slot = edit?.kind === "change" ? edit : (after ?? before);
     if (!slot) continue;
-    const kind = v.status === "awaiting_owner" ? "requested" : "proposed";
-    rows.push({ id, slot, kind, removed: !after, editable: editable && !edit });
-    if (edit)
-      rows.push({
-        id,
-        slot: edit.kind === "remove" ? slot : edit,
-        kind: "requested",
-        removed: edit.kind === "remove",
-        editable: true,
-      });
+    const kind =
+      edit?.kind === "remove" || (!after && !edit)
+        ? "removed"
+        : edit
+          ? "modified"
+          : !before
+            ? "added"
+            : sameReviewSlot(before, slot)
+              ? "confirmed"
+              : "modified";
+    rows.push({ id, slot, kind, editable, ...(after ? { offered: after } : {}) });
   }
-  for (const [id, edit] of Object.entries(draft.edits))
-    if (edit.kind === "add") rows.push({ id, slot: edit, kind: "requested", editable: true });
-  return rows;
+  if (!published)
+    for (const [id, edit] of Object.entries(draft.edits)) {
+      if (edit.kind === "add") rows.push({ id, slot: edit, kind: "added", editable: true });
+    }
+  return rows.sort(
+    (a, b) => a.slot.date.localeCompare(b.slot.date) || a.slot.start.localeCompare(b.slot.start),
+  );
 }
 
 // Volatile workspace cache. Recovery is only supplied by an authenticated read.
@@ -192,16 +210,10 @@ export class ReviewDrafts {
   }
 }
 
-function short(time: string) {
+export function shortShiftTime(time: string) {
   if (!time) return "—";
   const hour = Number(time.slice(0, 2));
   return (
     String(hour % 12 || 12) + (time.endsWith(":00") ? "" : time.slice(2)) + (hour >= 12 ? "p" : "a")
-  );
-}
-export function range(s: ReviewSlot) {
-  if ("allDay" in s && s.allDay) return "All day";
-  return (
-    short(s.start) + "–" + short(s.end) + ("endDate" in s && s.endDate !== s.date ? " +1" : "")
   );
 }

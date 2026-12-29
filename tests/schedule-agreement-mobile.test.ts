@@ -63,13 +63,11 @@ it("accepts exactly the displayed version and sends comments as a counter", () =
     comments: [{ date, text: "Could we start later?" }],
   });
 });
-it("keeps the three layers separate and sends only caregiver edits", () => {
+it("shows only the revised range and sends only caregiver edits", () => {
   const draft = emptyDraft();
   draft.edits[id] = { kind: "change", id, ...slot, end: "14:00" };
-  expect(scheduleRows(view, draft).map((r) => [r.kind, r.editable])).toEqual([
-    ["confirmed", false],
-    ["proposed", false],
-    ["requested", true],
+  expect(scheduleRows(view, draft)).toMatchObject([
+    { kind: "modified", slot: { end: "14:00" }, offered: { end: "12:00" }, editable: true },
   ]);
   expect(view.changes[0]?.after?.end).toBe("12:00");
   draft.edits[id] = { kind: "remove", id };

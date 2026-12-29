@@ -7,7 +7,7 @@ import { CaregiverWork } from "./CaregiverWork";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies, type ConnectedHouseholdCalendar } from "@/lib/my-families.functions";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { CancelledError, useQuery } from "@tanstack/react-query";
 import { updateCaregiverWorkTimezone } from "@/lib/independent-caregiver.functions";
@@ -127,6 +127,7 @@ function shiftDurationLabel(start: string, end: string): string | null {
 
 export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: CaregiverTab; timesheetSearch: CaregiverTimesheetSearch }) {
   const queryClient = useQueryClient();
+  const navigateWork = useNavigate();
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [connectedEditor, setConnectedEditor] = useState<ConnectedEventEditorState | null>(null);
   const load = useServerFn(getCaregiverWorkspace);
@@ -560,9 +561,57 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   return <IndependentCaregiverShell fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} scheduleCount={actionCount(scheduleNotices)} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <StartupHeartReveal loading={false} failed={workspace.isError || identity.isError || zone.isError} />
     <div className={cn("space-y-3", tab === "calendar" && "calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
-      {tab !== "today" && <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? cn("calendar-desktop-chrome hidden", !isMobile && "md:flex") : "flex")}><div><h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "calendar" ? "My work calendar" : tab === "timesheets" ? scheduleAgreementsEnabled ? "Work" : <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
-        {tab !== "settings" && tab !== "timesheets" && <div className="flex flex-wrap gap-2">{canAddConnectedEvent && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
-      </header>}
+        {tab !== "today" && !(tab === "timesheets" && scheduleAgreementsEnabled) && (
+          <header
+            className={cn(
+              "shrink-0 flex-wrap items-center justify-between gap-3",
+              tab === "calendar"
+                ? cn("calendar-desktop-chrome hidden", !isMobile && "md:flex")
+                : "flex",
+            )}
+          >
+            <div>
+              <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
+                {tab === "calendar" ? (
+                  "My work calendar"
+                ) : tab === "timesheets" ? (
+                  <>
+                    Timesheets
+                    <TimesheetsTutorial
+                      audience={
+                        households.length && clients.some((c) => !c.archived)
+                          ? "both"
+                          : households.length
+                            ? "connected"
+                            : "independent"
+                      }
+                    />
+                  </>
+                ) : (
+                  "My settings"
+                )}
+              </h1>
+            </div>
+            {tab !== "settings" && tab !== "timesheets" && (
+              <div className="flex flex-wrap gap-2">
+                {canAddConnectedEvent && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setConnectedEditor({ date: today })}
+                  >
+                    <Plus className="size-4" />
+                    Add event
+                  </Button>
+                )}
+                <Button disabled={busy || !workspace.data} onClick={() => newShift()}>
+                  <Plus className="size-4" />
+                  Add shift
+                </Button>
+              </div>
+            )}
+          </header>
+        )}
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
       {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connectedData?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily} visibleEvents={shownEvents}
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
@@ -631,11 +680,69 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
-        {tab === "timesheets" && (scheduleAgreementsEnabled ?
-          <WorkHub key={JSON.stringify(timesheetSearch)} openTimesheets={timesheetSearch.notice===undefined && (Object.keys(timesheetSearch).length > 0 || !households.length)}
-            schedule={fenced || families.isError ? <p>Checking family access…</p> : <CaregiverWork notice={timesheetSearch.notice} key={identity.data + ":" + fenceGeneration} user={identity.data} households={households} drafts={reviewDrafts} refreshCalendar={refreshConnected} />}
-            timesheets={<><TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} />{timesheetPanel}</>} />
-          : timesheetPanel)}
+            {tab === "timesheets" &&
+              (scheduleAgreementsEnabled ? (
+                <WorkHub
+                  key={JSON.stringify(timesheetSearch)}
+                  initial={
+                    timesheetSearch.notice !== undefined
+                      ? "schedule"
+                      : Object.keys(timesheetSearch).length
+                        ? "timesheets"
+                        : "home"
+                  }
+                  onBack={() => {
+                    if (Object.keys(timesheetSearch).length)
+                      void navigateWork({ to: "/caregiver/timesheets", search: {}, replace: true });
+                  }}
+                  scheduleCount={actionCount(scheduleNotices)}
+                  timesheetCount={actions.data ?? 0}
+                  guides={
+                    <HelpGuides
+                      variant="tile"
+                      audience={
+                        households.length && clients.some((c) => !c.archived)
+                          ? "both"
+                          : households.length
+                            ? "connected"
+                            : "independent"
+                      }
+                      timesheets={households.length > 0}
+                      calendarEditable={canAddConnectedEvent}
+                    />
+                  }
+                  schedule={
+                    fenced || families.isError ? (
+                      <p>Checking family access…</p>
+                    ) : (
+                      <CaregiverWork
+                        notice={timesheetSearch.notice}
+                        key={identity.data + ":" + fenceGeneration}
+                        user={identity.data}
+                        households={households}
+                        drafts={reviewDrafts}
+                        refreshCalendar={refreshConnected}
+                      />
+                    )
+                  }
+                  timesheets={
+                    <>
+                      <TimesheetsTutorial
+                        audience={
+                          households.length && clients.some((c) => !c.archived)
+                            ? "both"
+                            : households.length
+                              ? "connected"
+                              : "independent"
+                        }
+                      />
+                      {timesheetPanel}
+                    </>
+                  }
+                />
+              ) : (
+                timesheetPanel
+              ))}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" privateContacts={{ clients, busy, onAdd: () => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky", schedule: { frequency: "", anchor_date: "" } }), onEdit: editClient, onArchive: c => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived") }} />
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {

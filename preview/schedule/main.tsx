@@ -71,10 +71,16 @@ export function Preview() {
   return (
     <main style={{ maxWidth: 430, margin: "auto", padding: 16 }}>
       <header className="mb-3 flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Work</h1>
         <span className="text-xs text-muted-foreground">Offline preview</span>
       </header>
       <WorkHub
+        initial="schedule"
+        scheduleCount={v.status === "awaiting_caregivers" ? 1 : 0}
+        guides={
+          <p className="text-sm text-muted-foreground">
+            Help guides are outside this offline demo.
+          </p>
+        }
         timesheets={
           <p>
             Timesheets are outside this offline demo. Return to Schedule to continue your draft.

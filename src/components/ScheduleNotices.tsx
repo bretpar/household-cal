@@ -106,8 +106,7 @@ export function ScheduleCards({
                   : "Schedule published"}
               </strong>
               <span className="block truncate text-xs text-muted-foreground">
-                {household.name} · {format(parseISO(n.month + "-01"), "MMMM yyyy")} · Version{" "}
-                {n.version}
+                {household.name} · {format(parseISO(n.month + "-01"), "MMMM yyyy")}
               </span>
             </span>
             <ChevronRight className="size-4 shrink-0" />

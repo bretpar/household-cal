@@ -19,6 +19,7 @@ export function shiftMember(v: OwnerReview, id: string) {
 }
 export function ownerRows(v: OwnerReview, draft: Exceptions) {
   const ids = new Set([
+    ...v.draft.shifts.map((s) => s.id),
     ...v.ops.map((o) => o.shiftId),
     ...(v.counter?.changes ?? []).map((c) => c.id),
   ]);
@@ -28,38 +29,21 @@ export function ownerRows(v: OwnerReview, draft: Exceptions) {
     const after = v.draft.shifts.find((s) => s.id === id) ?? null;
     return {
       id,
-      before: op?.original ?? null,
+      // Counters describe edits relative to the offer, including withdrawals
+      // that have no calendar operation. Unchanged draft shifts are read-only.
+      before: delta ? delta.before : op ? (op.original ?? null) : after,
       after,
-      editable: true,
-      withdrawn: !op && !after ? delta?.before : null,
+      editable: !!op || !!delta,
     };
   });
   const rows = scheduleRows(
     { status: v.status === "published" ? "published" : "awaiting_caregivers", changes },
     draft,
   );
-  for (const c of changes) {
-    if (c.withdrawn)
-      rows.push({
-        id: c.id,
-        kind: "proposed",
-        slot: c.withdrawn,
-        editable: !draft.edits[c.id],
-        removed: true,
-      });
-    const edit = draft.edits[c.id];
-    if (c.withdrawn && edit?.kind === "change")
-      rows.push({ id: c.id, kind: "requested", slot: edit, editable: true });
-  }
   return rows.map((r) => {
-    const id = r.id.replace(/^before-/, "");
-    const original = v.ops.find((o) => o.shiftId === id)?.original?.assignment;
+    const id = r.id;
     const member =
-      r.kind === "confirmed" && original?.kind === "caregiver"
-        ? original.family_member_id
-        : draft.edits[id]?.kind === "add"
-          ? recipient(v, draft, r.slot.date)
-          : shiftMember(v, id);
+      draft.edits[id]?.kind === "add" ? recipient(v, draft, r.slot.date) : shiftMember(v, id);
     return { ...r, caption: member ? (v.names?.[member] ?? "Caregiver") : "Caregiver" };
   });
 }
