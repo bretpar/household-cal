@@ -24,7 +24,14 @@ const proposal = (s: ReviewSlot, member = mia) => ({
 const later = proposal(slot(9, "10:00", "16:00"));
 const extra = proposal(slot(12, "13:00", "17:00"));
 const draft = {
-  shifts: [later, extra, proposal(slot(16), noa), proposal(slot(23), noa), proposal(slot(25))],
+  shifts: [
+    later,
+    proposal(slot(9, "16:30", "18:45")),
+    extra,
+    proposal(slot(16), noa),
+    proposal(slot(23), noa),
+    proposal(slot(25)),
+  ],
 };
 const initial: OwnerReview = {
   role: "owner",

@@ -94,3 +94,30 @@ it("separates Work badges and opens the requested panel directly", () => {
   expect(render("schedule")).toContain("Review destination");
   expect(render("schedule")).not.toContain("Time card destination");
 });
+
+it("keeps unchanged submitted ranges neutral and edits each eligible shift by ID", () => {
+  const both = {
+    ...view,
+    changes: [...view.changes, { id: "late", before: afternoon, after: afternoon, editable: true }],
+  };
+  const draft = emptyDraft();
+  const rows = scheduleRows(both, draft);
+  expect(rows).toMatchObject([
+    { id: "early", editable: true },
+    { id: "late", kind: "confirmed", editable: true },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(ScheduleMonth, { month, rows, notes: [], onDay: () => {} }),
+  );
+  expect(html).toContain("Unchanged School pickup");
+  expect(html).toContain("text-member-sky-ink");
+  expect(html.match(/bg-member-amber/g)).toHaveLength(1);
+  draft.edits["late"] = { kind: "change", id: "late", ...afternoon, start: "14:45" };
+  draft.edits["early"] = { kind: "remove", id: "early" };
+  expect(scheduleRows(both, draft)).toMatchObject([
+    { id: "early", kind: "removed" },
+    { id: "late", kind: "modified", slot: { start: "14:45" } },
+  ]);
+  delete draft.edits["early"];
+  expect(scheduleRows(both, draft)[1]?.slot.start).toBe("14:45");
+});

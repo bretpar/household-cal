@@ -101,3 +101,35 @@ it("uses the prior offer for countered additions and shows unchanged shifts read
   expect(ownerRows(review, edits)).toHaveLength(2);
   expect(ownerRows(review, edits)[0]?.slot.start).toBe("08:30");
 });
+
+it("highlights only the counter's changes while keeping both offered shifts editable", () => {
+  const evening = { ...shift, id: uuid(), start: "16:30", end: "18:45" };
+  const offered = { shifts: [shift, evening] };
+  const review = { ...view, draft: offered, ops: planPublish(offered, []).ops };
+  const edits = emptyDraft();
+  expect(ownerRows(review, edits)).toMatchObject([
+    { id, kind: "modified", editable: true },
+    { id: evening.id, kind: "confirmed", editable: true },
+  ]);
+  expect(
+    ownerRows({ ...review, counter: { memberId: first, changes: [] } }, edits).map(
+      (row) => row.kind,
+    ),
+  ).toEqual(["confirmed", "confirmed"]);
+  edits.edits[evening.id] = {
+    kind: "change",
+    id: evening.id,
+    ...slot,
+    start: "17:15",
+    end: "19:00",
+  };
+  edits.edits[id] = { kind: "remove", id };
+  expect(ownerRows(review, edits)).toMatchObject([
+    { id, kind: "removed" },
+    { id: evening.id, kind: "modified", slot: { start: "17:15" } },
+  ]);
+  expect(ownerResponse(review, edits, uuid())).toMatchObject({
+    action: "revise",
+    draft: { shifts: [{ id: evening.id, start: "17:15", end: "19:00" }] },
+  });
+});

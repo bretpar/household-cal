@@ -27,11 +27,14 @@ export function ownerRows(v: OwnerReview, draft: Exceptions) {
     const op = v.ops.find((o) => o.shiftId === id);
     const delta = v.counter?.changes.find((c) => c.id === id);
     const after = v.draft.shifts.find((s) => s.id === id) ?? null;
+    // An unchanged entry in a counter can still be a create/update in the
+    // publication plan. Only consult that plan for the initial comparison.
+    let before: ReviewSlot | null = after;
+    if (delta) before = delta.before;
+    else if (!v.counter && op) before = op.original ?? null;
     return {
       id,
-      // Counters describe edits relative to the offer, including withdrawals
-      // that have no calendar operation. Unchanged draft shifts are read-only.
-      before: delta ? delta.before : op ? (op.original ?? null) : after,
+      before,
       after,
       editable: !!op || !!delta,
     };

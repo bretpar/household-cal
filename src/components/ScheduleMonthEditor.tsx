@@ -11,12 +11,16 @@ import type { DayRow, Exceptions } from "@/lib/schedule-review-mobile";
 import { shortShiftTime } from "@/lib/schedule-review-mobile";
 
 const tones = {
-  confirmed: "bg-member-teal text-member-teal-ink",
+  confirmed:
+    "bg-[color-mix(in_srgb,var(--member-sky)_40%,var(--member-sky-soft))] text-member-sky-ink",
   added: "bg-member-amber text-member-amber-ink",
   modified: "bg-member-amber text-member-amber-ink",
   removed: "bg-member-coral text-member-coral-ink line-through",
 };
 const labels = { confirmed: "Confirmed", added: "Added", modified: "Modified", removed: "Removed" };
+function shiftLabel(row: DayRow) {
+  return row.kind === "confirmed" && row.offered ? "Unchanged" : labels[row.kind];
+}
 
 // The shell's mobile navigation floats above the safe area. Keep the action
 // in flow at the end of short reviews and pinned above that bar on long ones.
@@ -36,6 +40,7 @@ function fullRange(slot: DayRow["slot"]) {
 
 function ShiftRange({ row }: { row: DayRow }) {
   const { slot, kind } = row;
+  const overnight = "endDate" in slot && slot.endDate !== slot.date;
   return (
     <span
       className={cn(
@@ -43,14 +48,20 @@ function ShiftRange({ row }: { row: DayRow }) {
         tones[kind],
       )}
     >
-      {kind === "added" && <span>+</span>}
       {"allDay" in slot && slot.allDay ? (
         "All day"
       ) : (
         <>
-          <span>{shortShiftTime(slot.start)}</span>
-          <span>–{shortShiftTime(slot.end)}</span>
-          {"endDate" in slot && slot.endDate !== slot.date && <span>+1</span>}
+          <span className="whitespace-nowrap">
+            {kind === "added" && <span>+</span>}
+            {shortShiftTime(slot.start)}
+            {overnight && "–"}
+          </span>
+          <span className="whitespace-nowrap">
+            {!overnight && "–"}
+            {shortShiftTime(slot.end)}
+            {overnight && <sup>+1</sup>}
+          </span>
         </>
       )}
     </span>
@@ -88,7 +99,7 @@ export function ScheduleMonth({
               aria-label={[
                 format(day, "EEEE, MMMM d"),
                 ...entries.map((r) =>
-                  [labels[r.kind], r.caption, r.slot.title, fullRange(r.slot)]
+                  [shiftLabel(r), r.caption, r.slot.title, fullRange(r.slot)]
                     .filter(Boolean)
                     .join(" "),
                 ),
@@ -130,7 +141,10 @@ export function ScheduleDaySheet({
   canEdit: boolean;
   recipientPicker?: React.ReactNode;
 }) {
-  const day = rows.filter((r) => r.slot.date === date);
+  // Keep the active inputs in submitted order even when edited times cross.
+  const day = rows
+    .filter((r) => r.slot.date === date)
+    .sort((a, b) => (a.offered ?? a.slot).start.localeCompare((b.offered ?? b.slot).start));
   const edits = { ...draft.edits };
   function setTime(row: DayRow, field: "start" | "end", value: string) {
     const { id, slot } = row;
@@ -169,16 +183,22 @@ export function ScheduleDaySheet({
           {canEdit ? "Changes stay in your draft until you send them." : "Schedule details"}
         </SheetDescription>
         <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-0.5 py-1">
-          {day.map((row) => {
+          {day.map((row, index) => {
             const { id, slot, kind } = row;
             const removed = kind === "removed";
             const edit = canEdit && row.editable;
             return (
-              <div key={id} className="space-y-2 border-t border-border-soft pt-2">
-                <strong className="block break-words text-sm">
+              <div
+                key={id}
+                role="group"
+                aria-labelledby={id + "-shift"}
+                className="space-y-2 border-t border-border-soft pt-2"
+              >
+                <strong id={id + "-shift"} className="block break-words text-sm">
+                  {day.length > 1 && <span>Shift {index + 1} · </span>}
                   {row.caption && <span className="text-primary">{row.caption} · </span>}
                   {slot.title}
-                  <span className="sr-only"> {labels[kind]}</span>
+                  <span className="sr-only"> {shiftLabel(row)}</span>
                 </strong>
                 {edit && !removed ? (
                   <div className="grid grid-cols-2 gap-2 max-[350px]:[&_svg]:hidden">

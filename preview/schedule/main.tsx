@@ -37,6 +37,7 @@ const sample: CaregiverReview = {
   })),
   changes: [
     { id: crypto.randomUUID(), before: slot(9), after: slot(9, "09:00", "16:00"), editable: true },
+    { id: crypto.randomUUID(), before: null, after: slot(9, "16:30", "18:45"), editable: true },
     { id: crypto.randomUUID(), before: slot(18), after: null, editable: true },
     ...[12, 19, 23, 25, 26].map((day) => ({
       id: crypto.randomUUID(),

@@ -107,16 +107,13 @@ export function scheduleRows(
     const edit = draft.edits[id];
     const slot = edit?.kind === "change" ? edit : (after ?? before);
     if (!slot) continue;
-    const kind =
-      edit?.kind === "remove" || (!after && !edit)
-        ? "removed"
-        : edit
-          ? "modified"
-          : !before
-            ? "added"
-            : sameReviewSlot(before, slot)
-              ? "confirmed"
-              : "modified";
+    // Compare an unsent edit with the shift that was offered. Otherwise
+    // compare the two sides supplied for the current review.
+    const baseline = edit ? after : before;
+    let kind: DayRow["kind"] = "confirmed";
+    if (edit?.kind === "remove" || (!after && !edit)) kind = "removed";
+    else if (!baseline) kind = "added";
+    else if (!sameReviewSlot(baseline, slot)) kind = "modified";
     rows.push({ id, slot, kind, editable, ...(after ? { offered: after } : {}) });
   }
   if (!published)
