@@ -1,3 +1,6 @@
+import {scheduleAgreementsEnabled} from "@/lib/schedule-agreement-gate";
+import {OwnerSchedules} from "@/components/OwnerSchedules";
+import {getVerifiedMembership} from "@/lib/auth-guard";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { TimesheetsTutorial } from "@/components/TimesheetsTutorial";
 import { ScheduleBuilderDesktopNotice } from "@/components/ScheduleBuilderDesktopNotice";
@@ -43,9 +46,9 @@ export const Route = createFileRoute("/_authenticated/activities")({
   }),
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: "timesheets" | "recurring" | "caregivers"; timesheet?: string } => ({
-    ...(search["tab"] === "timesheets" || search["tab"] === "recurring" || search["tab"] === "caregivers"
-      ? { tab: search["tab"] as "timesheets" | "recurring" | "caregivers" }
+  ): { tab?: "timesheets" | "recurring" | "caregivers" | "reviews"; timesheet?: string } => ({
+    ...(search["tab"] === "timesheets" || search["tab"] === "recurring" || search["tab"] === "caregivers" || (scheduleAgreementsEnabled && search["tab"] === "reviews")
+      ? { tab: search["tab"] as "timesheets" | "recurring" | "caregivers" | "reviews" }
       : {}),
     ...(typeof search["timesheet"] === "string" ? { timesheet: search["timesheet"] } : {}),
   }),
@@ -75,8 +78,8 @@ function ActivitiesPage() {
   const showTimesheets = isOwner && hasFeature("timesheets", { familyId: family?.id }) && (ts.active || ts.history);
   const historyOnly = showTimesheets && !ts.active;
   const pending = usePendingTimesheetCount(showTimesheets && ts.active);
-  type Tab = "hub" | "timesheets" | "recurring" | "caregivers";
-  const tab: Tab = isOwner && search.tab === "caregivers"
+  type Tab = "hub" | "timesheets" | "recurring" | "caregivers" | "reviews";
+  const tab: Tab = scheduleAgreementsEnabled && isOwner && search.tab==="reviews" ? "reviews" : isOwner && search.tab === "caregivers"
     ? "caregivers"
     : showTimesheets && (search.tab === "timesheets" || search.timesheet)
       ? "timesheets"
@@ -101,9 +104,9 @@ function ActivitiesPage() {
           ) : null}
           <div>
             <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
-              {tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : tab === "caregivers" ? "Caregivers" : "Activities"}
+              {tab==="reviews"?"Schedule reviews":tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : tab === "caregivers" ? "Caregivers" : "Activities"}
               {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
-              {canEdit && tab !== "timesheets" && tab !== "caregivers" && <Popover>
+              {canEdit && tab !== "reviews" && tab !== "timesheets" && tab !== "caregivers" && <Popover>
                 <PopoverTrigger aria-label={tab === "recurring" ? "About Recurring Activities" : "About the Schedule Builder"} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary lg:hidden">
                   <Info className="h-4 w-4" aria-hidden />
                 </PopoverTrigger>
@@ -113,7 +116,7 @@ function ActivitiesPage() {
                 </PopoverContent>
               </Popover>}
             </h1>
-            {tab !== "timesheets" && <p className="mt-1 text-sm text-muted-foreground">
+            {tab !== "timesheets" && tab!=="reviews" && <p className="mt-1 text-sm text-muted-foreground">
               {tab === "caregivers"
                   ? "People & access: profiles, permissions, calendars and timesheets."
                   : tab === "recurring"
@@ -122,7 +125,7 @@ function ActivitiesPage() {
             </p>}
           </div>
         </header>
-        {tab === "hub" ? (
+        {tab==="reviews" && family ? <OwnerSchedules key={family.id} familyId={family.id} user={getVerifiedMembership()?.userId??""}/> : tab === "hub" ? (
           <div className="space-y-5">
             {showTimesheets && <Button
               type="button"
@@ -163,6 +166,9 @@ function ActivitiesPage() {
                     <span className="block text-xs text-muted-foreground">Manage schedules</span>
                   </span>
                 </Button>
+                {scheduleAgreementsEnabled && isOwner && <Button variant="ghost" onClick={()=>goto("reviews")} className="flex h-auto min-h-28 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
+                  <ClipboardCheck className="size-5"/><span className="font-bold">Schedule reviews</span><span className="text-xs text-muted-foreground">Changes and approvals</span>
+                </Button>}
                 {canBuildSchedule(role) && <ScheduleBuilderDesktopNotice desktop={desktop} />}
                 {isOwner && <Button type="button" variant="ghost" onClick={() => goto("caregivers")}
                   className="flex h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">

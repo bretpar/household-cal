@@ -2,6 +2,8 @@ import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 const mocks = vi.hoisted(() => ({
   auth: {},
+  ownerAgreementScopes: vi.fn(),
+  saveReviewDraft: vi.fn(),
   readAgreement: vi.fn(),
   submitAgreement: vi.fn(),
   listCaregiverAgreements: vi.fn(),
@@ -26,6 +28,8 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 import {
   listWorkSchedules,
+  listOwnerSchedules,
+  saveScheduleResponseDraft,
   getScheduleAgreement,
   respondToSchedule,
   retrySchedulePublication,
@@ -65,4 +69,20 @@ it("rejects forged identity and approvals before dispatch", async () => {
     }),
   ).rejects.toThrow();
   expect(mocks.submitAgreement).not.toHaveBeenCalled();
+});
+
+it("uses the authenticated owner and scopes recovery without accepting caller-supplied identities", async () => {
+  const input = { ...scope, version: 1, revision: 0, draft: { edits: {}, comments: {} } };
+  await invoke(listOwnerSchedules, { familyId: scope.familyId });
+  await invoke(saveScheduleResponseDraft, input);
+  expect(mocks.ownerAgreementScopes).toHaveBeenCalledWith(
+    context.supabase,
+    context.userId,
+    scope.familyId,
+  );
+  expect(mocks.saveReviewDraft).toHaveBeenCalledWith(context.supabase, context.userId, input);
+  await expect(
+    invoke(saveScheduleResponseDraft, { ...input, actorId: randomUUID() }),
+  ).rejects.toThrow();
+  expect(mocks.saveReviewDraft).toHaveBeenCalledTimes(1);
 });

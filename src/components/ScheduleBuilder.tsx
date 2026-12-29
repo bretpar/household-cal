@@ -421,7 +421,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         if (next.shifts.some(x => x.id === shift.id)) modify(next); else setMessage("That shift is already in the draft or on the calendar."); }}
       onDraft={(kind, value) => modify(kind === "ignore" ? ignoreSuggestion(draftRef.current, value) : setNoCare(draftRef.current, value, kind === "noCare"))}
       onSettingsSaved={async () => { await reload(); }} />}
-    {reviewOpen && <ScheduleReviewDialog familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onResolve={id => {
+    {reviewOpen && <ScheduleReviewDialog owner={role==="owner"} familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onResolve={id => {
         setReviewOpen(false);
         const shift = draftRef.current.shifts.find(s => s.id === id);
         if (shift) {

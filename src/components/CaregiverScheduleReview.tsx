@@ -11,6 +11,7 @@ import {
   range,
   statuses,
   type Response,
+  type PersistDraft,
 } from "@/lib/schedule-review-mobile";
 import { Button } from "./ui/button";
 import { ScheduleMonth, ScheduleDaySheet } from "./ScheduleMonthEditor";
@@ -53,11 +54,13 @@ export function CaregiverScheduleReview({
   view,
   drafts,
   onSend,
+  saveDraft,
   refresh,
 }: {
   user: string;
   view: CaregiverReview;
   drafts: ReviewDrafts;
+  saveDraft?: PersistDraft;
   onSend: (cmd: Response) => Promise<void>;
   refresh: () => void;
 }) {
@@ -66,8 +69,8 @@ export function CaregiverScheduleReview({
   const key = sessionKey(user, view);
   const session = useSyncExternalStore(
     drafts.subscribe,
-    () => drafts.get(key),
-    () => drafts.get(key),
+    () => drafts.get(key, view.recovery),
+    () => drafts.get(key, view.recovery),
   );
   const active = editable(view) && !session.completed;
   const draft = active ? session.draft : emptyDraft();
@@ -122,6 +125,7 @@ export function CaregiverScheduleReview({
       />
       {active && (
         <div className="space-y-2">
+          <DraftStatus sync={session.sync} />
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
@@ -129,7 +133,9 @@ export function CaregiverScheduleReview({
           )}
           <Button
             className="h-12 w-full rounded-xl text-base font-bold"
-            disabled={session.pending || !!day}
+            disabled={
+              session.pending || !!day || session.sync === "saving" || session.sync === "conflict"
+            }
             onClick={send}
           >
             {changed ? <Send /> : <Check />}
@@ -178,11 +184,30 @@ export function CaregiverScheduleReview({
           change={(d) => {
             setError("");
             drafts.edit(key, d);
+            if (saveDraft) void drafts.persist(key, view, saveDraft);
           }}
           close={() => setDay("")}
           canEdit={active && !session.pending}
         />
       )}
     </section>
+  );
+}
+
+export function DraftStatus({ sync }: { sync: string | undefined }) {
+  if (!sync) return null;
+  return (
+    <p
+      role="status"
+      className={cn("text-xs", sync === "conflict" ? "text-destructive" : "text-muted-foreground")}
+    >
+      {sync === "conflict"
+        ? "Draft not saved. Copy your changes and reload to check for a newer draft."
+        : sync === "saving"
+          ? "Saving your private draft…"
+          : sync === "restored"
+            ? "Private draft restored."
+            : "Private draft saved."}
+    </p>
   );
 }

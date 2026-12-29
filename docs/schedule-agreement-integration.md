@@ -20,16 +20,29 @@ All calls take `{ data }` and obtain the user and database from
 - `respondToSchedule` takes an agreement command. The caregiver panel emits
   only accept or counter. No direct publish call follows acceptance.
 - `retrySchedulePublication` takes a scope and version. Only the original
-  owner may retry. There is no owner review screen in this release.
+  owner may retry.
+- `listOwnerSchedules` takes `{familyId}` and lists reviews initiated by this
+  owner. Activities → Schedule reviews shows the latest caregiver changes,
+  day comments, and approvals. Accept sends the unchanged version. Editing
+  creates a new offer that requires fresh caregiver approvals. The member
+  picker sets the recipient of additions and the comment for that day.
+- `saveScheduleResponseDraft` saves private exceptions with the agreement
+  scope, version and prior private revision. `getScheduleAgreement` returns
+  recovery data only for the signed-in participant whose turn it is.
 
-Drafts live in the persistent workspace, isolated by user, permission generation,
-family, month, agreement and version. They survive tab changes. A reload,
-sign-out or permission reset clears them. An uncertain retry reuses the same
-request ID until the draft changes.
+Unsent edits stay in memory while saving. Wait for **Private draft saved**
+before closing the app. The server stores acknowledged edits by account,
+household, month, agreement and version. No plaintext device cache is used.
+A response carries `recoveryRevision` (zero without a saved draft), so stale
+tabs cannot discard newer edits. Submitting clears that actor's draft.
+A new version invalidates all older drafts. A failed save blocks submission
+until reload. Reopening requires current membership and a matching roster.
 
 ## Offline preview
 
-Run `node preview/schedule/build.mjs` and open `dist/schedule-preview.html`.
+Run `node preview/schedule/build.mjs` and open `dist/owner-review.html`
+or `dist/schedule-preview.html`. The owner fixture offers one- and two-caregiver
+cases. Neither preview connects to the private recovery store.
 The standalone fixture uses the real review components and fictional data.
 It simulates responses and uses a placeholder for Timesheets. It has no backend
 connection or feature override. February 9 has a time change and a comment,
@@ -45,7 +58,9 @@ February 18 has a removal, and empty days support additions.
 - `submitAgreement(db, userId, command)` returns `AgreementReceipt`. Send scope
   and a fresh UUID `requestId` for each intent. Reuse the identical command
   after an uncertain response. Reload after a stale response or replay.
-- `propose` uses a new agreement UUID, saved `draftId`, `draftRevision` and
+- Desktop Send for Review uses the same readiness checks as direct publishing.
+  `propose` reuses the server-issued `previewId` for the agreement and request
+  IDs and checks its owner, plan and event versions. Include `draftId`, `draftRevision` and
   addressed day comments. Subsequent commands require the displayed `version`.
 - `counter` sends caregiver edits (add, change or remove) and day comments.
   Only edit rows marked editable. `revise` sends the owner's replacement

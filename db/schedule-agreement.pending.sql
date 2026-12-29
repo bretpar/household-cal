@@ -17,6 +17,20 @@ ALTER TABLE public.schedule_agreement_log ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.schedule_agreement_log FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.schedule_agreement_log TO service_role;
 
+-- A retry from a reopened desktop preview cannot create a second review.
+CREATE UNIQUE INDEX schedule_agreement_origin ON public.schedule_agreement_log
+  (family_id,month,(state->>'draftId'),(state->>'draftRevision')) WHERE seq=1;
+
+CREATE TABLE public.schedule_review_drafts(
+  family_id uuid NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,
+  month date NOT NULL,agreement_id uuid NOT NULL,version integer NOT NULL,
+  actor_id uuid NOT NULL,revision integer NOT NULL,content jsonb NOT NULL,
+  PRIMARY KEY(family_id,month,agreement_id,version,actor_id)
+);
+ALTER TABLE public.schedule_review_drafts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.schedule_review_drafts FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON public.schedule_review_drafts TO service_role;
+
 -- The final append is also the durable enqueue. Only the service worker may claim it.
 CREATE TABLE public.schedule_agreement_publications (
   family_id uuid NOT NULL, month date NOT NULL, agreement_id uuid NOT NULL, seq integer NOT NULL,
@@ -111,6 +125,12 @@ BEGIN
        (_request->>'familyId',_request->>'month',_request->>'agreementId')
   THEN RAISE EXCEPTION 'Stale agreement'; END IF;
 
+  -- A second device may have saved a private edit without changing the
+  -- negotiated version. A stale response must not silently erase that edit.
+  IF coalesce((_request->>'recoveryRevision')::integer,0) IS DISTINCT FROM
+    coalesce((SELECT revision FROM public.schedule_review_drafts WHERE family_id=fam
+      AND month=mon AND agreement_id=aid AND actor_id=_actor AND version=(_request->>'version')::integer),0)
+    THEN RAISE EXCEPTION 'Private draft changed'; END IF;
   IF _request->>'action'='accept' THEN
     -- A response can add exactly the authenticated participant's approval.
     IF (head.state - 'accepted' - 'status') IS DISTINCT FROM (_state - 'accepted' - 'status')
@@ -129,6 +149,8 @@ BEGIN
   PERFORM public.check_schedule_agreement(fam,mon,_actor,_state);
   INSERT INTO public.schedule_agreement_log(family_id,month,agreement_id,seq,actor_id,request_id,request,state)
     VALUES(fam,mon,aid,_expected+1,_actor,rid,_request,_state);
+  DELETE FROM public.schedule_review_drafts WHERE family_id=fam AND month=mon AND agreement_id=aid
+    AND (actor_id=_actor OR version<>(_state->>'version')::integer OR _state->>'status'='agreed');
   IF _state->>'status'='agreed' THEN
     IF _request->>'action' IS DISTINCT FROM 'accept'
       OR jsonb_array_length(_state->'required')=0
@@ -283,4 +305,41 @@ RETURNS TABLE(month date,agreement_id uuid) LANGUAGE sql STABLE SECURITY DEFINER
 $$;
 REVOKE ALL ON FUNCTION public.caregiver_agreement_scopes(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.caregiver_agreement_scopes(uuid,uuid) TO service_role;
+CREATE FUNCTION public.save_schedule_review_draft(_actor uuid,_input jsonb)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE
+  fam uuid:=(_input->>'familyId')::uuid;
+  mon date:=((_input->>'month')||'-01')::date;
+  aid uuid:=(_input->>'agreementId')::uuid;
+  ver integer:=(_input->>'version')::integer;
+  expected integer:=(_input->>'revision')::integer;
+  snap jsonb;
+  member text;
+  saved integer;
+BEGIN
+  PERFORM public.lock_timesheet_household(fam);
+  SELECT state INTO STRICT snap FROM public.schedule_agreement_log WHERE family_id=fam
+    AND month=mon AND agreement_id=aid ORDER BY seq DESC LIMIT 1;
+  IF (snap->>'version')::integer IS DISTINCT FROM ver THEN RAISE EXCEPTION 'Stale agreement'; END IF;
+  PERFORM public.check_schedule_agreement(fam,mon,_actor,snap);
+  IF _actor=(snap->>'ownerId')::uuid THEN
+    IF snap->>'status'<>'awaiting_owner' THEN RAISE EXCEPTION 'Not awaiting owner'; END IF;
+  ELSE
+    SELECT key INTO STRICT member FROM jsonb_each_text(snap->'roster') WHERE value::uuid=_actor;
+    IF snap->>'status'<>'awaiting_caregivers' OR (snap->'accepted') ? member
+      THEN RAISE EXCEPTION 'Not awaiting caregiver'; END IF;
+  END IF;
+  IF expected=0 THEN
+    INSERT INTO public.schedule_review_drafts VALUES(fam,mon,aid,ver,_actor,1,_input->'draft')
+      ON CONFLICT DO NOTHING RETURNING revision INTO saved;
+  ELSE
+    UPDATE public.schedule_review_drafts SET content=_input->'draft',revision=revision+1
+      WHERE family_id=fam AND month=mon AND agreement_id=aid AND version=ver
+        AND actor_id=_actor AND revision=expected RETURNING revision INTO saved;
+  END IF;
+  IF saved IS NULL THEN RAISE EXCEPTION 'Draft changed'; END IF;
+  RETURN saved;
+END $$;
+REVOKE ALL ON FUNCTION public.save_schedule_review_draft(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.save_schedule_review_draft(uuid,jsonb) TO service_role;
 COMMIT;

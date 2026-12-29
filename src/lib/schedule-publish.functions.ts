@@ -51,7 +51,7 @@ export const planSchedulePublish = createServerFn({ method: "GET" })
         created_by: context.userId, plan: JSON.parse(JSON.stringify(plan)), event_versions: eventVersions })
       .select("id").single();
     if (error || !preview) throw new Error("The publish preview could not be recorded. Try again.");
-    return { revision: draft.revision, plan, eventVersions, previewId: preview.id };
+    return { draftId: draft.id, revision: draft.revision, plan, eventVersions, previewId: preview.id };
   });
 
 /** Whether the verified Owner may publish for this household (QA gate). */

@@ -130,3 +130,36 @@ it("rejects a second removal for a shift the family already proposed removing", 
   draft.edits[id] = { kind: "change", id, ...slot };
   expect(responseFor(removed, draft, randomUUID()).action).toBe("counter");
 });
+
+it("serializes private saves, restores after remount, and blocks conflicts", async () => {
+  const store = new ReviewDrafts(),
+    key = sessionKey("me", view);
+  const one = { edits: {}, comments: { [date]: "1" } },
+    two = { edits: {}, comments: { [date]: "12" } };
+  store.edit(key, one);
+  const save = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+  const writing = store.persist(key, view, save);
+  store.edit(key, two);
+  await store.persist(key, view, save);
+  await writing;
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save.mock.calls[1]?.[0]).toMatchObject({
+    revision: 1,
+    draft: two,
+    version: view.version,
+    familyId: view.familyId,
+  });
+  const restored = new ReviewDrafts();
+  expect(restored.get(key, { revision: 2, draft: two })).toMatchObject({
+    draft: two,
+    sync: "restored",
+  });
+  restored.edit(key, one);
+  await restored.persist(key, view, async () => {
+    throw Error("Conflict");
+  });
+  expect(restored.get(key).sync).toBe("conflict");
+  const submit = vi.fn();
+  await restored.send(key, view, submit);
+  expect(submit).not.toHaveBeenCalled();
+});

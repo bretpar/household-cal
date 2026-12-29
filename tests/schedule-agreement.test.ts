@@ -58,6 +58,7 @@ const second = {
 const saved = { shifts: [first, second] };
 const propose = {
   action: "propose",
+  previewId: uuid(),
   draftId: uuid(),
   draftRevision: 3,
   comments: [{ date, text: "Private note", memberId: b.memberId }],
@@ -458,6 +459,128 @@ it("publishes the counterproposal removal only after owner and second caregiver 
     expect(await scalar("select content->'removals' v from babysitter_schedule_drafts")).toEqual(
       [],
     );
+  } finally {
+    await db.close();
+  }
+});
+
+it("recovers only private actor drafts and fences stale writes, approvals, version changes and direct clients", async () => {
+  const { db, append, req, s, count, scalar } = await fixture();
+  try {
+    await append(owner, 0, req, s);
+    const save = (actor: Actor, version: number, text: string, revision = 0, other = {}) =>
+      scalar("select save_schedule_review_draft($1,$2) v", [
+        actor.userId,
+        JSON.stringify({
+          ...scope,
+          version,
+          revision,
+          draft: { comments: { [date]: text }, edits: {} },
+          ...other,
+        }),
+      ]);
+    const read = (actor: Actor, version: number) =>
+      scalar(
+        "select content v from schedule_review_drafts where actor_id=$1 and family_id=$2 and month=$3 and agreement_id=$4 and version=$5",
+        [actor.userId, scope.familyId, month + "-01", scope.agreementId, version],
+      );
+    await expect(save(owner, 1, "no")).rejects.toThrow();
+    await expect(save({ ...a, userId: uuid() }, 1, "no")).rejects.toThrow();
+    await expect(save(a, 1, "no", 0, { familyId: uuid() })).rejects.toThrow();
+    await expect(save(a, 1, "no", 0, { agreementId: uuid() })).rejects.toThrow();
+    expect(await save(a, 1, "only A")).toBe(1);
+    expect(await save(b, 1, "only B")).toBe(1);
+    expect(await save(a, 1, "only A updated", 1)).toBe(2);
+    await expect(save(a, 1, "stale", 1)).rejects.toThrow("Draft changed");
+    expect(await read(a, 1)).toMatchObject({ comments: { [date]: "only A updated" } });
+    expect(await read(b, 1)).toMatchObject({ comments: { [date]: "only B" } });
+    const approved = await act(s, b, accept);
+    await expect(append(b, 1, command(accept), approved)).rejects.toThrow("Private draft changed");
+    await append(b, 1, command({ ...accept, recoveryRevision: 1 }), approved);
+    expect(await count("schedule_review_drafts")).toBe(1);
+    await expect(save(b, 1, "no")).rejects.toThrow();
+    const v2 = await act(approved, a, counter);
+    await append(a, 2, command({ ...counter, recoveryRevision: 2 }), v2);
+    expect(await count("schedule_review_drafts")).toBe(0);
+    await expect(save(a, 1, "late")).rejects.toThrow("Stale agreement");
+    expect(await save(owner, 2, "owner only")).toBe(1);
+    expect(await read(owner, 2)).toMatchObject({ comments: { [date]: "owner only" } });
+    await db.exec("set role authenticated");
+    await expect(db.query("select * from schedule_review_drafts")).rejects.toThrow(
+      "permission denied",
+    );
+    await expect(save(owner, 2, "forged", 1)).rejects.toThrow("permission denied");
+    await db.exec("reset role");
+    await append(
+      owner,
+      3,
+      command({ ...accept, version: 2, recoveryRevision: 1 }),
+      await act(v2, owner, { ...accept, version: 2 }),
+    );
+    expect(await count("schedule_review_drafts")).toBe(0);
+  } finally {
+    await db.close();
+  }
+});
+
+it("owner sees exact changes from the last offer, including a withdrawn addition and a caregiver note", async () => {
+  const s = await open();
+  const v2 = await act(s, b, {
+    ...counter,
+    edits: [
+      { kind: "remove", id: second.id },
+      { kind: "add", date, start: "16:00", end: "17:00", title: "Evening" },
+    ],
+  });
+  expect(review(v2, owner)).toMatchObject({
+    counter: {
+      memberId: b.memberId,
+      changes: [
+        { before: { title: "Private B" }, after: null },
+        { before: null, after: { title: "Evening" } },
+      ],
+    },
+  });
+  expect(review(v2, a)).not.toHaveProperty("counter");
+  expect(v2.comments.at(-1)).toMatchObject({ author: "caregiver", memberId: b.memberId });
+  const v3 = await act(v2, owner, {
+    action: "revise",
+    version: 2,
+    comments: [{ memberId: b.memberId, date, text: "Could you start earlier?" }],
+  });
+  expect(v3.counter).toBeUndefined();
+  expect(v3.accepted).toEqual([]);
+});
+
+it("final owner acceptance runs the existing protected publisher once for the countered time", async () => {
+  const { db, append, store, count, scalar } = await fixture();
+  try {
+    const request = command({ ...propose, comments: [] });
+    const one = await act(null, owner, { ...propose, comments: [] }, (id) =>
+      plan(id, { shifts: [first] }),
+    );
+    await append(owner, 0, request, one);
+    const change = {
+      ...counter,
+      edits: [
+        { kind: "change", id: first.id, date, start: "08:00", end: "12:00", title: "Morning" },
+      ],
+    };
+    const v2 = await act(one, a, change);
+    await append(a, 1, command(change), v2);
+    expect(v2.counter?.changes[0]).toMatchObject({
+      before: { start: "09:00" },
+      after: { start: "08:00" },
+    });
+    expect(await count("schedule_agreement_publications")).toBe(0);
+    const response = { ...accept, version: 2 };
+    await append(owner, 2, command(response), await act(v2, owner, response));
+    expect(await publishFinalAgreement(scope, store)).toEqual("published");
+    expect(await publishFinalAgreement(scope, store)).toEqual("published");
+    expect(
+      await scalar("select extract(hour from start_at at time zone 'UTC')::int v from events"),
+    ).toBe(8);
+    expect(await count("babysitter_schedule_publish_runs")).toBe(1);
   } finally {
     await db.close();
   }

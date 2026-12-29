@@ -8,7 +8,10 @@ export const agreementScope = z.strictObject({
   agreementId: z.uuid(),
 });
 const request = agreementScope.extend({ requestId: z.uuid() });
-const revision = request.extend({ version: z.int().positive() });
+const revision = request.extend({
+  version: z.int().positive(),
+  recoveryRevision: z.int().nonnegative().optional(),
+});
 const comment = z.strictObject({ date: z.iso.date(), text: z.string().trim().min(1).max(1000) });
 const addressed = comment.extend({ memberId: z.uuid() });
 const slot = z.strictObject({
@@ -23,10 +26,25 @@ const edit = z.discriminatedUnion("kind", [
   slot.extend({ kind: z.literal("change"), id: z.uuid() }),
   z.strictObject({ kind: z.literal("remove"), id: z.uuid() }),
 ]);
+// Recovery stores only editable exceptions, never an identity, plan or approval.
+export const exceptionSchema = z.strictObject({
+  edits: z.record(z.uuid(), edit),
+  comments: z.record(z.iso.date(), z.string().max(1000)),
+  recipients: z.record(z.string().max(36), z.uuid()).optional(),
+});
+export const recoveryInput = agreementScope.extend({
+  version: z.int().positive(),
+  revision: z.int().nonnegative(),
+  draft: exceptionSchema,
+});
+export type RecoveryInput = z.infer<typeof recoveryInput>;
+export type Recovery = Pick<RecoveryInput, "revision" | "draft">;
+
 export const agreementCommand = z.discriminatedUnion("action", [
   request.extend({
     action: z.literal("propose"),
     draftId: z.uuid(),
+    previewId: z.uuid(),
     draftRevision: z.int().positive(),
     comments: z.array(addressed).max(100),
   }),
@@ -58,6 +76,7 @@ export type DayComment = z.infer<typeof comment> & {
 export type ReviewSlot = z.infer<typeof slot>;
 export type CaregiverReview = AgreementReceipt & {
   role: "caregiver";
+  recovery?: Recovery;
   timeZone: string;
   accepted: boolean;
   confirmed?: (ReviewSlot & { endDate: string; allDay: boolean })[];
@@ -66,6 +85,12 @@ export type CaregiverReview = AgreementReceipt & {
 };
 export type OwnerReview = AgreementReceipt & {
   role: "owner";
+  recovery?: Recovery;
+  names?: Record<string, string>;
+  counter?: {
+    memberId: string;
+    changes: { id: string; before: ReviewSlot | null; after: ReviewSlot | null }[];
+  };
   timeZone: string;
   draft: ScheduleDraft;
   ops: PublishPlanOp[];

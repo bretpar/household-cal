@@ -92,6 +92,7 @@ export function ScheduleDaySheet({
   change,
   close,
   canEdit,
+  recipientPicker,
 }: {
   date: string;
   rows: DayRow[];
@@ -100,6 +101,7 @@ export function ScheduleDaySheet({
   change: (draft: Exceptions) => void;
   close: () => void;
   canEdit: boolean;
+  recipientPicker?: React.ReactNode;
 }) {
   const day = rows.filter((r) => r.slot.date === date);
   const edits = { ...draft.edits };
@@ -150,7 +152,10 @@ export function ScheduleDaySheet({
           return (
             <div key={kind + id} className="space-y-2 rounded-xl border bg-card p-3">
               <div className="flex items-center justify-between gap-2">
-                <strong className="min-w-0 break-words text-sm">{slot.title}</strong>
+                <strong className="min-w-0 break-words text-sm">
+                  {row.caption && <span className="block text-xs text-primary">{row.caption}</span>}
+                  {slot.title}
+                </strong>
                 <span className={cn("rounded-md px-2 py-1 text-xs font-bold", tones[kind])}>
                   {labels[kind]}
                   {removed ? " removal" : ""}
@@ -213,6 +218,7 @@ export function ScheduleDaySheet({
             </div>
           );
         })}
+        {canEdit && recipientPicker}
         {!day.length && <p className="text-sm text-muted-foreground">No shifts on this day.</p>}
         {canEdit && (
           <Button

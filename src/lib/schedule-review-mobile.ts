@@ -1,5 +1,8 @@
 import type {
   AgreementCommand,
+  OwnerReview,
+  Recovery,
+  RecoveryInput,
   AgreementStatus,
   CaregiverCounter,
   CaregiverReview,
@@ -7,10 +10,13 @@ import type {
 } from "./schedule-agreement";
 
 export type Edit = CaregiverCounter["edits"][number];
-export type Exceptions = { edits: Record<string, Edit>; comments: Record<string, string> };
+export type Exceptions = Recovery["draft"];
+export type PersistDraft = (input: RecoveryInput) => Promise<number>;
 export type Response = Extract<AgreementCommand, { action: "accept" | "counter" }>;
 export type DraftSession = {
   draft: Exceptions;
+  revision?: number;
+  sync?: "saving" | "saved" | "conflict" | "restored";
   request?: Response;
   pending?: boolean;
   completed?: boolean;
@@ -27,7 +33,7 @@ export const statuses: Record<AgreementStatus, string> = {
 export function editable(view: CaregiverReview) {
   return view.status === "awaiting_caregivers" && !view.accepted;
 }
-export function sessionKey(user: string, v: CaregiverReview) {
+export function sessionKey(user: string, v: CaregiverReview | OwnerReview) {
   return [user, v.familyId, v.month, v.agreementId, v.version].join("/");
 }
 export function responseFor(view: CaregiverReview, draft: Exceptions, requestId: string): Response {
@@ -64,9 +70,13 @@ export type DayRow = {
   slot: ReviewSlot;
   kind: "confirmed" | "proposed" | "requested";
   removed?: boolean;
+  caption?: string;
   editable: boolean;
 };
-export function scheduleRows(v: CaregiverReview, draft: Exceptions): DayRow[] {
+export function scheduleRows(
+  v: Pick<CaregiverReview, "status" | "confirmed" | "changes">,
+  draft: Exceptions,
+): DayRow[] {
   const rows: DayRow[] = [];
   const published = v.status === "published";
   const confirmed = v.confirmed ?? [];
@@ -100,7 +110,7 @@ export function scheduleRows(v: CaregiverReview, draft: Exceptions): DayRow[] {
   return rows;
 }
 
-// Lives in the verified workspace, never in persistent device storage.
+// Volatile workspace cache. Recovery is only supplied by an authenticated read.
 export class ReviewDrafts {
   family = "";
   selection = new Map<string, string>();
@@ -112,10 +122,10 @@ export class ReviewDrafts {
       this.listeners.delete(fn);
     };
   };
-  get(key: string) {
+  get(key: string, recovery?: Recovery) {
     let session = this.sessions.get(key);
     if (!session) {
-      session = { draft: emptyDraft() };
+      session = recovery ? { ...recovery, sync: "restored" } : { draft: emptyDraft() };
       this.sessions.set(key, session);
     }
     return session;
@@ -124,14 +134,53 @@ export class ReviewDrafts {
     this.sessions.set(key, session);
     this.listeners.forEach((fn) => fn());
   }
+  async persist(key: string, view: CaregiverReview | OwnerReview, save: PersistDraft) {
+    const { familyId, month, agreementId, version } = view;
+    let current = this.get(key);
+    if (current.sync === "saving" || current.sync === "conflict") return;
+    this.set(key, { ...current, sync: "saving" });
+    // Serialize writes, coalescing edits made during a save. Never overwrite
+    // another tab's revision or send after a failed compare-and-swap.
+    try {
+      for (;;) {
+        const revision = await save({
+          familyId,
+          month,
+          agreementId,
+          version,
+          draft: current.draft,
+          revision: current.revision ?? 0,
+        });
+        const latest = this.get(key);
+        const done = latest.draft === current.draft;
+        current = { ...latest, revision, sync: done ? "saved" : "saving" };
+        this.set(key, current);
+        if (done) return;
+      }
+    } catch {
+      this.set(key, { ...this.get(key), sync: "conflict" });
+    }
+  }
   edit(key: string, draft: Exceptions) {
     const old = this.get(key);
-    if (!old.pending && !old.completed) this.set(key, { draft });
+    if (!old.pending && !old.completed) {
+      const { request, ...rest } = old;
+      this.set(key, { ...rest, draft });
+    }
   }
   async send(key: string, view: CaregiverReview, submit: (command: Response) => Promise<void>) {
     const current = this.get(key);
-    if (current.pending || current.completed) return;
-    const request = current.request ?? responseFor(view, current.draft, crypto.randomUUID());
+    if (
+      current.pending ||
+      current.completed ||
+      current.sync === "saving" ||
+      current.sync === "conflict"
+    )
+      return;
+    const request = current.request ?? {
+      ...responseFor(view, current.draft, crypto.randomUUID()),
+      recoveryRevision: current.revision ?? 0,
+    };
     this.set(key, { ...current, request, pending: true });
     try {
       await submit(request);

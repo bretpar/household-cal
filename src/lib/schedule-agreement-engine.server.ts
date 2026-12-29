@@ -66,6 +66,7 @@ export function review(s: State, actor: Actor): OwnerReview | CaregiverReview {
       timeZone,
       draft,
       ops: s.ops,
+      ...(s.counter ? { counter: s.counter } : {}),
       draftId,
       draftRevision,
       required,
@@ -232,6 +233,20 @@ export async function transition(
     accepted: accepting ? [...(previous?.accepted ?? [])] : [],
     comments: [...(previous?.comments ?? [])],
   };
+  // Compare to the previous offer, not the live calendar. Dropping an
+  // unpublished addition must also appear as a removal for the owner.
+  if (cmd.action === "counter" && previous && id) {
+    const before = new Map(previous.draft.shifts.map((s) => [s.id, slot(s)]));
+    const after = new Map(draft.shifts.map((s) => [s.id, slot(s)]));
+    state.counter = {
+      memberId: id,
+      changes: [...new Set([...before.keys(), ...after.keys()])].flatMap((key) => {
+        const old = before.get(key) ?? null,
+          next = after.get(key) ?? null;
+        return canonical(old) === canonical(next) ? [] : [{ id: key, before: old, after: next }];
+      }),
+    };
+  } else if (accepting && previous?.counter) state.counter = previous.counter;
   // Keep prior participants through withdrawals, including the last proposed addition.
   for (const op of state.ops) {
     const { from, to } = sides(state, op);

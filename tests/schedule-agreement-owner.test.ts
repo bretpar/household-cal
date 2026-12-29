@@ -1,0 +1,90 @@
+import { expect, it, vi } from "vitest";
+import { randomUUID as uuid } from "node:crypto";
+import { ownerResponse, ownerRows, outstanding } from "@/lib/schedule-owner-review";
+import { ownerAgreementScopes, saveReviewDraft } from "@/lib/schedule-agreement.server";
+import { emptyDraft } from "@/lib/schedule-review-mobile";
+import { agreementCommand, type OwnerReview } from "@/lib/schedule-agreement";
+import { planPublish } from "@/lib/schedule-publish";
+
+const first = uuid(),
+  second = uuid(),
+  date = "2099-01-02",
+  id = uuid();
+const slot = { date, start: "08:00", end: "13:00", title: "Morning" };
+const shift = { ...slot, id, assignment: { kind: "caregiver" as const, family_member_id: first } };
+const draft = { shifts: [shift] };
+const view: OwnerReview = {
+  familyId: uuid(),
+  agreementId: uuid(),
+  month: "2099-01",
+  version: 2,
+  role: "owner",
+  draftId: uuid(),
+  draftRevision: 3,
+  status: "awaiting_owner",
+  required: [first, second],
+  accepted: [first],
+  comments: [],
+  draft,
+  ops: planPublish(draft, []).ops,
+  timeZone: "UTC",
+  counter: { memberId: first, changes: [{ id, before: { ...slot, start: "09:00" }, after: slot }] },
+};
+it("accepts without replacing the schedule, and requires a new offer after editing", () => {
+  expect(outstanding(view)).toEqual([second]);
+  const ok = ownerResponse(view, emptyDraft(), uuid());
+  expect(ok.action).toBe("accept");
+  expect(ok).not.toHaveProperty("draft");
+  const edits = emptyDraft();
+  edits.edits[id] = { kind: "change", ...slot, id, end: "14:00" };
+  edits.comments[date] = "Please confirm";
+  edits.recipients = { [date]: second };
+  const revision = agreementCommand.parse(ownerResponse(view, edits, uuid()));
+  expect(revision).toMatchObject({
+    action: "revise",
+    version: 2,
+    draft: { shifts: [{ id, assignment: shift.assignment, end: "14:00" }] },
+    comments: [{ memberId: second, date }],
+  });
+  expect(draft.shifts[0]?.end).toBe("13:00");
+  expect(() => ownerResponse({ ...view, status: "published" }, edits, uuid())).toThrow();
+});
+it("preserves published occurrence identity on removal", () => {
+  const eventId = uuid(),
+    existing = {
+      eventId,
+      occurrenceKey: "original",
+      startAt: date + "T08:00:00Z",
+      splitFromDate: null,
+      splitFromEventId: null,
+    };
+  const edits = emptyDraft();
+  edits.edits[id] = { kind: "remove", id };
+  const cmd = ownerResponse(
+    { ...view, draft: { shifts: [{ ...shift, existing }] } },
+    edits,
+    uuid(),
+  );
+  expect(cmd).toMatchObject({
+    action: "revise",
+    draft: { shifts: [], removals: [{ id, existing }] },
+  });
+});
+it("restores a declined addition with its original caregiver", () => {
+  const removed = {
+    ...view,
+    ops: [],
+    draft: { shifts: [] },
+    counter: { memberId: first, changes: [{ id, before: slot, after: null }] },
+  };
+  expect(ownerRows(removed, emptyDraft())[0]).toMatchObject({ removed: true, editable: true });
+  const edits = emptyDraft();
+  edits.edits[id] = { kind: "change", id, ...slot };
+  expect(ownerResponse(removed, edits, uuid())).toMatchObject({ draft: { shifts: [shift] } });
+});
+it("keeps private drafts and discovery unavailable while disabled", async () => {
+  const db = { from: vi.fn() };
+  await expect(ownerAgreementScopes(db, uuid(), view.familyId)).rejects.toThrow("disabled");
+  await expect(saveReviewDraft(db, uuid(), {})).rejects.toThrow("disabled");
+  expect(db.from).not.toHaveBeenCalled();
+});

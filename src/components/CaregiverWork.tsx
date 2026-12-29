@@ -5,6 +5,7 @@ import {
   getScheduleAgreement,
   listWorkSchedules,
   respondToSchedule,
+  saveScheduleResponseDraft,
 } from "@/lib/schedule-agreement.functions";
 import type { AgreementScope } from "@/lib/schedule-agreement";
 import { sessionKey, type ReviewDrafts } from "@/lib/schedule-review-mobile";
@@ -122,6 +123,7 @@ function SelectedSchedule({
 }: Props & { scope: AgreementScope }) {
   const read = useServerFn(getScheduleAgreement);
   const submit = useServerFn(respondToSchedule);
+  const save = useServerFn(saveScheduleResponseDraft);
   const result = useQuery({
     ...options,
     queryKey: ["agreement-review", user, scope],
@@ -168,6 +170,7 @@ function SelectedSchedule({
         drafts={drafts}
         view={result.data}
         refresh={refresh}
+        saveDraft={(data) => save({ data })}
         onSend={async (cmd) => {
           try {
             await submit({ data: cmd });

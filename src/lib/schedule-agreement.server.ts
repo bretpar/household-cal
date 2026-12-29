@@ -5,6 +5,8 @@ import {
 import type { Db } from "./calendar-ops";
 import {
   agreementCommand,
+  recoveryInput,
+  exceptionSchema,
   agreementScope,
   retryPublication,
   type PublicationStatus,
@@ -134,6 +136,38 @@ export async function readAgreement(
       allDay,
     }));
   }
+  if (view.role === "owner") {
+    const members = await admin
+      .from("family_members")
+      .select("id,name")
+      .eq("family_id", state.familyId)
+      .in("id", state.required);
+    check(!members.error && members.data.length === state.required.length);
+    view.names = Object.fromEntries(
+      members.data.map((m: { id: string; name: string }) => [m.id, m.name]),
+    );
+  }
+  if (
+    view.role === "owner"
+      ? view.status === "awaiting_owner"
+      : view.status === "awaiting_caregivers" && !view.accepted
+  ) {
+    const saved = await admin
+      .from("schedule_review_drafts")
+      .select("revision,content")
+      .eq("family_id", state.familyId)
+      .eq("month", state.month + "-01")
+      .eq("agreement_id", state.agreementId)
+      .eq("version", state.version)
+      .eq("actor_id", userId)
+      .maybeSingle();
+    check(!saved.error);
+    if (saved.data)
+      view.recovery = {
+        revision: saved.data.revision,
+        draft: exceptionSchema.parse(saved.data.content),
+      };
+  }
   return view;
 }
 
@@ -171,6 +205,26 @@ export async function submitAgreement(
     },
     resolve,
   );
+  if (cmd.action === "propose") {
+    const preview = await admin
+      .from("babysitter_schedule_publish_previews")
+      .select("plan,event_versions")
+      .eq("id", cmd.previewId)
+      .eq("created_by", userId)
+      .eq("family_id", cmd.familyId)
+      .eq("draft_id", cmd.draftId)
+      .eq("draft_revision", cmd.draftRevision)
+      .single();
+    check(
+      !preview.error &&
+        preview.data &&
+        canonical(
+          preview.data.plan.ops.filter((op: { kind: string }) => op.kind !== "unchanged"),
+        ) === canonical(next.ops) &&
+        canonical(preview.data.event_versions) === canonical(next.versions),
+      "Refresh the schedule preview.",
+    );
+  }
   const result = await admin.rpc("append_schedule_agreement", {
     _actor: userId,
     _expected: seq,
@@ -306,4 +360,67 @@ export async function listCaregiverAgreements(
   return rows.data.map((r: { month: string; agreement_id: string }) =>
     agreementScope.parse({ familyId, month: r.month.slice(0, 7), agreementId: r.agreement_id }),
   );
+}
+
+export async function ownerAgreementScopes(
+  db: Db,
+  userId: string,
+  familyId: string,
+): Promise<AgreementScope[]> {
+  check(scheduleAgreementsEnabled, "Schedule agreements disabled");
+  const owner = await db
+    .from("family_users")
+    .select("role")
+    .eq("family_id", familyId)
+    .eq("user_id", userId)
+    .single();
+  check(!owner.error && owner.data?.role === "owner");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const result = await (supabaseAdmin as unknown as Db)
+    .from("schedule_agreement_log")
+    .select("month,agreement_id")
+    .eq("family_id", familyId)
+    .eq("seq", 1)
+    .eq("actor_id", userId)
+    .order("recorded_at", { ascending: false });
+  check(!result.error);
+  return result.data.map((r: { month: string; agreement_id: string }) =>
+    agreementScope.parse({ familyId, month: r.month.slice(0, 7), agreementId: r.agreement_id }),
+  );
+}
+
+export async function saveReviewDraft(db: Db, userId: string, input: unknown): Promise<number> {
+  check(scheduleAgreementsEnabled, "Schedule agreements disabled");
+  const cmd = recoveryInput.parse(input);
+  const { actor, state, admin } = await context(db, userId, cmd);
+  check(state && state.version === cmd.version);
+  const v = review(state, actor);
+  check(
+    v.role === "owner"
+      ? v.status === "awaiting_owner"
+      : v.status === "awaiting_caregivers" && !v.accepted,
+  );
+  const { edits, comments, recipients } = cmd.draft;
+  check(
+    Object.keys(edits).length <= 500 &&
+      Object.keys(comments).every((date) => date.startsWith(cmd.month + "-")),
+  );
+  check(
+    !recipients ||
+      (v.role === "owner" && Object.values(recipients).every((id) => state.required.includes(id))),
+  );
+  for (const [id, edit] of Object.entries(edits)) {
+    if (edit.kind !== "remove") check(edit.date.startsWith(cmd.month + "-"));
+    if (edit.kind !== "add") {
+      check(id === edit.id);
+      check(
+        v.role === "owner"
+          ? v.ops.some((op) => op.shiftId === id) || v.counter?.changes.some((c) => c.id === id)
+          : v.changes.some((c) => c.id === id && c.editable),
+      );
+    }
+  }
+  const saved = await admin.rpc("save_schedule_review_draft", { _actor: userId, _input: cmd });
+  check(!saved.error && saved.data === cmd.revision + 1, "Draft changed. Reload before editing.");
+  return saved.data;
 }
