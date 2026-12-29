@@ -1,2 +1,2 @@
-// No environment, URL or client override. The isolated preview imports only presentation.
-export const scheduleAgreementsEnabled = false;
+// Build capability only. The server and database also require a household opt-in.
+export const scheduleAgreementsEnabled = import.meta.env["VITE_SCHEDULE_AGREEMENTS"] === "true";

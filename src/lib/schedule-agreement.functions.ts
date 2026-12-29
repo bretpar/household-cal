@@ -56,3 +56,11 @@ export const saveScheduleResponseDraft = createServerFn({ method: "POST" })
     const { saveReviewDraft } = await import("./schedule-agreement.server");
     return saveReviewDraft(context.supabase as unknown as Db, context.userId, data);
   });
+
+export const getReviewHouseholds = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => z.undefined().parse(data))
+  .handler(async ({ context }) => {
+    const { reviewHouseholds } = await import("./schedule-agreement.server");
+    return reviewHouseholds(context.supabase as unknown as Db, context.userId);
+  });

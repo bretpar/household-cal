@@ -1,8 +1,10 @@
 # Schedule agreement UI contract
 
-The feature stays disabled by `scheduleAgreementsEnabled`. The authenticated
-server functions reject requests while disabled. The pending SQL stays outside
-the migration chain. Direct owner publishing remains independent.
+The build capability defaults off. Migration `0111` also requires a household
+opt-in. See [controlled release](schedule-agreement-release.md). Direct owner
+publishing remains independent. Use `getReviewHouseholds` without a payload
+for the current account's eligible household IDs. Membership, role and
+agreement checks still apply to each operation.
 
 ## Work and the authenticated adapter
 
@@ -108,7 +110,7 @@ to drive publication.
   To update one, pass `change: {kind: "review" | "published", enabled: boolean}`.
   Both default on. Opting out cancels queued mail and keeps in-app actions.
   Timesheet settings, iOS push consent and app-icon counts remain independent.
-- The pending SQL records notices with each transition and only creates publication
+- Migration `0111` records notices with each transition and only creates publication
   notices on successful protected publication. Delivery uses verified addresses,
   generic email content and a stable per-notice provider key. The hourly job
   recovers interrupted delivery with five-minute leases, at most five attempts

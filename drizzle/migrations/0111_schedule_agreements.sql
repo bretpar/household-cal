@@ -1,5 +1,17 @@
--- Offline foundation only. Outside the migration chain. No client policies.
-BEGIN;
+-- Run atomically with the migration history entry. Empty means disabled.
+SET LOCAL lock_timeout = '5s';
+--> statement-breakpoint
+CREATE TABLE public.schedule_agreement_households (
+  family_id uuid PRIMARY KEY REFERENCES public.families(id) ON DELETE CASCADE
+);
+--> statement-breakpoint
+ALTER TABLE public.schedule_agreement_households ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+REVOKE ALL ON public.schedule_agreement_households FROM PUBLIC, anon, authenticated, service_role;
+--> statement-breakpoint
+GRANT SELECT ON public.schedule_agreement_households TO service_role;
+--> statement-breakpoint
+
 CREATE TABLE public.schedule_agreement_log (
   family_id uuid NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,
   month date NOT NULL,
@@ -13,13 +25,18 @@ CREATE TABLE public.schedule_agreement_log (
   PRIMARY KEY (family_id, month, agreement_id, seq),
   UNIQUE (family_id, month, agreement_id, actor_id, request_id)
 );
+--> statement-breakpoint
 ALTER TABLE public.schedule_agreement_log ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
 REVOKE ALL ON public.schedule_agreement_log FROM PUBLIC, anon, authenticated, service_role;
+--> statement-breakpoint
 GRANT SELECT ON public.schedule_agreement_log TO service_role;
+--> statement-breakpoint
 
 -- A retry from a reopened desktop preview cannot create a second review.
 CREATE UNIQUE INDEX schedule_agreement_origin ON public.schedule_agreement_log
   (family_id,month,(state->>'draftId'),(state->>'draftRevision')) WHERE seq=1;
+--> statement-breakpoint
 
 CREATE TABLE public.schedule_review_drafts(
   family_id uuid NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,
@@ -27,9 +44,13 @@ CREATE TABLE public.schedule_review_drafts(
   actor_id uuid NOT NULL,revision integer NOT NULL,content jsonb NOT NULL,
   PRIMARY KEY(family_id,month,agreement_id,version,actor_id)
 );
+--> statement-breakpoint
 ALTER TABLE public.schedule_review_drafts ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
 REVOKE ALL ON public.schedule_review_drafts FROM PUBLIC,anon,authenticated,service_role;
+--> statement-breakpoint
 GRANT SELECT ON public.schedule_review_drafts TO service_role;
+--> statement-breakpoint
 
 -- The final append is also the durable enqueue. Only the service worker may claim it.
 CREATE TABLE public.schedule_agreement_publications (
@@ -41,9 +62,13 @@ CREATE TABLE public.schedule_agreement_publications (
   FOREIGN KEY(family_id,month,agreement_id,seq)
     REFERENCES public.schedule_agreement_log ON DELETE CASCADE
 );
+--> statement-breakpoint
 ALTER TABLE public.schedule_agreement_publications ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
 REVOKE ALL ON public.schedule_agreement_publications FROM PUBLIC,anon,authenticated,service_role;
+--> statement-breakpoint
 GRANT SELECT ON public.schedule_agreement_publications TO service_role;
+--> statement-breakpoint
 
 CREATE FUNCTION public.check_schedule_agreement(fam uuid,mon date,_actor uuid,_state jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
@@ -94,7 +119,9 @@ BEGIN
       ))
   ) THEN RAISE EXCEPTION 'Schedule protected'; END IF;
 END $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.check_schedule_agreement(uuid,date,uuid,jsonb) FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 
 -- Trusted server computes the transition. Serialize even the first append,
 -- and distinguish concurrent approvals of the same content version via seq.
@@ -109,6 +136,8 @@ DECLARE
   head public.schedule_agreement_log;
   approver text;
 BEGIN
+  PERFORM 1 FROM public.schedule_agreement_households WHERE family_id=fam FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Schedule agreements disabled'; END IF;
   PERFORM public.lock_timesheet_household(fam);
   SELECT * INTO prior FROM public.schedule_agreement_log
     WHERE family_id=fam AND month=mon AND agreement_id=aid AND actor_id=_actor AND request_id=rid;
@@ -162,8 +191,11 @@ BEGIN
   PERFORM schedule_private.sync_notices(_state,false);
   RETURN _state;
 END $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.append_schedule_agreement(uuid,integer,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
+--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.append_schedule_agreement(uuid,integer,jsonb,jsonb) TO service_role;
+--> statement-breakpoint
 
 -- Include unreferenced shifts too. A new overlap between planning and applying
 -- must invalidate the plan, even if every targeted event still matches.
@@ -173,7 +205,9 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
     FROM public.events e LEFT JOIN public.babysitter_shifts s ON s.event_id=e.id
     WHERE e.family_id=fam AND e.calendar_source_id=src
 $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.agreement_calendar_snapshot(uuid,uuid) FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 
 CREATE FUNCTION public.claim_schedule_agreement(_family uuid,_month date,_agreement uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
@@ -181,6 +215,8 @@ DECLARE
   job public.schedule_agreement_publications;
   snap jsonb;
 BEGIN
+  PERFORM 1 FROM public.schedule_agreement_households WHERE family_id=_family FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Schedule agreements disabled'; END IF;
   SELECT * INTO STRICT job FROM public.schedule_agreement_publications
     WHERE family_id=_family AND month=_month AND agreement_id=_agreement FOR UPDATE;
   IF job.status='published' OR (job.status='publishing' AND job.available_at>clock_timestamp()) THEN
@@ -194,6 +230,7 @@ BEGIN
     WHERE family_id=_family AND month=_month AND agreement_id=_agreement RETURNING * INTO job;
   RETURN jsonb_build_object('status',job.status,'token',job.token,'state',snap);
 END $$;
+--> statement-breakpoint
 
 -- The lease guards both completion and failure. A late worker cannot undo a
 -- newer attempt. A lost response after commit observes published on replay.
@@ -216,6 +253,8 @@ DECLARE
   section text;
 BEGIN
   PERFORM public.lock_timesheet_household(_family);
+  PERFORM 1 FROM public.schedule_agreement_households WHERE family_id=_family FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Schedule agreements disabled'; END IF;
   SELECT * INTO STRICT job FROM public.schedule_agreement_publications
     WHERE family_id=_family AND month=_month AND agreement_id=_agreement FOR UPDATE;
   IF job.status<>'publishing' OR job.token IS DISTINCT FROM _token OR job.available_at<=clock_timestamp()
@@ -285,10 +324,13 @@ BEGIN
   PERFORM schedule_private.sync_notices(snap,true);
   RETURN 'published';
 END $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
   public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
   public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean) TO service_role;
+--> statement-breakpoint
 -- Only current participants can discover a schedule. Return identifiers only.
 CREATE FUNCTION public.caregiver_agreement_scopes(_family uuid,_user uuid)
 RETURNS TABLE(month date,agreement_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public AS $$
@@ -302,11 +344,15 @@ RETURNS TABLE(month date,agreement_id uuid) LANGUAGE sql STABLE SECURITY DEFINER
   JOIN public.family_members m ON m.id=u.family_member_id AND m.family_id=_family
     AND m.role='caregiver' AND m.active AND m.removed_at IS NULL
   JOIN public.babysitter_access_profiles p ON p.family_user_id=u.id AND p.family_id=_family
+  JOIN public.schedule_agreement_households g ON g.family_id=_family
   WHERE h.state->'roster'->>(m.id::text)=_user::text
   ORDER BY h.recorded_at DESC
 $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.caregiver_agreement_scopes(uuid,uuid) FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.caregiver_agreement_scopes(uuid,uuid) TO service_role;
+--> statement-breakpoint
 CREATE FUNCTION public.save_schedule_review_draft(_actor uuid,_input jsonb)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE
@@ -319,6 +365,8 @@ DECLARE
   member text;
   saved integer;
 BEGIN
+  PERFORM 1 FROM public.schedule_agreement_households WHERE family_id=fam FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Schedule agreements disabled'; END IF;
   PERFORM public.lock_timesheet_household(fam);
   SELECT state INTO STRICT snap FROM public.schedule_agreement_log WHERE family_id=fam
     AND month=mon AND agreement_id=aid ORDER BY seq DESC LIMIT 1;
@@ -342,18 +390,24 @@ BEGIN
   IF saved IS NULL THEN RAISE EXCEPTION 'Draft changed'; END IF;
   RETURN saved;
 END $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.save_schedule_review_draft(uuid,jsonb) FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.save_schedule_review_draft(uuid,jsonb) TO service_role;
+--> statement-breakpoint
 
 -- Keep recipient IDs and delivery claims outside the API schema. No email
 -- addresses, names, times, comments or device tokens are stored in this queue.
 CREATE SCHEMA schedule_private;
+--> statement-breakpoint
 REVOKE ALL ON SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 CREATE TABLE schedule_private.preferences(
   family_id uuid NOT NULL REFERENCES public.families ON DELETE CASCADE,
   recipient uuid NOT NULL, review boolean NOT NULL DEFAULT true, published boolean NOT NULL DEFAULT true,
   PRIMARY KEY(family_id,recipient)
 );
+--> statement-breakpoint
 CREATE TABLE schedule_private.notices(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), family_id uuid NOT NULL REFERENCES public.families ON DELETE CASCADE,
   month date NOT NULL, agreement_id uuid NOT NULL, version integer NOT NULL,
@@ -363,9 +417,13 @@ CREATE TABLE schedule_private.notices(
   lease uuid, attempts int NOT NULL DEFAULT 0, outcome text,
   UNIQUE(family_id,month,agreement_id,version,recipient,kind)
 );
+--> statement-breakpoint
 CREATE INDEX schedule_notices_recipient ON schedule_private.notices(recipient,family_id) WHERE active;
+--> statement-breakpoint
 CREATE INDEX schedule_notices_due ON schedule_private.notices(available_at) WHERE active AND outcome IS NULL;
+--> statement-breakpoint
 REVOKE ALL ON ALL TABLES IN SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 
 -- Invoked in the agreement transaction under its existing household lock.
 -- An unchanged outstanding participant keeps the same claim across responses.
@@ -390,6 +448,7 @@ BEGIN
     ) who LEFT JOIN schedule_private.preferences p ON p.family_id=fam AND p.recipient=who.id
     ON CONFLICT(family_id,month,agreement_id,version,recipient,kind) DO UPDATE SET active=true;
 END $$;
+--> statement-breakpoint
 
 CREATE FUNCTION schedule_private.role_for(fam uuid,person uuid)
 RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
@@ -400,12 +459,14 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
      WHERE m.family_id=fam AND m.id=u.family_member_id AND m.active AND m.removed_at IS NULL AND m.role='caregiver'
    ) THEN 'caregiver' END FROM public.family_users u WHERE u.family_id=fam AND u.user_id=person
 $$;
+--> statement-breakpoint
 
 -- Recheck the whole agreement roster. The review handler enforces this same
 -- boundary. A revoked/reassigned participant invalidates access immediately.
 CREATE VIEW schedule_private.current_notices AS
  SELECT n.*,coalesce(CASE WHEN n.kind='review' THEN p.review ELSE p.published END,true) AS enabled
  FROM schedule_private.notices n
+ JOIN public.schedule_agreement_households g ON g.family_id=n.family_id
  JOIN LATERAL (SELECT l.state s FROM public.schedule_agreement_log l
    WHERE l.family_id=n.family_id AND l.agreement_id=n.agreement_id AND l.month=n.month
    ORDER BY seq DESC LIMIT 1) h ON (h.s->>'version')::integer=n.version
@@ -420,7 +481,9 @@ CREATE VIEW schedule_private.current_notices AS
    AND (n.kind='published' OR EXISTS (
      SELECT FROM public.babysitter_schedule_drafts d WHERE d.id=(h.s->>'draftId')::uuid
       AND d.family_id=n.family_id AND d.month=n.month AND d.revision=(h.s->>'draftRevision')::int));
+--> statement-breakpoint
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 
 CREATE FUNCTION public.schedule_notice_inbox(_user uuid,_role text,_families uuid[],_notice uuid DEFAULT NULL)
 RETURNS TABLE(id uuid,family_id uuid,month date,agreement_id uuid,version int,kind text)
@@ -430,15 +493,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  AND CASE WHEN _notice IS NULL THEN n.kind='review' OR (NOT n.seen AND n.created_at>now()-interval '7 days')
      ELSE n.id=_notice END ORDER BY n.created_at DESC
 $$;
+--> statement-breakpoint
 
 CREATE FUNCTION public.schedule_notice_seen(_user uuid,_notice uuid)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
- UPDATE schedule_private.notices SET seen=true WHERE id=_notice AND recipient=_user AND kind='published'
+ UPDATE schedule_private.notices SET seen=true WHERE family_id IN (SELECT family_id FROM public.schedule_agreement_households) AND id=_notice AND recipient=_user AND kind='published'
 $$;
+--> statement-breakpoint
 
 CREATE FUNCTION public.schedule_notice_prefs(_user uuid,_family uuid,_kind text DEFAULT NULL,_enabled boolean DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
+ PERFORM 1 FROM public.schedule_agreement_households WHERE family_id=_family FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Schedule agreements disabled'; END IF;
  IF schedule_private.role_for(_family,_user) IS NULL THEN RAISE EXCEPTION 'Unavailable'; END IF;
  IF _kind IN ('review','published') AND _enabled IS NOT NULL THEN
    INSERT INTO schedule_private.preferences AS p VALUES(_family,_user,
@@ -452,6 +519,7 @@ BEGIN
  RETURN coalesce((SELECT jsonb_build_object('review',review,'published',published) FROM schedule_private.preferences
    WHERE family_id=_family AND recipient=_user),'{"review":true,"published":true}'::jsonb);
 END $$;
+--> statement-breakpoint
 
 CREATE FUNCTION public.claim_schedule_emails(_family uuid DEFAULT NULL,_agreement uuid DEFAULT NULL)
 RETURNS TABLE(id uuid,recipient uuid,kind text,role text,lease uuid)
@@ -466,20 +534,65 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
  UPDATE schedule_private.notices n SET lease=gen_random_uuid(),attempts=n.attempts+1,available_at=now()+interval '5 minutes'
  FROM batch WHERE batch.id=n.id RETURNING n.id,n.recipient,n.kind,n.role,n.lease
 $$;
+--> statement-breakpoint
 CREATE FUNCTION public.schedule_email_live(_id uuid,_lease uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  SELECT EXISTS(SELECT FROM schedule_private.current_notices WHERE id=_id AND lease=_lease
    AND available_at>clock_timestamp() AND outcome IS NULL AND enabled)
 $$;
+--> statement-breakpoint
 CREATE FUNCTION public.finish_schedule_email(_id uuid,_lease uuid,_result text)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
  UPDATE schedule_private.notices SET outcome=_result,lease=NULL
    WHERE id=_id AND lease=_lease AND _result IN ('sent','suppressed','unavailable')
 $$;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.schedule_notice_inbox(uuid,text,uuid[],uuid), public.schedule_notice_seen(uuid,uuid),
  public.schedule_notice_prefs(uuid,uuid,text,boolean),public.claim_schedule_emails(uuid,uuid),
  public.schedule_email_live(uuid,uuid),public.finish_schedule_email(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.schedule_notice_inbox(uuid,text,uuid[],uuid), public.schedule_notice_seen(uuid,uuid),
  public.schedule_notice_prefs(uuid,uuid,text,boolean),public.claim_schedule_emails(uuid,uuid),
  public.schedule_email_live(uuid,uuid),public.finish_schedule_email(uuid,uuid,text) TO service_role;
-COMMIT;
+--> statement-breakpoint
+-- Provider defaults can grant BYPASSRLS roles access to new public objects.
+-- Remove incidental grants only on this migration's objects, then check
+-- effective access including inherited privileges and SET ROLE paths.
+DO $acl$
+DECLARE
+  tables oid[] := ARRAY['public.schedule_agreement_households'::regclass,
+    'public.schedule_agreement_log'::regclass,'public.schedule_review_drafts'::regclass,
+    'public.schedule_agreement_publications'::regclass];
+  funcs oid[] := ARRAY(SELECT oid FROM pg_proc WHERE pronamespace='public'::regnamespace
+    AND proname IN ('check_schedule_agreement','append_schedule_agreement','agreement_calendar_snapshot',
+    'claim_schedule_agreement','finish_schedule_agreement','caregiver_agreement_scopes',
+    'save_schedule_review_draft','schedule_notice_inbox','schedule_notice_seen','schedule_notice_prefs',
+    'claim_schedule_emails','schedule_email_live','finish_schedule_email'));
+  svc oid := 'service_role'::regrole;
+  item record;
+BEGIN
+  IF cardinality(funcs) <> 13 THEN RAISE EXCEPTION 'Unexpected agreement function overload'; END IF;
+  FOR item IN
+    SELECT DISTINCT c.oid::regclass AS obj, r.rolname FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid=a.grantee
+    WHERE c.oid=ANY(tables) AND a.grantee NOT IN (c.relowner,svc)
+  LOOP
+    EXECUTE format('REVOKE ALL ON TABLE %s FROM %I',item.obj,item.rolname);
+  END LOOP;
+  FOR item IN
+    SELECT DISTINCT p.oid::regprocedure AS obj,r.rolname FROM pg_proc p
+    CROSS JOIN LATERAL aclexplode(p.proacl) a JOIN pg_roles r ON r.oid=a.grantee
+    WHERE p.oid=ANY(funcs) AND a.grantee NOT IN (p.proowner,svc)
+  LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I',item.obj,item.rolname);
+  END LOOP;
+  IF EXISTS (
+    SELECT FROM pg_roles p JOIN pg_roles r ON p.oid=r.oid OR pg_has_role(p.oid,r.oid,'SET')
+    WHERE p.rolname IN ('anon','authenticated','sandbox_exec') AND (
+      has_schema_privilege(r.oid,'schedule_private','USAGE,CREATE')
+      OR EXISTS (SELECT FROM unnest(tables) t WHERE has_table_privilege(r.oid,t,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+      OR EXISTS (SELECT FROM unnest(funcs) f WHERE has_function_privilege(r.oid,f,'EXECUTE'))
+    )
+  ) THEN RAISE EXCEPTION 'Unexpected effective agreement access'; END IF;
+END
+$acl$;

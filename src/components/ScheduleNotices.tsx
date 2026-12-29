@@ -1,3 +1,4 @@
+import { getReviewHouseholds } from "@/lib/schedule-agreement.functions";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -19,10 +20,27 @@ function useAccount() {
   return useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null)
     ?.userId;
 }
+export function useReviewHouseholds(): readonly string[] {
+  const user = useAccount();
+  const fetch = useServerFn(getReviewHouseholds);
+  const enabled = !!user && scheduleAgreementsEnabled;
+  const query = useQuery({
+    queryKey: ["schedule-households", user],
+    enabled,
+    gcTime: 0,
+    retry: false,
+    staleTime: 15000,
+    refetchInterval: 30000,
+    refetchOnWindowFocus: "always",
+    queryFn: ({ signal }) => fetch({ signal }),
+  });
+  return enabled && query.isSuccess ? query.data : [];
+}
 export function useScheduleNotices(role: NoticeRole, ids: string[]) {
   const user = useAccount();
   const fetch = useServerFn(getScheduleNotices);
-  const families = [...new Set(ids)].sort();
+  const allowed = useReviewHouseholds();
+  const families = [...new Set(ids)].filter((id) => allowed.includes(id)).sort();
   const enabled = !!user && scheduleAgreementsEnabled && families.length > 0;
   const notices = useQuery({
     queryKey: [...noticeQueryKey, user, role, families],

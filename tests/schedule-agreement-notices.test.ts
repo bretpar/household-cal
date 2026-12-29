@@ -103,6 +103,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ScheduleCards } from "@/components/ScheduleNotices";
 vi.mock("@/lib/auth-guard", () => ({}));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => vi.fn() }));
+vi.mock("@/lib/schedule-agreement.functions", () => ({ getReviewHouseholds: vi.fn() }));
 vi.mock("@/lib/schedule-notices.functions", () => ({ dismissPublication: vi.fn() }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({

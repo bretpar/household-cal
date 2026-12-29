@@ -1,5 +1,6 @@
+import { useReviewHouseholds } from "@/components/ScheduleNotices";
 import { SchedulePreferences } from "@/components/ScheduleNotices";
-import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
+
 import { Link, createFileRoute, redirect } from "@tanstack/react-router";
 import {
   BellRing,
@@ -81,6 +82,7 @@ function FamilyPageRoute() {
 
 function FamilyPage() {
   const { family, role, isOwner } = useCalendar();
+  const scheduleAgreementsEnabled = useReviewHouseholds().includes(family?.id ?? "");
   const guest = useIsGuestAccount();
   useEmailSummarySettings(guest === false);
 

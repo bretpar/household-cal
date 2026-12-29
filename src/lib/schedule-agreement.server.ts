@@ -29,8 +29,38 @@ import {
 import { scheduleAgreementsEnabled } from "./schedule-agreement-gate";
 import { existingMonthShifts, monthDates } from "./schedule-builder";
 
+// The browser can only discover its own memberships. Every operation rechecks
+// this service-only allowlist, even when a client has cached an earlier result.
+async function enabledHouseholds(ids?: string[]): Promise<string[]> {
+  check(scheduleAgreementsEnabled, "Schedule agreements disabled");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const query = (supabaseAdmin as unknown as Db)
+    .from("schedule_agreement_households")
+    .select("family_id");
+  const rows = await (ids ? query.in("family_id", ids) : query);
+  check(!rows.error && rows.data);
+  return rows.data.map((r: { family_id: string }) => r.family_id);
+}
+
+export async function reviewHouseholds(db: Db, userId: string) {
+  if (!scheduleAgreementsEnabled) return [];
+  const memberships = await db
+    .from("family_users")
+    .select("family_id")
+    .eq("user_id", userId)
+    .in("role", ["owner", "viewer"]);
+  check(!memberships.error && memberships.data);
+  const ids = memberships.data.map((r: { family_id: string }) => r.family_id);
+  return ids.length ? enabledHouseholds(ids) : [];
+}
+
+async function requireHousehold(id: string) {
+  check((await enabledHouseholds([id])).includes(id), "Schedule agreements disabled");
+}
+
 async function context(db: Db, userId: string, scope: AgreementScope) {
   const { familyId, month, agreementId } = scope;
+  await requireHousehold(familyId);
   const membership = await db
     .from("family_users")
     .select("role")
@@ -341,9 +371,12 @@ export async function drainAgreementPublications() {
   if (!scheduleAgreementsEnabled) return;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const admin = supabaseAdmin as unknown as Required<Db>;
+  const enabled = await enabledHouseholds();
+  if (!enabled.length) return;
   const pending = await admin
     .from("schedule_agreement_publications")
     .select("family_id,month,agreement_id")
+    .in("family_id", enabled)
     .neq("status", "published")
     .lte("available_at", new Date().toISOString())
     .order("available_at")
@@ -369,6 +402,7 @@ export async function listCaregiverAgreements(
   familyId: string,
 ): Promise<AgreementScope[]> {
   check(scheduleAgreementsEnabled, "Schedule agreements disabled");
+  await requireHousehold(familyId);
   check(db.rpc);
   const me = await db.rpc("my_caregiver_member_id", { _family_id: familyId });
   check(!me.error && me.data);
@@ -389,6 +423,7 @@ export async function ownerAgreementScopes(
   familyId: string,
 ): Promise<AgreementScope[]> {
   check(scheduleAgreementsEnabled, "Schedule agreements disabled");
+  await requireHousehold(familyId);
   const owner = await db
     .from("family_users")
     .select("role")

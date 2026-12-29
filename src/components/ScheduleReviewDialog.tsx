@@ -1,4 +1,5 @@
-import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
+import { useReviewHouseholds } from "@/components/ScheduleNotices";
+
 import { respondToSchedule } from "@/lib/schedule-agreement.functions";
 import { toast } from "sonner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -50,6 +51,7 @@ export function ScheduleReviewDialog({ owner, familyId, month, draft, revision, 
   onUndoRemoval: (id: string) => Promise<void>;
   onPublished: (result: PublishExecutionResult) => Promise<void>;
 }) {
+  const scheduleAgreementsEnabled = useReviewHouseholds().includes(familyId);
   const loadPreview = useServerFn(planSchedulePublish);
   const draftRef = useRef(draft);
   draftRef.current = draft;

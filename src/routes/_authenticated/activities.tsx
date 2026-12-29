@@ -1,3 +1,4 @@
+import { useReviewHouseholds } from "@/components/ScheduleNotices";
 import {scheduleAgreementsEnabled} from "@/lib/schedule-agreement-gate";
 import {OwnerSchedules} from "@/components/OwnerSchedules";
 import {getVerifiedMembership} from "@/lib/auth-guard";
@@ -66,6 +67,7 @@ function ActivitiesPageRoute() {
 
 function ActivitiesPage() {
   const { isOwner, canEdit, family, role } = useCalendar();
+  const reviewsEnabled = useReviewHouseholds().includes(family?.id ?? "");
   const [desktop, setDesktop] = useState(false);
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -80,7 +82,7 @@ function ActivitiesPage() {
   const historyOnly = showTimesheets && !ts.active;
   const pending = usePendingTimesheetCount(showTimesheets && ts.active);
   type Tab = "hub" | "timesheets" | "recurring" | "caregivers" | "reviews";
-  const tab: Tab = scheduleAgreementsEnabled && isOwner && search.tab==="reviews" ? "reviews" : isOwner && search.tab === "caregivers"
+  const tab: Tab = reviewsEnabled && isOwner && search.tab==="reviews" ? "reviews" : isOwner && search.tab === "caregivers"
     ? "caregivers"
     : showTimesheets && (search.tab === "timesheets" || search.timesheet)
       ? "timesheets"
@@ -167,7 +169,7 @@ function ActivitiesPage() {
                     <span className="block text-xs text-muted-foreground">Manage schedules</span>
                   </span>
                 </Button>
-                {scheduleAgreementsEnabled && isOwner && <Button variant="ghost" onClick={()=>goto("reviews")} className="flex h-auto min-h-28 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
+                {reviewsEnabled && isOwner && <Button variant="ghost" onClick={()=>goto("reviews")} className="flex h-auto min-h-28 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
                   <ClipboardCheck className="size-5"/><span className="font-bold">Schedule reviews</span><span className="text-xs text-muted-foreground">Changes and approvals</span>
                 </Button>}
                 {canBuildSchedule(role) && <ScheduleBuilderDesktopNotice desktop={desktop} />}

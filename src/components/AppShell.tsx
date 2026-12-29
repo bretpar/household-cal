@@ -1,6 +1,5 @@
 import {useScheduleNotices} from "./ScheduleNotices";
 import {actionCount} from "@/lib/schedule-notices";
-import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
 import { Link, useElementScrollRestoration, useRouterState } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, Home, Settings, Sparkles, Users } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -46,17 +45,17 @@ const CAREGIVER_NAV = [
 const INDEPENDENT_NAV = [
   { to: "/caregiver/today", label: "Today", icon: Home },
   { to: "/caregiver/calendar", label: "Calendar", icon: CalendarDays },
-  { to: "/caregiver/timesheets", label: scheduleAgreementsEnabled ? "Work" : "Timesheets", icon: ClipboardList },
+  { to: "/caregiver/timesheets", label: "Timesheets", icon: ClipboardList },
   { to: "/caregiver/settings", label: "Settings", icon: Settings },
 ] as const;
 
 /** Same OFC frame without mounting household hooks or sync for private accounts. */
-export function IndependentCaregiverShell({ children, syncControl, fitViewport = false, compactMobileLandscape = false, scheduleCount=0, pendingReview = 0 }: {
-  children: ReactNode; syncControl: ReactNode; fitViewport?: boolean; compactMobileLandscape?: boolean; pendingReview?: number; scheduleCount?:number;
+export function IndependentCaregiverShell({ workEnabled=false, children, syncControl, fitViewport = false, compactMobileLandscape = false, scheduleCount=0, pendingReview = 0 }: {
+  workEnabled?: boolean; children: ReactNode; syncControl: ReactNode; fitViewport?: boolean; compactMobileLandscape?: boolean; pendingReview?: number; scheduleCount?:number;
 }) {
   const pathname = useRouterState({ select: s => s.location.pathname });
   return <ShellChrome active fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape} lockChrome={false}
-    nav={INDEPENDENT_NAV} home="/caregiver/today" syncControl={syncControl} pathname={pathname}
+    nav={workEnabled ? INDEPENDENT_NAV.map(item => item.to === "/caregiver/timesheets" ? {...item, label: "Work"} : item) : INDEPENDENT_NAV} home="/caregiver/today" syncControl={syncControl} pathname={pathname}
     caregiverResolved accessFailed={false} retryAccess={() => {}} pendingReview={pendingReview} scheduleCount={scheduleCount}
     badgeTo="/caregiver/timesheets" isCaregiver>{children}</ShellChrome>;
 }

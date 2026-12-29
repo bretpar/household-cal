@@ -180,7 +180,7 @@ it("fails closed on stale snapshots, roster changes, and planner protections", a
   ).rejects.toThrow("requires review");
 });
 
-async function fixture() {
+async function fixture(pilot = true) {
   const db = new PGlite();
 
   await db.exec(`
@@ -226,7 +226,14 @@ async function fixture() {
         updated_at timestamptz,last_error text,unique(family_id,op_key));
     `);
   await db.exec(readFileSync("drizzle/migrations/0048_chain_publish_series_versions.sql", "utf8"));
-  await db.exec(readFileSync("db/schedule-agreement.pending.sql", "utf8"));
+  if (pilot) {
+    await db.exec(
+      "BEGIN;" +
+        readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8") +
+        "COMMIT;",
+    );
+    await db.query("insert into schedule_agreement_households values ($1)", [f]);
+  }
   const s = await open(),
     req = command(propose);
   const append = (actor: Actor, seq: number, data: object, state: State) =>
@@ -753,5 +760,103 @@ it("compares each caregiver to the preceding offer and retains it across approva
       expect(JSON.stringify(other)).not.toContain(extra.id);
       expect(JSON.stringify(own)).not.toContain(second.id);
     }
+  }
+});
+
+it("migrates the 0110 fixture once and pauses leased work on household rollback", async () => {
+  const { db, store, agree, append, req, s, count, scalar } = await fixture(false);
+  try {
+    const { drizzle } = await import("drizzle-orm/pglite");
+    const { migrate } = await import("drizzle-orm/pglite/migrator");
+    const { readMigrationFiles } = await import("drizzle-orm/migrator");
+    const config = { migrationsFolder: "drizzle/migrations" };
+    // Replay the two predecessor migrations with the provider defaults
+    // from the private Timesheet preference fixture.
+    const defaults = readFileSync("tests/fixtures/timesheet-prefs-private.sql", "utf8");
+    await db.exec(`
+      create role sandbox_exec bypassrls;
+      create schema auth;
+      create function auth.uid() returns uuid language sql as 'select null::uuid';
+      create function public.session_trusted() returns boolean language sql as 'select true';
+      alter table family_users add unique (family_id,user_id);
+      alter table family_members add timesheets_enabled boolean;
+      ${defaults.slice(defaults.indexOf("ALTER DEFAULT PRIVILEGES"))}
+    `);
+    await db.exec(
+      readFileSync("drizzle/migrations/0109_timesheet_notification_preferences.sql", "utf8"),
+    );
+    await db.query(
+      "insert into timesheet_notification_preferences(user_id,family_id,event,email,push) values($1,$2,'submitted',false,true)",
+      [owner.userId, scope.familyId],
+    );
+    await db.transaction((tx) =>
+      tx.exec(
+        readFileSync(
+          "drizzle/migrations/0110_timesheet_notification_preferences_private.sql",
+          "utf8",
+        ),
+      ),
+    );
+    const baseline = readMigrationFiles(config)[110]!;
+    await db.exec(
+      "create schema drizzle; create table drizzle.__drizzle_migrations(id serial primary key, hash text not null, created_at bigint)",
+    );
+    await db.query("insert into drizzle.__drizzle_migrations(hash,created_at) values ($1,$2)", [
+      baseline.hash,
+      baseline.folderMillis,
+    ]);
+    const driver = drizzle(db);
+    await migrate(driver, config);
+    await migrate(driver, config);
+    expect(await count("drizzle.__drizzle_migrations")).toBe(2);
+    expect(await count("schedule_agreement_households")).toBe(0);
+    expect(
+      await scalar(
+        "select push and not email v from ofc_timesheet_private.timesheet_notification_preferences",
+      ),
+    ).toBe(true);
+    expect(
+      await scalar(
+        "select has_table_privilege('sandbox_exec','schedule_agreement_households','SELECT,INSERT') v",
+      ),
+    ).toBe(false);
+    await expect(append(owner, 0, req, s)).rejects.toThrow("disabled");
+    const other = uuid();
+    await db.query("insert into families(id) values ($1)", [other]);
+    const enable = (id: string) =>
+      db.query("insert into schedule_agreement_households values ($1)", [id]);
+    await enable(other);
+    await expect(append(owner, 0, req, s)).rejects.toThrow("disabled");
+    expect(
+      await scalar(
+        "select has_table_privilege('authenticated','schedule_agreement_households','INSERT') v",
+      ),
+    ).toBe(false);
+    await enable(scope.familyId);
+    await agree();
+    const lease = await store.claim();
+    await db.query("delete from schedule_agreement_households where family_id=$1", [
+      scope.familyId,
+    ]);
+    await expect(store.finish(lease.token!, true)).rejects.toThrow("disabled");
+    await expect(store.claim()).rejects.toThrow("disabled");
+    expect(await count("babysitter_schedule_publish_runs")).toBe(0);
+    await enable(scope.familyId);
+    await db.exec(
+      "update schedule_agreement_publications set available_at=now()-interval '1 second'",
+    );
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    const mail = (
+      await db.query<{ id: string; lease: string }>("select * from claim_schedule_emails()")
+    ).rows[0]!;
+    await db.query("delete from schedule_agreement_households where family_id=$1", [
+      scope.familyId,
+    ]);
+    expect(await scalar("select schedule_email_live($1,$2) v", [mail.id, mail.lease])).toBe(false);
+    expect(await count("schedule_private.current_notices")).toBe(0);
+    expect(await count("babysitter_schedule_publish_runs")).toBe(1);
+    expect(await store.status()).toBe("published");
+  } finally {
+    await db.close();
   }
 });
