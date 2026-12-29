@@ -1,3 +1,5 @@
+import { SchedulePreferences } from "@/components/ScheduleNotices";
+import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
 import { Link, createFileRoute, redirect } from "@tanstack/react-router";
 import {
   BellRing,
@@ -115,6 +117,7 @@ function FamilyPage() {
         >
           <EmailSummarySettings />
           <TimesheetNotificationSettings />
+          {scheduleAgreementsEnabled&&isOwner&&family&&<SchedulePreferences familyId={family.id} name={family.name}/>}
         </SettingsSection></VerifiedOnly>
 
         <SettingsSection

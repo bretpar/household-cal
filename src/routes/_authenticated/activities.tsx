@@ -46,7 +46,8 @@ export const Route = createFileRoute("/_authenticated/activities")({
   }),
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: "timesheets" | "recurring" | "caregivers" | "reviews"; timesheet?: string } => ({
+  ): { tab?: "timesheets" | "recurring" | "caregivers" | "reviews"; timesheet?: string; notice?:string } => ({
+    ...(scheduleAgreementsEnabled && search["notice"]!==undefined ? {notice:typeof search["notice"]==="string"?search["notice"]:"invalid"} : {}),
     ...(search["tab"] === "timesheets" || search["tab"] === "recurring" || search["tab"] === "caregivers" || (scheduleAgreementsEnabled && search["tab"] === "reviews")
       ? { tab: search["tab"] as "timesheets" | "recurring" | "caregivers" | "reviews" }
       : {}),
@@ -125,7 +126,7 @@ function ActivitiesPage() {
             </p>}
           </div>
         </header>
-        {tab==="reviews" && family ? <OwnerSchedules key={family.id} familyId={family.id} user={getVerifiedMembership()?.userId??""}/> : tab === "hub" ? (
+        {tab==="reviews" && family ? <OwnerSchedules notice={search.notice} key={family.id} familyId={family.id} user={getVerifiedMembership()?.userId??""}/> : tab === "hub" ? (
           <div className="space-y-5">
             {showTimesheets && <Button
               type="button"

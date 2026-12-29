@@ -22,7 +22,14 @@ export const Route = createFileRoute("/api/public/timesheets/notify")({
           } catch (e) {
             console.error("reconcile retry failed", e);
           }
-          return runTimesheetNotifications(new Date());
+          const result = await runTimesheetNotifications(new Date());
+          try {
+            const { drainScheduleEmails } = await import("@/lib/schedule-notices.server");
+            await drainScheduleEmails();
+          } catch {
+            console.error("Schedule email recovery unavailable");
+          }
+          return result;
         }),
     },
   },

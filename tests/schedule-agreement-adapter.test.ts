@@ -86,3 +86,15 @@ it("uses the authenticated owner and scopes recovery without accepting caller-su
   ).rejects.toThrow();
   expect(mocks.saveReviewDraft).toHaveBeenCalledTimes(1);
 });
+
+it("rejects inbox, preferences and dismissals while the schedule gate is closed", async () => {
+  const { getScheduleNotices, scheduleEmailPreferences, dismissPublication } =
+    await import("@/lib/schedule-notices.functions");
+  await expect(
+    invoke(getScheduleNotices, { role: "owner", families: [scope.familyId] }),
+  ).rejects.toThrow("disabled");
+  await expect(invoke(scheduleEmailPreferences, { familyId: scope.familyId })).rejects.toThrow(
+    "disabled",
+  );
+  await expect(invoke(dismissPublication, randomUUID())).rejects.toThrow("disabled");
+});

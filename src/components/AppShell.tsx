@@ -1,3 +1,5 @@
+import {useScheduleNotices} from "./ScheduleNotices";
+import {actionCount} from "@/lib/schedule-notices";
 import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
 import { Link, useElementScrollRestoration, useRouterState } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, Home, Settings, Sparkles, Users } from "lucide-react";
@@ -49,13 +51,13 @@ const INDEPENDENT_NAV = [
 ] as const;
 
 /** Same OFC frame without mounting household hooks or sync for private accounts. */
-export function IndependentCaregiverShell({ children, syncControl, fitViewport = false, compactMobileLandscape = false, pendingReview = 0 }: {
-  children: ReactNode; syncControl: ReactNode; fitViewport?: boolean; compactMobileLandscape?: boolean; pendingReview?: number;
+export function IndependentCaregiverShell({ children, syncControl, fitViewport = false, compactMobileLandscape = false, scheduleCount=0, pendingReview = 0 }: {
+  children: ReactNode; syncControl: ReactNode; fitViewport?: boolean; compactMobileLandscape?: boolean; pendingReview?: number; scheduleCount?:number;
 }) {
   const pathname = useRouterState({ select: s => s.location.pathname });
   return <ShellChrome active fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape} lockChrome={false}
     nav={INDEPENDENT_NAV} home="/caregiver/today" syncControl={syncControl} pathname={pathname}
-    caregiverResolved accessFailed={false} retryAccess={() => {}} pendingReview={pendingReview}
+    caregiverResolved accessFailed={false} retryAccess={() => {}} pendingReview={pendingReview} scheduleCount={scheduleCount}
     badgeTo="/caregiver/timesheets" isCaregiver>{children}</ShellChrome>;
 }
 
@@ -188,25 +190,32 @@ function ShellFrame({
   useNativeReviewBadge(badgeEligible ? actionableCount : 0, badgeEligible, caregiverResolved && !lockChrome ? (isCaregiver ? "caregiver" : "owner") : undefined);
   const badgeTo = isCaregiver ? "/timesheet" : "/activities";
   const pendingReview = isCaregiver ? myActions : ownerPending;
+  const scheduleCount = actionCount(useScheduleNotices("owner",
+    active && caregiverResolved && !isCaregiver && isOwner && family && !lockChrome ? [family.id] : [],
+  ));
   return <ShellChrome active={active} fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape}
     lockChrome={lockChrome} nav={nav} home="/today" syncControl={<SyncStatusIndicator />} pathname={pathname}
     caregiverResolved={caregiverResolved} accessFailed={accessFailed} retryAccess={retryAccess}
-    pendingReview={pendingReview} badgeTo={badgeTo} isCaregiver={isCaregiver}>{children}</ShellChrome>;
+    pendingReview={pendingReview} scheduleCount={scheduleCount} badgeTo={badgeTo} isCaregiver={isCaregiver}>{children}</ShellChrome>;
 }
 
 function ShellChrome({ children, active, fitViewport, compactMobileLandscape, lockChrome, nav, home, syncControl,
-  pathname, caregiverResolved, accessFailed, retryAccess, pendingReview, badgeTo, isCaregiver }: {
+  pathname, caregiverResolved, accessFailed, retryAccess, pendingReview:timesheetCount, scheduleCount, badgeTo, isCaregiver }: {
   children: ReactNode; active: boolean; fitViewport: boolean; compactMobileLandscape: boolean; lockChrome: boolean;
   nav: readonly { to: (typeof NAV)[number]["to"] | (typeof CAREGIVER_NAV)[number]["to"] | (typeof INDEPENDENT_NAV)[number]["to"]; label: string; icon: typeof Home }[];
   home: "/today" | "/caregiver/today"; syncControl: ReactNode; pathname: string;
   caregiverResolved: boolean; accessFailed: boolean; retryAccess: () => void;
-  pendingReview: number; badgeTo: string; isCaregiver: boolean;
+  pendingReview: number; scheduleCount:number; badgeTo: string; isCaregiver: boolean;
 }) {
+  const pendingReview = timesheetCount + scheduleCount;
+  const badgeLabel = scheduleCount
+    ? [`${scheduleCount} schedule review${scheduleCount === 1 ? "" : "s"}`, timesheetCount && `${timesheetCount} timesheet${timesheetCount === 1 ? "" : "s"}`].filter(Boolean).join(", ")
+    : `${timesheetCount} timesheet${timesheetCount === 1 ? "" : "s"} ${isCaregiver ? "need your attention" : "to review"}`;
   const badgeFor = (to: string) =>
     to === badgeTo && pendingReview > 0 ? (
       <span
         className="absolute top-1 right-[calc(50%-1.5rem)] min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 font-bold text-destructive-foreground"
-        aria-label={`${pendingReview} timesheet${pendingReview === 1 ? "" : "s"} ${isCaregiver ? "need your attention" : "to review"}`}
+        aria-label={badgeLabel}
       >
         {pendingReview}
       </span>
@@ -332,7 +341,7 @@ function ShellChrome({ children, active, fitViewport, compactMobileLandscape, lo
                   className="flex h-10 items-center gap-2 rounded-full px-3 text-sm font-semibold text-muted-foreground transition-colors hover:bg-secondary lg:px-4"
                   activeProps={{ className: "bg-secondary text-foreground" }}
                 >
-                  <span className="relative"><Icon className="h-4 w-4" aria-hidden />{pendingReview > 0 && to === badgeTo ? <span className="absolute -top-1.5 -right-2 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 font-bold text-destructive-foreground">{pendingReview}</span> : null}</span>
+                  <span className="relative"><Icon className="h-4 w-4" aria-hidden />{pendingReview > 0 && to === badgeTo ? <span aria-label={badgeLabel} className="absolute -top-1.5 -right-2 min-w-4 rounded-full bg-destructive px-1 text-center text-[10px] leading-4 font-bold text-destructive-foreground">{pendingReview}</span> : null}</span>
                   <span className="hidden lg:inline">{label}</span>
                 </Link>
               ))}

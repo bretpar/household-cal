@@ -90,3 +90,26 @@ Google delivery and timesheet reconciliation continue independently. The hourly
 recovery job can reclaim interrupted work after a two-minute lease and retry
 failed work after five minutes on its next pass. No client polling is required
 to drive publication.
+
+## Notifications and action indicators (disabled)
+
+- Use authenticated `getScheduleNotices({data:{role,families,notice?}})` for the
+  verified account. The server checks current household membership, roster,
+  recipient, version and draft. An empty targeted result means unavailable.
+  Never substitute another household, month or version.
+- Today cards and email use `/activities?tab=reviews&notice=<uuid>` for owners
+  and `/caregiver/timesheets?notice=<uuid>` for caregivers. The opaque ID grants
+  no access. Review loading and responses use the existing agreement adapters.
+- Count only `review` rows in Activities or Work alongside Timesheets. Invalidate
+  after responding and refresh on focus and every 30 seconds while active.
+  Publication cards are informational for seven days or until the recipient
+  calls `dismissPublication({data:id})`.
+- `scheduleEmailPreferences({data:{familyId,change?}})` reads personal settings.
+  To update one, pass `change: {kind: "review" | "published", enabled: boolean}`.
+  Both default on. Opting out cancels queued mail and keeps in-app actions.
+  Timesheet settings, iOS push consent and app-icon counts remain independent.
+- The pending SQL records notices with each transition and only creates publication
+  notices on successful protected publication. Delivery uses verified addresses,
+  generic email content and a stable per-notice provider key. The hourly job
+  recovers interrupted delivery with five-minute leases, at most five attempts
+  within 24 hours, and a final eligibility check. No recurring reminders.

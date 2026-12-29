@@ -159,6 +159,7 @@ BEGIN
     INSERT INTO public.schedule_agreement_publications(family_id,month,agreement_id,seq)
       VALUES(fam,mon,aid,_expected+1);
   END IF;
+  PERFORM schedule_private.sync_notices(_state,false);
   RETURN _state;
 END $$;
 REVOKE ALL ON FUNCTION public.append_schedule_agreement(uuid,integer,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
@@ -281,6 +282,7 @@ BEGIN
   UPDATE public.babysitter_schedule_publish_runs SET status='applied',completed_at=now() WHERE id=run;
   UPDATE public.schedule_agreement_publications SET status='published',run_id=run,token=NULL,calendar_snapshot=NULL
     WHERE family_id=_family AND month=_month AND agreement_id=_agreement;
+  PERFORM schedule_private.sync_notices(snap,true);
   RETURN 'published';
 END $$;
 REVOKE ALL ON FUNCTION public.claim_schedule_agreement(uuid,date,uuid),
@@ -342,4 +344,142 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.save_schedule_review_draft(uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.save_schedule_review_draft(uuid,jsonb) TO service_role;
+
+-- Keep recipient IDs and delivery claims outside the API schema. No email
+-- addresses, names, times, comments or device tokens are stored in this queue.
+CREATE SCHEMA schedule_private;
+REVOKE ALL ON SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
+CREATE TABLE schedule_private.preferences(
+  family_id uuid NOT NULL REFERENCES public.families ON DELETE CASCADE,
+  recipient uuid NOT NULL, review boolean NOT NULL DEFAULT true, published boolean NOT NULL DEFAULT true,
+  PRIMARY KEY(family_id,recipient)
+);
+CREATE TABLE schedule_private.notices(
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), family_id uuid NOT NULL REFERENCES public.families ON DELETE CASCADE,
+  month date NOT NULL, agreement_id uuid NOT NULL, version integer NOT NULL,
+  recipient uuid NOT NULL, role text NOT NULL, kind text NOT NULL,
+  active boolean NOT NULL DEFAULT true, seen boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(), available_at timestamptz NOT NULL DEFAULT now(),
+  lease uuid, attempts int NOT NULL DEFAULT 0, outcome text,
+  UNIQUE(family_id,month,agreement_id,version,recipient,kind)
+);
+CREATE INDEX schedule_notices_recipient ON schedule_private.notices(recipient,family_id) WHERE active;
+CREATE INDEX schedule_notices_due ON schedule_private.notices(available_at) WHERE active AND outcome IS NULL;
+REVOKE ALL ON ALL TABLES IN SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
+
+-- Invoked in the agreement transaction under its existing household lock.
+-- An unchanged outstanding participant keeps the same claim across responses.
+CREATE FUNCTION schedule_private.sync_notices(s jsonb, _published boolean)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE
+  fam uuid:=(s->>'familyId')::uuid;
+  mon date:=((s->>'month')||'-01')::date;
+  aid uuid:=(s->>'agreementId')::uuid;
+BEGIN
+  UPDATE schedule_private.notices SET active=false
+    WHERE family_id=fam AND month=mon AND agreement_id=aid AND active;
+  INSERT INTO schedule_private.notices(family_id,month,agreement_id,version,recipient,role,kind,outcome)
+    SELECT fam,mon,aid,(s->>'version')::integer,who.id,who.role,
+      CASE WHEN _published THEN 'published' ELSE 'review' END,
+      CASE WHEN (CASE WHEN _published THEN p.published ELSE p.review END) IS FALSE THEN 'disabled' END
+    FROM (
+      SELECT (s->>'ownerId')::uuid id,'owner' role WHERE _published OR s->>'status'='awaiting_owner'
+      UNION ALL
+      SELECT value::uuid,'caregiver' FROM jsonb_each_text(s->'roster')
+        WHERE _published OR (s->>'status'='awaiting_caregivers' AND NOT ((s->'accepted') ? key))
+    ) who LEFT JOIN schedule_private.preferences p ON p.family_id=fam AND p.recipient=who.id
+    ON CONFLICT(family_id,month,agreement_id,version,recipient,kind) DO UPDATE SET active=true;
+END $$;
+
+CREATE FUNCTION schedule_private.role_for(fam uuid,person uuid)
+RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT CASE WHEN u.role='owner' THEN 'owner'
+   WHEN u.role='viewer' AND EXISTS (
+     SELECT FROM public.family_members m JOIN public.babysitter_access_profiles p
+       ON p.family_user_id=u.id AND p.family_id=fam
+     WHERE m.family_id=fam AND m.id=u.family_member_id AND m.active AND m.removed_at IS NULL AND m.role='caregiver'
+   ) THEN 'caregiver' END FROM public.family_users u WHERE u.family_id=fam AND u.user_id=person
+$$;
+
+-- Recheck the whole agreement roster. The review handler enforces this same
+-- boundary. A revoked/reassigned participant invalidates access immediately.
+CREATE VIEW schedule_private.current_notices AS
+ SELECT n.*,coalesce(CASE WHEN n.kind='review' THEN p.review ELSE p.published END,true) AS enabled
+ FROM schedule_private.notices n
+ JOIN LATERAL (SELECT l.state s FROM public.schedule_agreement_log l
+   WHERE l.family_id=n.family_id AND l.agreement_id=n.agreement_id AND l.month=n.month
+   ORDER BY seq DESC LIMIT 1) h ON (h.s->>'version')::integer=n.version
+ LEFT JOIN schedule_private.preferences p ON p.family_id=n.family_id AND p.recipient=n.recipient
+ WHERE n.active
+   AND schedule_private.role_for(n.family_id,(h.s->>'ownerId')::uuid)='owner'
+   AND NOT EXISTS (
+     SELECT FROM jsonb_each_text(h.s->'roster') r WHERE
+       schedule_private.role_for(n.family_id,r.value::uuid) IS DISTINCT FROM 'caregiver'
+       OR NOT EXISTS(SELECT FROM public.family_users u WHERE u.family_id=n.family_id
+         AND u.user_id=r.value::uuid AND u.family_member_id=r.key::uuid))
+   AND (n.kind='published' OR EXISTS (
+     SELECT FROM public.babysitter_schedule_drafts d WHERE d.id=(h.s->>'draftId')::uuid
+      AND d.family_id=n.family_id AND d.month=n.month AND d.revision=(h.s->>'draftRevision')::int));
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
+
+CREATE FUNCTION public.schedule_notice_inbox(_user uuid,_role text,_families uuid[],_notice uuid DEFAULT NULL)
+RETURNS TABLE(id uuid,family_id uuid,month date,agreement_id uuid,version int,kind text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT n.id,n.family_id,n.month,n.agreement_id,n.version,n.kind FROM schedule_private.current_notices n
+ WHERE n.recipient=_user AND n.role=_role AND n.family_id=ANY(_families)
+ AND CASE WHEN _notice IS NULL THEN n.kind='review' OR (NOT n.seen AND n.created_at>now()-interval '7 days')
+     ELSE n.id=_notice END ORDER BY n.created_at DESC
+$$;
+
+CREATE FUNCTION public.schedule_notice_seen(_user uuid,_notice uuid)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ UPDATE schedule_private.notices SET seen=true WHERE id=_notice AND recipient=_user AND kind='published'
+$$;
+
+CREATE FUNCTION public.schedule_notice_prefs(_user uuid,_family uuid,_kind text DEFAULT NULL,_enabled boolean DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF schedule_private.role_for(_family,_user) IS NULL THEN RAISE EXCEPTION 'Unavailable'; END IF;
+ IF _kind IN ('review','published') AND _enabled IS NOT NULL THEN
+   INSERT INTO schedule_private.preferences AS p VALUES(_family,_user,
+     CASE WHEN _kind='review' THEN _enabled ELSE true END,CASE WHEN _kind='published' THEN _enabled ELSE true END)
+   ON CONFLICT(family_id,recipient) DO UPDATE SET
+    review=CASE WHEN _kind='review' THEN _enabled ELSE p.review END,
+    published=CASE WHEN _kind='published' THEN _enabled ELSE p.published END;
+   IF NOT _enabled THEN UPDATE schedule_private.notices SET outcome='disabled',lease=NULL
+     WHERE family_id=_family AND recipient=_user AND kind=_kind AND outcome IS NULL; END IF;
+ END IF;
+ RETURN coalesce((SELECT jsonb_build_object('review',review,'published',published) FROM schedule_private.preferences
+   WHERE family_id=_family AND recipient=_user),'{"review":true,"published":true}'::jsonb);
+END $$;
+
+CREATE FUNCTION public.claim_schedule_emails(_family uuid DEFAULT NULL,_agreement uuid DEFAULT NULL)
+RETURNS TABLE(id uuid,recipient uuid,kind text,role text,lease uuid)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ WITH batch AS (
+   SELECT n.id FROM schedule_private.notices n JOIN schedule_private.current_notices c ON c.id=n.id
+   WHERE n.outcome IS NULL AND n.attempts<5 AND n.available_at<=now() AND c.enabled
+     AND n.created_at>now()-interval '24 hours'
+     AND (_family IS NULL OR (n.family_id=_family AND n.agreement_id=_agreement))
+   ORDER BY n.available_at LIMIT 20 FOR UPDATE OF n SKIP LOCKED
+ )
+ UPDATE schedule_private.notices n SET lease=gen_random_uuid(),attempts=n.attempts+1,available_at=now()+interval '5 minutes'
+ FROM batch WHERE batch.id=n.id RETURNING n.id,n.recipient,n.kind,n.role,n.lease
+$$;
+CREATE FUNCTION public.schedule_email_live(_id uuid,_lease uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT EXISTS(SELECT FROM schedule_private.current_notices WHERE id=_id AND lease=_lease
+   AND available_at>clock_timestamp() AND outcome IS NULL AND enabled)
+$$;
+CREATE FUNCTION public.finish_schedule_email(_id uuid,_lease uuid,_result text)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
+ UPDATE schedule_private.notices SET outcome=_result,lease=NULL
+   WHERE id=_id AND lease=_lease AND _result IN ('sent','suppressed','unavailable')
+$$;
+REVOKE ALL ON FUNCTION public.schedule_notice_inbox(uuid,text,uuid[],uuid), public.schedule_notice_seen(uuid,uuid),
+ public.schedule_notice_prefs(uuid,uuid,text,boolean),public.claim_schedule_emails(uuid,uuid),
+ public.schedule_email_live(uuid,uuid),public.finish_schedule_email(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.schedule_notice_inbox(uuid,text,uuid[],uuid), public.schedule_notice_seen(uuid,uuid),
+ public.schedule_notice_prefs(uuid,uuid,text,boolean),public.claim_schedule_emails(uuid,uuid),
+ public.schedule_email_live(uuid,uuid),public.finish_schedule_email(uuid,uuid,text) TO service_role;
 COMMIT;

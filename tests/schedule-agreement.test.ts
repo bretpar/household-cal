@@ -585,3 +585,128 @@ it("final owner acceptance runs the existing protected publisher once for the co
     await db.close();
   }
 });
+
+it("routes each turn once, cancels old notices and notifies everyone only after publication", async () => {
+  const { db, s, req, append, store } = await fixture();
+  try {
+    const rows = async (user: Actor, notice: string | null = null, family = scope.familyId) =>
+      (
+        await db.query<{ id: string; kind: string; version: number }>(
+          "select * from schedule_notice_inbox($1,$2,array[$3]::uuid[],$4)",
+          [user.userId, user.memberId ? "caregiver" : "owner", family, notice],
+        )
+      ).rows;
+    const claim = async () =>
+      (
+        await db.query<{ id: string; recipient: string; lease: string }>(
+          "select * from claim_schedule_emails()",
+        )
+      ).rows;
+    const live = async (c: { id: string; lease: string }) =>
+      (await db.query<{ live: boolean }>("select schedule_email_live($1,$2) live", [c.id, c.lease]))
+        .rows[0]?.live;
+    await append(owner, 0, req, s);
+    await append(owner, 0, req, s);
+    const first = (await rows(a))[0]!;
+    expect(first.kind).toBe("review");
+    expect(await rows(owner)).toEqual([]);
+    expect(await rows(a, first.id, uuid())).toEqual([]);
+    expect(await rows(b, first.id)).toEqual([]);
+    const initial = await claim();
+    expect(initial).toHaveLength(2);
+    expect(await claim()).toHaveLength(0);
+    expect(await live(initial[0]!)).toBe(true);
+    const approved = await act(s, b, accept);
+    await append(b, 1, command(accept), approved);
+    expect(await rows(b)).toEqual([]);
+    expect(await live(initial.find((c) => c.recipient === b.userId)!)).toBe(false);
+    expect(await rows(a)).toEqual([first]);
+    expect(await claim()).toHaveLength(0);
+    const revised = await act(approved, a, counter);
+    await append(a, 2, command(counter), revised);
+    expect(await rows(a, first.id)).toEqual([]);
+    expect(await live(initial.find((c) => c.recipient === a.userId)!)).toBe(false);
+    expect(await rows(owner)).toMatchObject([{ version: 2, kind: "review" }]);
+    expect(await claim()).toMatchObject([{ recipient: owner.userId }]);
+    const ok = { ...accept, version: 2 };
+    const next = await act(revised, owner, ok);
+    await append(owner, 3, command(ok), next);
+    expect(await rows(owner)).toEqual([]);
+    expect(await rows(a)).toEqual([]);
+    expect(await rows(b)).toMatchObject([{ version: 2, kind: "review" }]);
+    expect(await claim()).toMatchObject([{ recipient: b.userId }]);
+    await append(b, 4, command(ok), await act(next, b, ok));
+    for (const actor of [owner, a, b]) expect(await rows(actor)).toHaveLength(0);
+    const job = await store.claim();
+    await store.finish(job.token!, false);
+    expect(await claim()).toHaveLength(0);
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    for (const actor of [owner, a, b])
+      expect(await rows(actor)).toMatchObject([{ kind: "published", version: 2 }]);
+    expect(await claim()).toHaveLength(3);
+    expect(await claim()).toHaveLength(0);
+    const published = (await rows(a))[0]!;
+    await db.query("select schedule_notice_seen($1,$2)", [b.userId, published.id]);
+    expect(await rows(a)).toHaveLength(1);
+    await db.query("select schedule_notice_seen($1,$2)", [a.userId, published.id]);
+    expect(await rows(a)).toHaveLength(0);
+    expect(await rows(a, published.id)).toHaveLength(1);
+  } finally {
+    await db.close();
+  }
+});
+
+it("honors each recipient's email choices, revocation, stale drafts and service-only access", async () => {
+  const { db, append, s, req, scalar } = await fixture();
+  try {
+    const pref = (who: string, kind: string, enabled: boolean) =>
+      db.query("select schedule_notice_prefs($1,$2,$3,$4)", [who, scope.familyId, kind, enabled]);
+    const inbox = () =>
+      scalar<number>(
+        "select count(*)::int v from schedule_notice_inbox($1,'caregiver',array[$2]::uuid[])",
+        [a.userId, scope.familyId],
+      );
+    await expect(pref(uuid(), "review", true)).rejects.toThrow("Unavailable");
+    await pref(a.userId, "review", false);
+    await append(owner, 0, req, s);
+    expect(await inbox()).toBe(1);
+    const claims = (
+      await db.query<{ id: string; lease: string; recipient: string }>(
+        "select * from claim_schedule_emails($1,$2)",
+        [scope.familyId, scope.agreementId],
+      )
+    ).rows;
+    expect(claims).toMatchObject([{ recipient: b.userId }]);
+    const original = claims[0]!;
+    await db.exec("update schedule_private.notices set available_at=now()-interval '1 minute'");
+    const c = (
+      await db.query<{ id: string; lease: string }>("select * from claim_schedule_emails()")
+    ).rows[0]!;
+    expect(c.id).toBe(original.id);
+    expect(c.lease).not.toBe(original.lease);
+    await db.query("select finish_schedule_email($1,$2,'sent')", [original.id, original.lease]);
+    expect(await scalar("select schedule_email_live($1,$2) v", [c.id, c.lease])).toBe(true);
+    await pref(b.userId, "review", false);
+    expect(await scalar("select schedule_email_live($1,$2) v", [c.id, c.lease])).toBe(false);
+    await pref(b.userId, "review", true);
+    expect((await db.query("select * from claim_schedule_emails()")).rows).toHaveLength(0);
+    await db.exec("update babysitter_schedule_drafts set revision=4");
+    expect(await inbox()).toBe(0);
+    await db.exec(
+      "update babysitter_schedule_drafts set revision=3;update family_members set active=false",
+    );
+    expect(await inbox()).toBe(0);
+    await db.exec("set role authenticated");
+    await expect(inbox()).rejects.toThrow("permission denied");
+    await expect(pref(a.userId, "published", true)).rejects.toThrow("permission denied");
+    await expect(db.query("select * from claim_schedule_emails()")).rejects.toThrow(
+      "permission denied",
+    );
+    await expect(db.query("select * from schedule_private.notices")).rejects.toThrow(
+      "permission denied",
+    );
+  } finally {
+    await db.close();
+  }
+});

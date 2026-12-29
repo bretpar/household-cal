@@ -1,3 +1,5 @@
+import { NoticeTarget } from "./ScheduleNotices";
+import { noticeQueryKey } from "@/lib/schedule-notices";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -14,7 +16,28 @@ import { OwnerScheduleReview } from "./OwnerScheduleReview";
 import { Button } from "./ui/button";
 import type { AgreementScope } from "@/lib/schedule-agreement";
 
-export function OwnerSchedules({ familyId, user }: { familyId: string; user: string }) {
+export function OwnerSchedules({
+  familyId,
+  user,
+  notice,
+}: {
+  familyId: string;
+  user: string;
+  notice?: string | undefined;
+}) {
+  if (notice !== undefined)
+    return (
+      <NoticeTarget role="owner" families={[familyId]} id={notice}>
+        {(scope, version) => (
+          <div className="mx-auto max-w-lg">
+            <Selected key={notice} user={user} scope={scope} targetVersion={version} />
+          </div>
+        )}
+      </NoticeTarget>
+    );
+  return <AllSchedules familyId={familyId} user={user} />;
+}
+function AllSchedules({ familyId, user }: { familyId: string; user: string }) {
   const list = useServerFn(listOwnerSchedules);
   const [picked, pick] = useState("");
   const scopes = useQuery({
@@ -54,7 +77,15 @@ export function OwnerSchedules({ familyId, user }: { familyId: string; user: str
     </div>
   );
 }
-function Selected({ user, scope }: { user: string; scope: AgreementScope }) {
+function Selected({
+  user,
+  scope,
+  targetVersion,
+}: {
+  user: string;
+  scope: AgreementScope;
+  targetVersion?: number;
+}) {
   const read = useServerFn(getScheduleAgreement);
   const submit = useServerFn(respondToSchedule);
   const persist = useServerFn(saveScheduleResponseDraft);
@@ -88,7 +119,10 @@ function Selected({ user, scope }: { user: string; scope: AgreementScope }) {
       invalidateTimesheetQueries(client);
     }
   }, [result.data?.status, client, user, scope.familyId]);
-  const refresh = () => void result.refetch();
+  const refresh = () => {
+    void result.refetch();
+    void client.invalidateQueries({ queryKey: noticeQueryKey });
+  };
   if (result.isError)
     return (
       <Button variant="outline" onClick={refresh}>
@@ -97,6 +131,8 @@ function Selected({ user, scope }: { user: string; scope: AgreementScope }) {
     );
   const v = result.data;
   if (!v) return <p>Loading schedule…</p>;
+  if (targetVersion && targetVersion !== v.version)
+    return <p>This version has been replaced. Open Schedule reviews for the latest version.</p>;
   return (
     <OwnerScheduleReview
       key={sessionKey(user, v)}

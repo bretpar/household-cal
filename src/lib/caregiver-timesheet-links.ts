@@ -1,10 +1,12 @@
+import { scheduleAgreementsEnabled } from "./schedule-agreement-gate";
 import { payPeriodFor, type PaySettings } from "./timesheet-periods";
 import { sanitizeReturnPath } from "./return-path";
 
-export type CaregiverTimesheetSearch = { family_id?: string; period?: string; client_id?: string; log_shift?: string; log_date?: string };
+export type CaregiverTimesheetSearch = { notice?: string; family_id?: string; period?: string; client_id?: string; log_shift?: string; log_date?: string };
 
 /** Preserve link state across the legacy guard redirect; authorization is server-side. */
 export function caregiverTimesheetSearch(search: Record<string, unknown>): CaregiverTimesheetSearch {
+  if (scheduleAgreementsEnabled && search["notice"] !== undefined) return {notice:typeof search["notice"]==="string"?search["notice"]:"invalid"};
   return {
     ...(typeof search["family_id"] === "string" ? { family_id: search["family_id"] } : {}),
     ...(typeof search["period"] === "string" ? { period: search["period"] } : {}),
@@ -20,6 +22,10 @@ export function caregiverGuardRedirectSearch(
   location: { pathname: string; href: string; search: Record<string, unknown> },
 ): CaregiverTimesheetSearch & { redirect?: string } {
   if (target === "/caregiver/timesheets") return caregiverTimesheetSearch(location.search);
+  if(scheduleAgreementsEnabled && target==="/auth" && location.pathname==="/activities" && location.search["tab"]==="reviews" && typeof location.search["notice"]==="string"){
+    const safe=sanitizeReturnPath(location.href);
+    if(safe!=="/today")return {redirect:safe};
+  }
   if (target === "/auth" && location.pathname === "/activities" && location.search["tab"] === "timesheets") {
     const timesheet = location.search["timesheet"];
     if (typeof timesheet === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(timesheet)) {

@@ -1,3 +1,4 @@
+import { drainScheduleEmails } from "./schedule-notices.server";
 import {
   publishFinalAgreement,
   type PublicationStore,
@@ -241,6 +242,7 @@ export async function submitAgreement(
       response.status = await store.status();
     }
   }
+  await drainScheduleEmails(cmd);
   return response;
 }
 
@@ -309,10 +311,9 @@ export async function retryAgreementPublication(
       state.status === "agreed" &&
       state.version === scope.version,
   );
-  return {
-    ...receipt(state),
-    status: await publishFinalAgreement(scope, publicationStore(admin, scope)),
-  };
+  const status = await publishFinalAgreement(scope, publicationStore(admin, scope));
+  await drainScheduleEmails(scope);
+  return { ...receipt(state), status };
 }
 
 // Recover even if the accepting process stopped immediately after the log append.

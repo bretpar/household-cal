@@ -1,5 +1,7 @@
+import { NoticeTarget } from "./ScheduleNotices";
+import { noticeQueryKey } from "@/lib/schedule-notices";
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
   getScheduleAgreement,
@@ -13,6 +15,7 @@ import { CaregiverScheduleReview } from "./CaregiverScheduleReview";
 import { Button } from "./ui/button";
 
 type Props = {
+  notice?: string | undefined;
   user: string;
   households: { family_id: string; name: string }[];
   drafts: ReviewDrafts;
@@ -26,6 +29,21 @@ const options = {
 };
 export function CaregiverWork(props: Props) {
   const [picked, setPicked] = useState(props.drafts.family);
+  if (props.notice !== undefined)
+    return (
+      <NoticeTarget
+        role="caregiver"
+        families={props.households.map((h) => h.family_id)}
+        id={props.notice}
+      >
+        {(scope, version) => (
+          <div className="space-y-3">
+            <strong>{props.households.find((h) => h.family_id === scope.familyId)?.name}</strong>
+            <SelectedSchedule {...props} key={props.notice} scope={scope} targetVersion={version} />
+          </div>
+        )}
+      </NoticeTarget>
+    );
   const family = props.households.find((h) => h.family_id === picked) ?? props.households[0];
   if (!family) return <p>No connected family schedules.</p>;
   return (
@@ -120,7 +138,9 @@ function SelectedSchedule({
   scope,
   drafts,
   refreshCalendar,
-}: Props & { scope: AgreementScope }) {
+  targetVersion,
+}: Props & { scope: AgreementScope; targetVersion?: number }) {
+  const client = useQueryClient();
   const read = useServerFn(getScheduleAgreement);
   const submit = useServerFn(respondToSchedule);
   const save = useServerFn(saveScheduleResponseDraft);
@@ -153,9 +173,14 @@ function SelectedSchedule({
       void refreshCalendar();
     }
   }, [result.data?.status, refreshCalendar]);
-  const refresh = () => void result.refetch();
+  const refresh = () => {
+    void result.refetch();
+    void client.invalidateQueries({ queryKey: noticeQueryKey });
+  };
   if (result.isError) return <Retry retry={refresh} />;
   if (!result.data) return <p>Loading schedule…</p>;
+  if (targetVersion && targetVersion !== result.data.version)
+    return <p>This version has been replaced. Open Work for the latest schedule.</p>;
   return (
     <>
       {openedVersion !== undefined && version !== openedVersion && !result.data.accepted && (
