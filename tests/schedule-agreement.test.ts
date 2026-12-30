@@ -806,7 +806,16 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
         ),
       ),
     );
-    const baseline = readMigrationFiles(config)[110]!;
+    const history = readMigrationFiles(config);
+    const baseline = history[110]!;
+    const agreement = history[111]!;
+    expect(baseline.hash).toBe("e853bd5e5b0763f5e4cd9a6e75037e89f7742a0d75d3f2639571ddc87c4b8c40");
+    expect(agreement.folderMillis).toBe(1798556400000);
+    expect(readFileSync("docs/schedule-agreement-release.md", "utf8")).toContain(agreement.hash);
+    await db.exec(`
+      alter default privileges in schema public grant execute on functions to sandbox_exec;
+      create table unrelated_provider_table(id int);
+    `);
     await db.exec(
       "create schema drizzle; create table drizzle.__drizzle_migrations(id serial primary key, hash text not null, created_at bigint)",
     );
@@ -819,6 +828,31 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
     await migrate(driver, config);
     expect(await count("drizzle.__drizzle_migrations")).toBe(2);
     expect(await count("schedule_agreement_households")).toBe(0);
+    expect(
+      await scalar("select hash v from drizzle.__drizzle_migrations where created_at=$1", [
+        agreement.folderMillis,
+      ]),
+    ).toBe(agreement.hash);
+    expect(
+      await scalar(
+        "select has_table_privilege('sandbox_exec','unrelated_provider_table','SELECT') v",
+      ),
+    ).toBe(true);
+    expect(
+      await scalar(
+        "select has_function_privilege('sandbox_exec','append_schedule_agreement(uuid,integer,jsonb,jsonb)','EXECUTE') v",
+      ),
+    ).toBe(false);
+    expect(
+      await scalar(
+        "select has_function_privilege('service_role','append_schedule_agreement(uuid,integer,jsonb,jsonb)','EXECUTE') v",
+      ),
+    ).toBe(true);
+    expect(
+      await scalar(
+        "select has_table_privilege('service_role','schedule_agreement_log','UPDATE,INSERT,DELETE') v",
+      ),
+    ).toBe(false);
     expect(
       await scalar(
         "select push and not email v from ofc_timesheet_private.timesheet_notification_preferences",
@@ -865,6 +899,42 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
     expect(await count("schedule_private.current_notices")).toBe(0);
     expect(await count("babysitter_schedule_publish_runs")).toBe(1);
     expect(await store.status()).toBe("published");
+  } finally {
+    await db.close();
+  }
+});
+
+it("uses static ACL statements and rolls back unknown grants and SET ROLE access", async () => {
+  const sql = readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8");
+  expect(sql.replace(/GRANT EXECUTE ON/gi, "")).not.toMatch(/\bEXECUTE\b(?!')/i);
+  const { db, scalar } = await fixture(false);
+  try {
+    for (const [setup, message] of [
+      [
+        "create role unexpected bypassrls; alter default privileges in schema public grant select on tables to unexpected",
+        "Unexpected agreement object grant",
+      ],
+      [
+        "create role unexpected; alter default privileges in schema public grant execute on functions to unexpected",
+        "Unexpected agreement object grant",
+      ],
+      [
+        "grant service_role to authenticated with inherit false, set true",
+        "Unexpected effective agreement access",
+      ],
+    ] as const) {
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.exec(setup);
+          await tx.exec(sql);
+        }),
+      ).rejects.toThrow(message);
+      expect(
+        await scalar(
+          "select to_regclass('public.schedule_agreement_log') is null and to_regnamespace('schedule_private') is null v",
+        ),
+      ).toBe(true);
+    }
   } finally {
     await db.close();
   }

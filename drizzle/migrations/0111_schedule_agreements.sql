@@ -556,8 +556,9 @@ GRANT EXECUTE ON FUNCTION public.schedule_notice_inbox(uuid,text,uuid[],uuid), p
  public.schedule_email_live(uuid,uuid),public.finish_schedule_email(uuid,uuid,text) TO service_role;
 --> statement-breakpoint
 -- Provider defaults can grant BYPASSRLS roles access to new public objects.
--- Remove incidental grants only on this migration's objects, then check
--- effective access including inherited privileges and SET ROLE paths.
+-- Only touch this migration's objects. The optional sandbox role may be
+-- absent outside Preview. Reject unknown grants rather than changing a
+-- provider's defaults or silently exposing service-only objects.
 DO $acl$
 DECLARE
   tables oid[] := ARRAY['public.schedule_agreement_households'::regclass,
@@ -569,23 +570,36 @@ DECLARE
     'save_schedule_review_draft','schedule_notice_inbox','schedule_notice_seen','schedule_notice_prefs',
     'claim_schedule_emails','schedule_email_live','finish_schedule_email'));
   svc oid := 'service_role'::regrole;
-  item record;
 BEGIN
   IF cardinality(funcs) <> 13 THEN RAISE EXCEPTION 'Unexpected agreement function overload'; END IF;
-  FOR item IN
-    SELECT DISTINCT c.oid::regclass AS obj, r.rolname FROM pg_class c
-    CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid=a.grantee
-    WHERE c.oid=ANY(tables) AND a.grantee NOT IN (c.relowner,svc)
-  LOOP
-    EXECUTE format('REVOKE ALL ON TABLE %s FROM %I',item.obj,item.rolname);
-  END LOOP;
-  FOR item IN
-    SELECT DISTINCT p.oid::regprocedure AS obj,r.rolname FROM pg_proc p
-    CROSS JOIN LATERAL aclexplode(p.proacl) a JOIN pg_roles r ON r.oid=a.grantee
-    WHERE p.oid=ANY(funcs) AND a.grantee NOT IN (p.proowner,svc)
-  LOOP
-    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM %I',item.obj,item.rolname);
-  END LOOP;
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname='sandbox_exec') THEN
+    REVOKE ALL ON TABLE public.schedule_agreement_households,
+      public.schedule_agreement_log, public.schedule_review_drafts,
+      public.schedule_agreement_publications FROM sandbox_exec;
+    REVOKE ALL ON FUNCTION public.check_schedule_agreement(uuid,date,uuid,jsonb),
+      public.append_schedule_agreement(uuid,integer,jsonb,jsonb),
+      public.agreement_calendar_snapshot(uuid,uuid),
+      public.claim_schedule_agreement(uuid,date,uuid),
+      public.finish_schedule_agreement(uuid,date,uuid,uuid,boolean),
+      public.caregiver_agreement_scopes(uuid,uuid),
+      public.save_schedule_review_draft(uuid,jsonb),
+      public.schedule_notice_inbox(uuid,text,uuid[],uuid),
+      public.schedule_notice_seen(uuid,uuid),
+      public.schedule_notice_prefs(uuid,uuid,text,boolean),
+      public.claim_schedule_emails(uuid,uuid),
+      public.schedule_email_live(uuid,uuid),
+      public.finish_schedule_email(uuid,uuid,text) FROM sandbox_exec;
+  END IF;
+  IF EXISTS (
+    WITH objects(owner_id,acl) AS (
+      SELECT relowner,coalesce(relacl,acldefault('r',relowner)) FROM pg_class WHERE oid=ANY(tables)
+      UNION ALL
+      SELECT proowner,coalesce(proacl,acldefault('f',proowner)) FROM pg_proc WHERE oid=ANY(funcs)
+    )
+    SELECT FROM objects CROSS JOIN LATERAL aclexplode(acl) a
+    WHERE a.grantee NOT IN (owner_id,svc)
+  ) THEN RAISE EXCEPTION 'Unexpected agreement object grant'; END IF;
+  -- Include privileges inherited through memberships and SET ROLE paths.
   IF EXISTS (
     SELECT FROM pg_roles p JOIN pg_roles r ON p.oid=r.oid OR pg_has_role(p.oid,r.oid,'SET')
     WHERE p.rolname IN ('anon','authenticated','sandbox_exec') AND (
