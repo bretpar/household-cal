@@ -95,6 +95,7 @@ export type OwnerReview = AgreementReceipt & {
   recovery?: Recovery;
   confirmed?: ConfirmedSlot[];
   names?: Record<string, string>;
+  previousChanges?: { id: string; before: ReviewSlot | null; after: ReviewSlot | null }[];
   counter?: {
     memberId: string;
     changes: { id: string; before: ReviewSlot | null; after: ReviewSlot | null }[];

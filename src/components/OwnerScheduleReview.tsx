@@ -1,6 +1,6 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import { format, parseISO } from "date-fns";
-import { MessageCircle, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type { OwnerReview } from "@/lib/schedule-agreement";
 import {
   ReviewDrafts,
@@ -59,9 +59,9 @@ export function OwnerScheduleReview({
   const name = (id: string) => v.names?.[id] ?? "Caregiver";
   const notes = v.comments.map((c) => ({
     ...c,
+    current: c.version === v.version,
     author: c.author === "owner" ? "You to " + name(c.memberId) : name(c.memberId),
   }));
-  const newNotes = notes.filter((n) => n.version === v.version && v.status === "awaiting_owner");
   function edit(d: Exceptions) {
     request.current = null;
     setError("");
@@ -93,33 +93,27 @@ export function OwnerScheduleReview({
       refresh();
     }
   }
-  const changes = v.counter?.changes ?? [];
-  const summary = [
-    [changes.filter((c) => c.before && c.after).length, "changed"],
-    [changes.filter((c) => !c.before).length, "added"],
-    [changes.filter((c) => !c.after).length, "removed"],
-  ]
-    .filter(([count]) => count)
-    .map((pair) => pair.join(" "))
-    .join(" · ");
   return (
-    <section className="schedule-review space-y-2">
+    <section className="schedule-review space-y-1">
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold">{format(parseISO(v.month + "-01"), "MMMM yyyy")}</h2>
+        <h2 className="text-lg font-bold">{format(parseISO(v.month + "-01"), "MMMM yyyy")}</h2>
         <Button variant="ghost" size="icon" aria-label="Refresh review" onClick={refresh}>
           <RefreshCw />
         </Button>
       </div>
       {active ? (
-        <p className="text-sm [@media(max-height:600px)]:sr-only">
-          Tap a day to edit shifts or comment.
+        <p className="text-xs text-muted-foreground [@media(max-height:720px)]:sr-only">
+          {v.counter && <strong>{name(v.counter.memberId)} · </strong>}Tap a day to edit shifts or
+          comment.
         </p>
       ) : (
-        <p role="status" className="rounded-xl bg-accent p-3 text-sm font-semibold">
+        <p role="status" className="rounded-lg bg-accent px-2 py-1 text-sm font-semibold">
           {sent && v.status === "awaiting_owner"
             ? "Response saved. Refreshing…"
             : v.status === "awaiting_caregivers"
-              ? "Waiting for caregiver approval."
+              ? v.required.length === 1
+                ? "Schedule sent. Waiting for " + name(v.required[0]!) + " to respond."
+                : "Schedule sent for caregiver approval."
               : statuses[v.status]}
         </p>
       )}
@@ -128,31 +122,17 @@ export function OwnerScheduleReview({
         rows={rows}
         notes={[
           ...notes,
-          ...Object.entries(draft.comments).map(([date, text]) => ({ date, text, author: "You" })),
+          ...Object.entries(draft.comments).map(([date, text]) => ({
+            date,
+            text,
+            current: true,
+            author: "You",
+          })),
         ]}
         onDay={setDay}
       />
 
-      {active && v.counter && (
-        <div className="space-y-1 text-sm">
-          <p className="break-words">
-            <strong>{name(v.counter.memberId)}</strong> · {summary || "Commented on your schedule"}
-          </p>
-          {newNotes.map((note, i) => (
-            <button
-              key={i}
-              onClick={() => setDay(note.date)}
-              className="flex w-full items-center gap-2 rounded-xl bg-accent px-3 py-2 text-left text-sm"
-            >
-              <MessageCircle className="size-4 shrink-0 text-primary" />
-              <span className="min-w-0 line-clamp-2 break-words">
-                <strong>{format(parseISO(note.date), "MMM d")}</strong> · {note.text}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {(active || v.status === "awaiting_caregivers") && (
+      {v.required.length > 1 && (active || v.status === "awaiting_caregivers") && (
         <p className="break-words text-sm text-muted-foreground" role="status">
           <strong className="text-foreground">
             {v.accepted.length} of {v.required.length} approved
@@ -175,7 +155,7 @@ export function OwnerScheduleReview({
           >
             {busy ? "Sending…" : changed ? "Send Revised Schedule" : "Accept Revised Schedule"}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">
+          <p className="text-center text-xs text-muted-foreground [@media(max-height:700px)]:sr-only">
             {changed
               ? "All caregivers will review your changes."
               : pending.length

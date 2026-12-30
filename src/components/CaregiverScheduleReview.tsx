@@ -54,7 +54,7 @@ export function WorkHub({
 }) {
   const [panel, setPanel] = useState(initial);
   return (
-    <div className="mx-auto max-w-2xl space-y-3">
+    <div className={cn("mx-auto max-w-2xl", panel === "schedule" ? "space-y-1" : "space-y-3")}>
       <header className="flex items-center gap-2">
         {panel !== "home" && (
           <Button
@@ -70,7 +70,9 @@ export function WorkHub({
             <ChevronLeft />
           </Button>
         )}
-        <h1 className="text-2xl font-bold sm:text-3xl">
+        <h1
+          className={panel === "schedule" ? "text-lg font-bold" : "text-2xl font-bold sm:text-3xl"}
+        >
           {panel === "home" ? "Work" : panel === "timesheets" ? "Timesheets" : "Schedule Approval"}
         </h1>
       </header>
@@ -148,11 +150,12 @@ export function CaregiverScheduleReview({
   const rows = scheduleRows(view, draft);
   const notes = view.comments.map((c) => ({
     ...c,
+    current: c.version === view.version,
     author: c.author === "owner" ? "Family" : "You",
   }));
   const comments = Object.entries(draft.comments)
     .filter(([, text]) => text.trim())
-    .map(([date, text]) => ({ date, text, author: "Draft" }));
+    .map(([date, text]) => ({ date, text, current: true, author: "Draft" }));
   const changed = Object.keys(draft.edits).length + comments.length;
   async function send() {
     setError("");
@@ -163,21 +166,21 @@ export function CaregiverScheduleReview({
     }
   }
   return (
-    <section className="schedule-review space-y-2">
+    <section className="schedule-review space-y-1">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold">{format(parseISO(view.month + "-01"), "MMMM yyyy")}</h2>
+          <h2 className="text-lg font-bold">{format(parseISO(view.month + "-01"), "MMMM yyyy")}</h2>
         </div>
         <Button aria-label="Refresh schedule" variant="ghost" size="icon" onClick={refresh}>
           <RefreshCw />
         </Button>
       </div>
       {active ? (
-        <p className="text-sm [@media(max-height:600px)]:sr-only">
+        <p className="text-xs text-muted-foreground [@media(max-height:720px)]:sr-only">
           Tap a day to edit shifts or comment.
         </p>
       ) : (
-        <p role="status" className="rounded-xl bg-accent p-3 text-sm font-semibold">
+        <p role="status" className="rounded-lg bg-accent px-2 py-1 text-sm font-semibold">
           {editable(view) ? "Response saved. Refreshing schedule…" : statuses[view.status]}
         </p>
       )}

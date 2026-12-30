@@ -10,7 +10,7 @@ import {
   saveScheduleResponseDraft,
 } from "@/lib/schedule-agreement.functions";
 import type { AgreementScope } from "@/lib/schedule-agreement";
-import { sessionKey, type ReviewDrafts } from "@/lib/schedule-review-mobile";
+import { replacedReview, sessionKey, type ReviewDrafts } from "@/lib/schedule-review-mobile";
 import { CaregiverScheduleReview } from "./CaregiverScheduleReview";
 import { Button } from "./ui/button";
 
@@ -37,7 +37,7 @@ export function CaregiverWork(props: Props) {
         id={props.notice}
       >
         {(scope, version) => (
-          <div className="space-y-3">
+          <div className="space-y-1">
             <strong>{props.households.find((h) => h.family_id === scope.familyId)?.name}</strong>
             <SelectedSchedule {...props} key={props.notice} scope={scope} targetVersion={version} />
           </div>
@@ -47,10 +47,10 @@ export function CaregiverWork(props: Props) {
   const family = props.households.find((h) => h.family_id === picked) ?? props.households[0];
   if (!family) return <p>No connected family schedules.</p>;
   return (
-    <div className="space-y-3">
+    <div className="space-y-1">
       {props.households.length > 1 ? (
         <select
-          className="h-11 w-full rounded-xl border bg-card px-3"
+          className="h-9 w-full rounded-xl border bg-card px-3"
           aria-label="Schedule family"
           value={family.family_id}
           onChange={(e) => {
@@ -104,7 +104,7 @@ function FamilySchedules(props: Props & { familyId: string }) {
     <>
       {scopes.data.length > 1 && (
         <select
-          className="h-11 w-full rounded-xl border bg-card px-3"
+          className="h-9 w-full rounded-xl border bg-card px-3"
           aria-label="Choose schedule"
           value={current.month + current.agreementId}
           onChange={(e) => {
@@ -161,6 +161,7 @@ function SelectedSchedule({
     refetchInterval: (q) =>
       ["publishing", "agreed"].includes(q.state.data?.status ?? "") ? 5000 : 30000,
   });
+  const [submittedVersion, setSubmittedVersion] = useState<number>();
   const published = useRef(false);
   const [openedVersion, setOpenedVersion] = useState<number>();
   const version = result.data?.version;
@@ -179,16 +180,19 @@ function SelectedSchedule({
   };
   if (result.isError) return <Retry retry={refresh} />;
   if (!result.data) return <p>Loading schedule…</p>;
-  if (targetVersion && targetVersion !== result.data.version)
+  if (replacedReview(targetVersion, result.data.version, submittedVersion))
     return <p>This version has been replaced. Open Work for the latest schedule.</p>;
   return (
     <>
-      {openedVersion !== undefined && version !== openedVersion && !result.data.accepted && (
-        <p role="status" className="rounded-xl bg-accent p-3 text-sm">
-          The schedule changed. Review this version before responding. Earlier draft changes were
-          not applied.
-        </p>
-      )}
+      {openedVersion !== undefined &&
+        version !== openedVersion &&
+        version !== submittedVersion &&
+        !result.data.accepted && (
+          <p role="status" className="rounded-xl bg-accent p-3 text-sm">
+            The schedule changed. Review this version before responding. Earlier draft changes were
+            not applied.
+          </p>
+        )}
       <CaregiverScheduleReview
         user={user}
         key={sessionKey(user, result.data)}
@@ -198,7 +202,8 @@ function SelectedSchedule({
         saveDraft={(data) => save({ data })}
         onSend={async (cmd) => {
           try {
-            await submit({ data: cmd });
+            const receipt = await submit({ data: cmd });
+            setSubmittedVersion(receipt.version);
           } finally {
             refresh();
           }

@@ -36,7 +36,7 @@ export const planSchedulePublish = createServerFn({ method: "GET" })
     const db = context.supabase;
     await owner(db, context.userId, data.familyId);
     const { loadPublishPlan } = await import("@/lib/schedule-publish.server");
-    const { draft, plan, eventVersions } = await loadPublishPlan(
+    const { draft, plan, eventVersions, babysitterSourceId } = await loadPublishPlan(
       db as unknown as Db,
       context.userId,
       data.familyId,
@@ -48,7 +48,7 @@ export const planSchedulePublish = createServerFn({ method: "GET" })
     const { data: preview, error } = await supabaseAdmin
       .from("babysitter_schedule_publish_previews")
       .insert({ family_id: data.familyId, draft_id: draft.id, draft_revision: draft.revision,
-        created_by: context.userId, plan: JSON.parse(JSON.stringify(plan)), event_versions: eventVersions })
+        created_by: context.userId, plan: JSON.parse(JSON.stringify({ ...plan, babysitterSourceId })), event_versions: eventVersions })
       .select("id").single();
     if (error || !preview) throw new Error("The publish preview could not be recorded. Try again.");
     return { draftId: draft.id, revision: draft.revision, plan, eventVersions, previewId: preview.id };

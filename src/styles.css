@@ -686,6 +686,13 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
     padding-block: 0.5rem 0;
     scroll-padding-bottom: 7rem;
   }
+  .app-shell-main:has(.schedule-review) header:has([aria-label="Back to Activities"]) {
+    margin-bottom: .25rem;
+  }
+  .app-shell-main:has(.schedule-review) header:has([aria-label="Back to Activities"]) h1 {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+  }
   /* No scrolling content under the nav to blur here. */
   html:not(.native-shell) body:has(.app-shell-bottom-nav):has(.schedule-review)::after {
     display: none;

@@ -1,3 +1,4 @@
+import { ownerRows } from "@/lib/schedule-owner-review";
 import { emptyDraft, scheduleRows } from "@/lib/schedule-review-mobile";
 import { expect, it } from "vitest";
 import { randomUUID as uuid } from "node:crypto";
@@ -138,6 +139,14 @@ it("supports own changes and additions, then owner revision and fresh approvals"
   expect(next.accepted).toEqual([]);
   expect(next.version).toBe(3);
   expect(next.comments.at(-1)?.version).toBe(2);
+  const ownerView = review(next, owner);
+  if (ownerView.role !== "owner") throw Error();
+  expect(ownerRows(ownerView, emptyDraft()).map((r) => r.kind)).toEqual([
+    "modified",
+    "confirmed",
+    "removed",
+  ]);
+  expect(review(next, a)).not.toHaveProperty("previousChanges");
 });
 it("redacts private data and rejects spoofing, unrelated users and cross-caregiver edits", async () => {
   const s = await open();

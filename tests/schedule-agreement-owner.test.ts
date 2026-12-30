@@ -1,3 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OwnerScheduleReview } from "@/components/OwnerScheduleReview";
+import { ReviewDrafts } from "@/lib/schedule-review-mobile";
 import { expect, it, vi } from "vitest";
 import { randomUUID as uuid } from "node:crypto";
 import { ownerResponse, ownerRows, outstanding } from "@/lib/schedule-owner-review";
@@ -166,4 +170,39 @@ it("keeps untouched owner occurrences throughout negotiation and uses the full p
   );
   expect(published.map((r) => r.slot.title)).toEqual(["Morning", "Morning", "Standing"]);
   expect(published.every((r) => r.kind === "confirmed" && !r.editable)).toBe(true);
+});
+
+it("shows only actionable multi-caregiver counts and keeps comments in the day sheet", () => {
+  const render = (data: OwnerReview) =>
+    renderToStaticMarkup(
+      createElement(OwnerScheduleReview, {
+        view: data,
+        user: "owner",
+        drafts: new ReviewDrafts(),
+        saveDraft: async () => 1,
+        send: async () => {},
+        retry: async () => {},
+        refresh: () => {},
+      }),
+    );
+  const active = render({
+    ...view,
+    comments: [{ memberId: first, author: "caregiver", date, text: "Day only", version: 2 }],
+  });
+  expect(active).toContain("1 of 2 approved");
+  expect(active).toContain("bg-member-amber-soft");
+  expect(active).not.toContain("Day only");
+  expect(active).not.toContain("1 changed");
+  expect(active).toContain("sticky bottom-0");
+  const waiting = render({
+    ...view,
+    status: "awaiting_caregivers",
+    names: { [first]: "Alex" },
+    required: [first],
+    accepted: [],
+  });
+  expect(waiting).toContain("Waiting for Alex");
+  expect(waiting).not.toContain("of 1 approved");
+  expect(waiting).not.toContain("Accept Revised Schedule");
+  expect(waiting).toContain("Modified Alex Morning");
 });

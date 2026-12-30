@@ -30,6 +30,12 @@ export const statuses: Record<AgreementStatus, string> = {
   publication_failed: "Publication failed. Your response is saved. The owner can retry.",
   published: "Published to your calendar.",
 };
+// A notification may point to the version just answered. While the fresh
+// read is in flight allow the old view, then only the acknowledged revision.
+export function replacedReview(target: number | undefined, current: number, submitted?: number) {
+  return target !== undefined && current !== target && current !== submitted;
+}
+
 export function editable(view: CaregiverReview) {
   return view.status === "awaiting_caregivers" && !view.accepted;
 }

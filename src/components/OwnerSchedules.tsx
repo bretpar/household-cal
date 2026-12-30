@@ -11,7 +11,7 @@ import {
   saveScheduleResponseDraft,
 } from "@/lib/schedule-agreement.functions";
 import { FAMILY_BUNDLE_KEY, invalidateTimesheetQueries } from "@/lib/calendar-store";
-import { ReviewDrafts, sessionKey } from "@/lib/schedule-review-mobile";
+import { replacedReview, ReviewDrafts, sessionKey } from "@/lib/schedule-review-mobile";
 import { OwnerScheduleReview } from "./OwnerScheduleReview";
 import { Button } from "./ui/button";
 import type { AgreementScope } from "@/lib/schedule-agreement";
@@ -58,11 +58,11 @@ function AllSchedules({ familyId, user }: { familyId: string; user: string }) {
       </p>
     );
   return (
-    <div className="mx-auto max-w-lg space-y-4 pb-6">
+    <div className="mx-auto max-w-lg space-y-1">
       {scopes.data.length > 1 && (
         <select
           aria-label="Schedule review"
-          className="h-11 w-full rounded-xl border bg-card px-3"
+          className="h-9 w-full rounded-xl border bg-card px-3"
           value={scope.agreementId}
           onChange={(e) => pick(e.target.value)}
         >
@@ -110,6 +110,7 @@ function Selected({
     refetchInterval: (q) =>
       ["agreed", "publishing"].includes(q.state.data?.status ?? "") ? 5000 : 30000,
   });
+  const [submittedVersion, setSubmittedVersion] = useState<number>();
   const published = useRef(false);
   useEffect(() => {
     if (result.data?.status === "published" && !published.current) {
@@ -131,7 +132,7 @@ function Selected({
     );
   const v = result.data;
   if (!v) return <p>Loading schedule…</p>;
-  if (targetVersion && targetVersion !== v.version)
+  if (replacedReview(targetVersion, v.version, submittedVersion))
     return <p>This version has been replaced. Open Schedule reviews for the latest version.</p>;
   return (
     <OwnerScheduleReview
@@ -141,7 +142,8 @@ function Selected({
       drafts={drafts}
       saveDraft={(data) => persist({ data })}
       send={async (data) => {
-        await submit({ data });
+        const receipt = await submit({ data });
+        setSubmittedVersion(receipt.version);
       }}
       retry={async () => {
         await retry({ data: { ...scope, version: v.version } });

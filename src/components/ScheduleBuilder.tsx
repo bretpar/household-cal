@@ -1,3 +1,5 @@
+import { useScheduleDestination } from "./ScheduleDestination";
+import { useReviewHouseholds } from "./ScheduleNotices";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -68,6 +70,8 @@ type WorkspaceData = Awaited<ReturnType<typeof loadScheduleWorkspace>>;
 
 function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { familyId: string; month: string; data: WorkspaceData; changeMonth: (m: string) => void; reload: () => Promise<WorkspaceData> }) {
   const { role } = useCalendar();
+  const agreements = useReviewHouseholds().includes(familyId) && role === "owner";
+  const destination = useScheduleDestination(familyId, data.bundle.family?.babysitter_calendar_source_id ?? null, data.bundle.sources, agreements, reload);
   const [bulkOpen, setBulkOpen] = useState(false);
   const save = useServerFn(saveScheduleDraft); const saveTemplate = useServerFn(saveScheduleTemplate);
   const deleteTemplate = useServerFn(deleteScheduleTemplate);
@@ -290,7 +294,8 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       <div className="flex gap-4"><span className="text-member-sky-ink">● Existing</span><span className="text-member-sage-ink">● New</span><span className="text-member-amber-ink">● Modified</span></div>
     </div>
     {message && <div role="status" className="flex items-center gap-3 text-sm"><p>{message}</p>{conflict && <Button variant="outline" disabled={busy} onClick={() => void reloadSaved()}>Reload saved draft</Button>}</div>}
-    {!data.bundle.family?.babysitter_calendar_source_id && <p className="text-sm text-muted-foreground">No Babysitter calendar is selected. Drafts can still be saved.</p>}
+    {destination.picker}
+    {!agreements && !data.bundle.family?.babysitter_calendar_source_id && <p className="text-sm text-muted-foreground">No Babysitter calendar is selected. Drafts can still be saved.</p>}
     <div className="grid grid-cols-7 border-l border-t border-border">
       {weekdays.map(d => <div key={d} className="border-b border-r border-border bg-surface-muted px-2 py-2 text-xs font-semibold">{d}</div>)}
       {Array.from({ length: new Date(`${month}-01T12:00:00Z`).getUTCDay() }, (_, i) => <div key={`empty-${i}`} className="border-b border-r border-border bg-surface-muted/50" />)}
@@ -421,7 +426,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         if (next.shifts.some(x => x.id === shift.id)) modify(next); else setMessage("That shift is already in the draft or on the calendar."); }}
       onDraft={(kind, value) => modify(kind === "ignore" ? ignoreSuggestion(draftRef.current, value) : setNoCare(draftRef.current, value, kind === "noCare"))}
       onSettingsSaved={async () => { await reload(); }} />}
-    {reviewOpen && <ScheduleReviewDialog owner={role==="owner"} familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onResolve={id => {
+    {reviewOpen && <ScheduleReviewDialog owner={role==="owner"} destinationReady={destination.ready} familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onResolve={id => {
         setReviewOpen(false);
         const shift = draftRef.current.shifts.find(s => s.id === id);
         if (shift) {

@@ -19,6 +19,7 @@ import type { EventInput, FamilyBundle, RecurrenceScope } from "@/lib/calendar-o
 import { clipboardFromOccurrence, type EventClipboard } from "@/lib/event-clipboard";
 import {
   appearanceForEvent,
+  babysitterAppearance,
   eventMatchesCategory,
   resolvedCategoryId,
   UNCATEGORIZED_FILTER,
@@ -625,11 +626,8 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
           ref !== null &&
           (ref as { calendar_source_id?: string | null }).calendar_source_id === babysitterId
         ) {
-          return appearanceForEvent(data?.categories ?? [], {
-            ...ref,
-            category_id: null,
-            event_type: null,
-          });
+          const source = data?.sources.find(s => s.id === babysitterId);
+          return babysitterAppearance(ref, source);
         }
         return appearanceForEvent(data?.categories ?? [], ref);
       },

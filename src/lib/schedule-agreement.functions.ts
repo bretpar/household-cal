@@ -64,3 +64,19 @@ export const getReviewHouseholds = createServerFn({ method: "POST" })
     const { reviewHouseholds } = await import("./schedule-agreement.server");
     return reviewHouseholds(context.supabase as unknown as Db, context.userId);
   });
+
+export const scheduleDestination = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input: unknown) =>
+    z
+      .strictObject({
+        familyId: z.uuid(),
+        mapped: z.uuid().nullable(),
+        selection: z.uuid().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { ownerDestination } = await import("./schedule-agreement.server");
+    return ownerDestination(context.supabase as unknown as Db, context.userId, data);
+  });

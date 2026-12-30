@@ -11,8 +11,7 @@ import type { DayRow, Exceptions } from "@/lib/schedule-review-mobile";
 import { shortShiftTime } from "@/lib/schedule-review-mobile";
 
 const tones = {
-  confirmed:
-    "bg-[color-mix(in_srgb,var(--member-sky)_40%,var(--member-sky-soft))] text-member-sky-ink",
+  confirmed: "bg-member-sage text-member-sage-ink",
   added: "bg-member-amber text-member-amber-ink",
   modified: "bg-member-amber text-member-amber-ink",
   removed: "bg-member-coral text-member-coral-ink line-through",
@@ -25,7 +24,7 @@ function shiftLabel(row: DayRow) {
 // The shell's mobile navigation floats above the safe area. Keep the action
 // in flow at the end of short reviews and pinned above that bar on long ones.
 export function ReviewAction({ children }: { children: React.ReactNode }) {
-  return <div className="sticky bottom-0 z-20 space-y-2 bg-background py-2">{children}</div>;
+  return <div className="sticky bottom-0 z-20 space-y-1 bg-background py-1">{children}</div>;
 }
 
 function fullRange(slot: DayRow["slot"]) {
@@ -44,7 +43,7 @@ function ShiftRange({ row }: { row: DayRow }) {
   return (
     <span
       className={cn(
-        "flex w-full flex-wrap justify-center rounded-md py-0.5 text-[10px] font-bold leading-tight tracking-tight sm:text-xs",
+        "flex w-full flex-wrap justify-center rounded-md py-px text-[10px] font-bold leading-[12px] tracking-tight sm:text-xs",
         tones[kind],
       )}
     >
@@ -68,7 +67,7 @@ function ShiftRange({ row }: { row: DayRow }) {
   );
 }
 
-export type ScheduleNote = { date: string; author: string; text: string };
+export type ScheduleNote = { date: string; author: string; text: string; current?: boolean };
 export function ScheduleMonth({
   month,
   rows,
@@ -89,7 +88,9 @@ export function ScheduleMonth({
           const date = format(day, "yyyy-MM-dd");
           if (!date.startsWith(month)) return <div key={date} className="bg-surface-muted/50" />;
           const entries = rows.filter((r) => r.slot.date === date);
-          const hasNote = notes.some((n) => n.date === date && n.text.trim());
+          const comments = notes.filter((n) => n.date === date && n.text.trim());
+          const hasNote = comments.length > 0;
+          const newNote = comments.some((n) => n.current);
 
           return (
             <button
@@ -103,13 +104,23 @@ export function ScheduleMonth({
                     .filter(Boolean)
                     .join(" "),
                 ),
-                hasNote ? "Comment" : "",
+                newNote ? "New comment" : hasNote ? "Comment" : "",
               ].join(" ")}
-              className="flex min-h-11 min-w-0 md:scroll-mt-20 md:scroll-mb-28 flex-col items-center gap-0.5 border-r border-t border-border-soft px-px py-0.5 text-sm max-[350px]:text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+              className={cn(
+                newNote && "bg-member-amber-soft",
+                "flex min-h-11 min-w-0 [@media(max-height:640px)]:min-h-9 md:scroll-mt-20 md:scroll-mb-28 flex-col items-center gap-0.5 border-r border-t border-border-soft px-px py-px text-xs leading-4 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset",
+              )}
             >
               <span className="flex flex-wrap items-center justify-center gap-0.5 font-semibold">
                 {day.getDate()}
-                {hasNote && <MessageCircle className="size-3 fill-primary text-primary" />}
+                {hasNote && (
+                  <MessageCircle
+                    className={cn(
+                      "size-3",
+                      newNote ? "fill-member-amber text-member-amber-ink" : "text-muted-foreground",
+                    )}
+                  />
+                )}
               </span>
               {entries.map((row) => (
                 <ShiftRange key={row.id} row={row} />
@@ -270,7 +281,7 @@ export function ScheduleDaySheet({
                       date,
                       start: "09:00",
                       end: "17:00",
-                      title: "Caregiver shift",
+                      title: "Babysitter",
                     },
                   },
                 })

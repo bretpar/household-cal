@@ -1,3 +1,4 @@
+import { scheduleDestinations, requireScheduleDestination } from "./schedule-destination.server";
 import { drainScheduleEmails } from "./schedule-notices.server";
 import {
   publishFinalAgreement,
@@ -159,7 +160,8 @@ export async function readAgreement(
     // instant on the server, independently of the submitted comparison times.
     const masters = new Map(events.map((e) => [e.id, e.caregiver_event_id ?? e.id]));
     const covered = new Set(state.ops.map((op) => op.original?.occurrenceKey));
-    const comparisons = view.role === "owner" ? view.counter?.changes : view.changes;
+    const comparisons =
+      view.role === "owner" ? (view.counter?.changes ?? view.previousChanges) : view.changes;
     for (const change of comparisons ?? []) {
       const key = state.previousTerms?.[change.id]?.occurrenceKey;
       if (key) covered.add(key);
@@ -257,6 +259,7 @@ export async function submitAgreement(
     resolve,
   );
   if (cmd.action === "propose") {
+    await requireScheduleDestination(admin, cmd.familyId, next.source);
     const preview = await admin
       .from("babysitter_schedule_publish_previews")
       .select("plan,event_versions")
@@ -269,6 +272,7 @@ export async function submitAgreement(
     check(
       !preview.error &&
         preview.data &&
+        preview.data.plan.babysitterSourceId === next.source &&
         canonical(
           preview.data.plan.ops.filter((op: { kind: string }) => op.kind !== "unchanged"),
         ) === canonical(next.ops) &&
@@ -330,6 +334,7 @@ function publicationStore(admin: Required<Db>, scope: AgreementScope): Publicati
       check(!owner.error && owner.data);
       const { loadPublishPlan, publishGateOpen } = await import("./schedule-publish.server");
       check(await publishGateOpen(state.familyId, state.ownerId));
+      await requireScheduleDestination(admin, state.familyId, state.source);
       return loadPublishPlan(admin, state.ownerId, state.familyId, state.month, {
         candidate: state.draft,
       });
@@ -479,4 +484,53 @@ export async function saveReviewDraft(db: Db, userId: string, input: unknown): P
   const saved = await admin.rpc("save_schedule_review_draft", { _actor: userId, _input: cmd });
   check(!saved.error && saved.data === cmd.revision + 1, "Draft changed. Reload before editing.");
   return saved.data;
+}
+
+// Change only the shared calendar field. Keep the default caregiver intact,
+// and reject stale pickers if another owner already chose a destination.
+export async function ownerDestination(
+  db: Db,
+  userId: string,
+  {
+    familyId,
+    mapped,
+    selection,
+  }: {
+    familyId: string;
+    mapped: string | null;
+    selection?: string | undefined;
+  },
+) {
+  await requireHousehold(familyId);
+  const owner = await db
+    .from("family_users")
+    .select("role")
+    .eq("family_id", familyId)
+    .eq("user_id", userId)
+    .single();
+  check(!owner.error && owner.data?.role === "owner");
+  const family = await db
+    .from("families")
+    .select("babysitter_calendar_source_id")
+    .eq("id", familyId)
+    .single();
+  check(!family.error && family.data?.babysitter_calendar_source_id === mapped);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const options = await scheduleDestinations(supabaseAdmin, familyId, mapped);
+  if (!selection) return options;
+  const selected = options.choices.find((c) => c.id === selection);
+  check(!options.selected && selected);
+  const update = db
+    .from("families")
+    .update({ babysitter_calendar_source_id: selection })
+    .eq("id", familyId);
+  const saved = await (
+    mapped
+      ? update.eq("babysitter_calendar_source_id", mapped)
+      : update.is("babysitter_calendar_source_id", null)
+  )
+    .select("id")
+    .single();
+  check(!saved.error && saved.data);
+  return { selected, choices: [] };
 }

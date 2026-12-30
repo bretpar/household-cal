@@ -36,8 +36,9 @@ const sameAssignment = (a: Assignment, b: Assignment) => JSON.stringify(a) === J
  * additions, removals). Publishing itself stays a separate explicit action —
  * no calendar, Google, or Timesheet writes happen here.
  */
-export function ScheduleReviewDialog({ owner, familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onResolve, onUndoRemoval, onPublished }: {
+export function ScheduleReviewDialog({ destinationReady, owner, familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onResolve, onUndoRemoval, onPublished }: {
   owner?: boolean;
+  destinationReady?: boolean;
   familyId: string;
   month: string;
   draft: ScheduleDraft;
@@ -66,7 +67,7 @@ export function ScheduleReviewDialog({ owner, familyId, month, draft, revision, 
   const [sending,setSending]=useState(false);
   const sendingRef=useRef(false);
   async function sendForReview(){
-    if(!owner||!scheduleAgreementsEnabled||!preview||!readiness?.ready||stale||publishing||sendingRef.current)return;
+    if(!destinationReady||!owner||!scheduleAgreementsEnabled||!preview||!readiness?.ready||stale||publishing||sendingRef.current)return;
     sendingRef.current=true;setSending(true);setError("");
     try{
       await propose({data:{action:"propose",familyId,month,agreementId:preview.previewId,requestId:preview.previewId,
@@ -436,7 +437,8 @@ export function ScheduleReviewDialog({ owner, familyId, month, draft, revision, 
             <Button variant="outline" disabled={loading || sending} onClick={() => void refresh()}>
               <RefreshCw className="h-4 w-4" />Refresh preview
             </Button>
-            {owner && scheduleAgreementsEnabled && gateOpen && <Button variant="outline" disabled={loading || sending || publishing || !!result || stale || !readiness?.ready} onClick={()=>void sendForReview()}>
+            {owner && scheduleAgreementsEnabled && gateOpen && !destinationReady && <p className="text-sm">Verify the Babysitter calendar in Schedule Creator before sending.</p>}
+            {owner && scheduleAgreementsEnabled && gateOpen && <Button variant="outline" disabled={!destinationReady || loading || sending || publishing || !!result || stale || !readiness?.ready} onClick={()=>void sendForReview()}>
               {sending?"Sending…":"Send for Review"}
             </Button>}
             {gateLoading ? (

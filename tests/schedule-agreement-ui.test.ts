@@ -1,9 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { WorkHub } from "@/components/CaregiverScheduleReview";
+import { CaregiverScheduleReview, WorkHub } from "@/components/CaregiverScheduleReview";
 import { ScheduleMonth } from "@/components/ScheduleMonthEditor";
-import { emptyDraft, scheduleRows } from "@/lib/schedule-review-mobile";
+import {
+  emptyDraft,
+  scheduleRows,
+  ReviewDrafts,
+  replacedReview,
+} from "@/lib/schedule-review-mobile";
 import type { CaregiverReview } from "@/lib/schedule-agreement";
 
 const month = "2027-05",
@@ -95,7 +100,7 @@ it("separates Work badges and opens the requested panel directly", () => {
   expect(render("schedule")).not.toContain("Time card destination");
 });
 
-it("keeps unchanged submitted ranges neutral and edits each eligible shift by ID", () => {
+it("keeps unchanged submitted ranges green and edits each eligible shift by ID", () => {
   const both = {
     ...view,
     changes: [...view.changes, { id: "late", before: afternoon, after: afternoon, editable: true }],
@@ -110,7 +115,7 @@ it("keeps unchanged submitted ranges neutral and edits each eligible shift by ID
     createElement(ScheduleMonth, { month, rows, notes: [], onDay: () => {} }),
   );
   expect(html).toContain("Unchanged School pickup");
-  expect(html).toContain("text-member-sky-ink");
+  expect(html).toContain("text-member-sage-ink");
   expect(html.match(/bg-member-amber/g)).toHaveLength(1);
   draft.edits["late"] = { kind: "change", id: "late", ...afternoon, start: "14:45" };
   draft.edits["early"] = { kind: "remove", id: "early" };
@@ -120,4 +125,49 @@ it("keeps unchanged submitted ranges neutral and edits each eligible shift by ID
   ]);
   delete draft.edits["early"];
   expect(scheduleRows(both, draft)[1]?.slot.start).toBe("14:45");
+});
+
+it("keeps the acknowledged version open without accepting unrelated stale links", () => {
+  expect(replacedReview(1, 2)).toBe(true);
+  expect(replacedReview(1, 1, 2)).toBe(false);
+  expect(replacedReview(1, 2, 2)).toBe(false);
+  expect(replacedReview(1, 3, 2)).toBe(true);
+});
+
+it("keeps the six-week calendar read-only after a response and waits for publication", () => {
+  const render = (status: CaregiverReview["status"]) =>
+    renderToStaticMarkup(
+      createElement(CaregiverScheduleReview, {
+        view: {
+          ...view,
+          role: "caregiver",
+          status,
+          version: 2,
+          month,
+          timeZone: "UTC",
+          agreementId: "a",
+          familyId: "f",
+          accepted: true,
+          comments: [
+            { author: "owner", text: "Old", date: month + "-03", version: 1 },
+            { author: "caregiver", text: "Day details", date, version: 2 },
+          ],
+        },
+        drafts: new ReviewDrafts(),
+        user: "me",
+        refresh: () => {},
+        onSend: async () => {},
+      }),
+    );
+  const sent = render("awaiting_owner");
+  expect(sent).toContain("Waiting for the owner");
+  expect(sent).toContain("Modified School pickup");
+  expect(sent).not.toContain("Accept Schedule");
+  expect(sent).not.toContain("Day details");
+  expect(sent.match(/bg-member-amber-soft/g)).toHaveLength(1);
+  expect(sent.match(/type="button" aria-label="\w+, May/g)).toHaveLength(31);
+  expect(sent.match(/bg-surface-muted\/50/g)).toHaveLength(11);
+  for (const state of ["agreed", "publishing", "publication_failed"] as const)
+    expect(render(state)).not.toContain("Published to your calendar");
+  expect(render("published")).toContain("Published to your calendar");
 });

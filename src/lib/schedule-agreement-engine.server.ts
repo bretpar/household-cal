@@ -78,6 +78,24 @@ export function review(s: State, actor: Actor): OwnerReview | CaregiverReview {
       draft,
       ops: s.ops,
       ...(s.counter ? { counter: s.counter } : {}),
+      ...(s.previousTerms && !s.counter
+        ? {
+            // Owner revisions are compared with the caregiver's last submission.
+            // Reverting an update can remove the op from the publication plan.
+            previousChanges: Object.entries(s.previousTerms).map(([id, term]) => {
+              const shift = draft.shifts.find((item) => item.id === id);
+              return {
+                id,
+                before: term.offered,
+                after: shift
+                  ? slot(shift)
+                  : s.ops.some((op) => op.shiftId === id)
+                    ? null
+                    : term.original,
+              };
+            }),
+          }
+        : {}),
       draftId,
       draftRevision,
       required,

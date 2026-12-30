@@ -20,17 +20,20 @@ export function shiftMember(v: OwnerReview, id: string) {
 export function ownerRows(v: OwnerReview, draft: Exceptions) {
   const ids = new Set([
     ...(v.confirmed ? [] : v.draft.shifts.map((s) => s.id)),
+    ...(v.previousChanges ?? []).map((c) => c.id),
     ...v.ops.map((o) => o.shiftId),
     ...(v.counter?.changes ?? []).map((c) => c.id),
   ]);
   const changes = [...ids].map((id) => {
     const op = v.ops.find((o) => o.shiftId === id);
     const delta = v.counter?.changes.find((c) => c.id === id);
-    const after = v.draft.shifts.find((s) => s.id === id) ?? null;
+    const previous = v.previousChanges?.find((c) => c.id === id);
+    const after = v.draft.shifts.find((s) => s.id === id) ?? previous?.after ?? null;
     // An unchanged entry in a counter can still be a create/update in the
     // publication plan. Only consult that plan for the initial comparison.
     let before: ReviewSlot | null = after;
     if (delta) before = delta.before;
+    else if (previous) before = previous.before;
     else if (!v.counter && op) before = op.original ?? null;
     return {
       id,
