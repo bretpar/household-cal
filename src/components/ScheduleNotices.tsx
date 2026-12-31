@@ -11,7 +11,12 @@ import {
   dismissPublication,
   getScheduleNotices,
   scheduleEmailPreferences,
+  schedulePushPreferences,
 } from "@/lib/schedule-notices.functions";
+import { getVerifiedMembership } from "@/lib/auth-guard";
+import { matchPushDevice, changePushConsent } from "@/lib/native-push-sync";
+import { pushAvailable, pushCommand } from "@/lib/native-push";
+import { toast } from "sonner";
 import { Switch } from "./ui/switch";
 import type { AgreementScope } from "@/lib/schedule-agreement";
 
@@ -146,6 +151,31 @@ export function SchedulePreferences({ familyId, name }: { familyId: string; name
   const run = useServerFn(scheduleEmailPreferences);
   const client = useQueryClient();
   const key = ["schedule-email-preferences", user, familyId];
+  const push = useServerFn(schedulePushPreferences);
+  const pushKey = ["schedule-push-preferences", user, familyId];
+  const pushPrefs = useQuery({
+    queryKey: pushKey, gcTime: 0, retry: false, enabled: scheduleAgreementsEnabled && !!user,
+    queryFn: ({ signal }) => push({ data: { familyId }, signal }),
+  });
+  const savePush = useMutation({
+    mutationFn: async (change: { kind: "review" | "published"; enabled: boolean }) => {
+      const account = getVerifiedMembership();
+      if (!account || account.userId !== user) throw Error("Account changed");
+      if (change.enabled && pushAvailable()) {
+        if ((await pushCommand("status", account))?.scheduleRouting) {
+          const status = await changePushConsent(account, true);
+          if (status?.permission === "denied") toast.message("Allow notifications in iPhone Settings to receive alerts.");
+        } else {
+          toast.message("Schedule alerts require an updated iPhone app.");
+        }
+        if (account !== getVerifiedMembership()) throw Error("Account changed");
+      }
+      const saved = await push({ data: { familyId, change } });
+      if (account === getVerifiedMembership()) void matchPushDevice(account);
+      return saved;
+    },
+    onSuccess: data => client.setQueryData(pushKey, data),
+  });
   const prefs = useQuery({
     queryKey: key,
     gcTime: 0,
@@ -159,18 +189,25 @@ export function SchedulePreferences({ familyId, name }: { familyId: string; name
   });
   return (
     <fieldset className="space-y-3 rounded-2xl border bg-card p-4">
-      <legend className="text-sm font-bold">Schedule emails · {name}</legend>
+      <legend className="text-sm font-bold">Schedule notifications · {name}</legend>
       {(["review", "published"] as const).map((kind) => (
-        <label className="flex items-center justify-between gap-3 text-sm" key={kind}>
-          {kind === "review" ? "Schedule needs my response" : "Schedule published"}
-          <Switch
-            disabled={!prefs.data || update.isPending}
-            checked={prefs.data?.[kind] ?? false}
-            onCheckedChange={(enabled) => update.mutate({ kind, enabled })}
-          />
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm" key={kind}>
+          <span>{kind === "review" ? "Schedule needs my response" : "Schedule published"}</span>
+          <div className="flex gap-3">
+            <label className="flex items-center gap-2">Email
+              <Switch aria-label={kind === "review" ? "Schedule review email" : "Schedule published email"}
+                disabled={!prefs.data || update.isPending} checked={prefs.data?.[kind] ?? false}
+                onCheckedChange={(enabled) => update.mutate({ kind, enabled })} />
+            </label>
+            {pushPrefs.data && <label className="flex items-center gap-2">Push
+              <Switch aria-label={kind === "review" ? "Schedule review push" : "Schedule published push"}
+                disabled={savePush.isPending} checked={pushPrefs.data[kind]}
+                onCheckedChange={(enabled) => savePush.mutate({ kind, enabled })} />
+            </label>}
+          </div>
+        </div>
       ))}
-      {(prefs.isError || update.isError) && (
+      {(prefs.isError || update.isError || pushPrefs.isError || savePush.isError) && (
         <p role="alert">Couldn’t confirm these preferences. Please reload.</p>
       )}
     </fieldset>

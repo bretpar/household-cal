@@ -10,7 +10,8 @@ import { qaPolicy, qaRecipient, testFlightFixture, type QaPolicy } from "./ios-p
 import { postPushFetch } from "./ios-push-fetch.server";
 import { postPushHttp2, supportsPushHttp2 } from "./ios-push-http2.server";
 import { hasFeature } from "@/lib/features";
-import { IOS_PUSH_TOPIC, iosPushPayload, type IosPushEnvironment, type IosPushKind, type RegisterIosPushInput } from "@/lib/ios-push";
+import { scheduleAgreementsEnabled } from "./schedule-agreement-gate";
+import { reviewPushPayload, type ReviewDelivery, type ReviewPushKind, IOS_PUSH_TOPIC, iosPushPayload, type IosPushEnvironment, type IosPushKind, type RegisterIosPushInput } from "@/lib/ios-push";
 
 type AnyDb = { from: (t: string) => any; rpc: (f: string, a: unknown) => any };
 type Env = Record<string, string | undefined>;
@@ -237,13 +238,24 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
   if (config.fixture && config.fixture.family !== input.familyId) throw new PushError("forbidden");
   if (input.environment !== config.environment) throw new PushError("conflict");
   const db = await database(deps);
-  await assertPushScope(db, caller.userId, input.familyId);
+  const modern = reviewPushEnabled(caller.userId, deps.env);
+  if (!modern && input.routing && !input.routing.alerts) throw new PushError("forbidden");
+  try {
+    await assertPushScope(db, caller.userId, input.familyId);
+  } catch (error) {
+    if (!modern || !input.routing || !(error instanceof PushError) || error.code !== "forbidden") throw error;
+    // The registration RPC also validates the account, session and actual
+    // household role. Schedule-only editors must not acquire Timesheet access.
+    if (!input.routing.badges && !(input.routing.alerts && await schedulePushWanted(db, caller.userId, input.familyId))) throw error;
+  }
   // Never enroll or rotate an unapproved token during the delivery window.
   const policy = config.qa;
   if (policy && (policy.family !== input.familyId || policy.devices[input.bindingId]?.user !== caller.userId)) {
     throw new PushError("forbidden");
   }
-  const { data, error } = await db.rpc(policy ? "renew_ios_push_sandbox" : "register_ios_push_device", {
+  const { data, error } = await db.rpc(policy ? "renew_ios_push_sandbox" : modern ? "register_review_device" : "register_ios_push_device", {
+    ...(modern ? { _alerts: input.routing?.alerts ?? true, _badges: input.routing?.badges ?? false,
+      _capable: !!input.routing } : {}),
     _user: caller.userId, _session: caller.sessionId, _binding: input.bindingId, _environment: input.environment,
     _family: input.familyId,
     ...(policy ? { _policy: policy } : { _ciphertext: await encryptPushToken(input.token, config.encryptionKey) }),
@@ -318,7 +330,7 @@ export function interpretApnsResponse(status: number, apnsId: string | null, bod
   return { outcome: "failed", code: `config_${code}` };
 }
 
-async function sendToApns(config: PushConfig, deviceToken: string, binding: string, expiresAtMs: number, deps: PushDeps): Promise<ApnsResult> {
+async function sendToApns(config: PushConfig, deviceToken: string, binding: string, expiresAtMs: number, deps: PushDeps, delivery?: ReviewDelivery): Promise<ApnsResult> {
   const now = (deps.now ?? Date.now)();
   if (config.environment !== "production" && config.environment !== "sandbox") return { outcome: "failed", code: "environment_mismatch" };
   const host = config.environment === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
@@ -332,10 +344,13 @@ async function sendToApns(config: PushConfig, deviceToken: string, binding: stri
         "apns-topic": IOS_PUSH_TOPIC,
         "apns-push-type": "alert",
         "apns-priority": "10",
-        "apns-expiration": String(Math.floor(expiresAtMs / 1000)),
+        "apns-expiration": delivery && "badge" in delivery ? "0" : String(Math.floor(expiresAtMs / 1000)),
+        ...(delivery && "badge" in delivery ? {
+          "apns-collapse-id": "ofc-review-badge",
+        } : delivery ? { "apns-collapse-id": delivery.notice } : {}),
         "content-type": "application/json",
       },
-      body: JSON.stringify(iosPushPayload(binding)),
+      body: JSON.stringify(delivery ? reviewPushPayload(binding, delivery) : iosPushPayload(binding)),
     });
   } catch {
     return { outcome: "retry", code: "network" };
@@ -389,6 +404,49 @@ export async function timesheetPushStillEligible(db: AnyDb, claim: Pick<Claim, "
     (t.status === "needs_correction" && claim.version_key === `correction:${t.id}:${t.reviewed_at}`);
 }
 
+type ReviewClaim = Omit<Claim, "kind"> & { kind: ReviewPushKind };
+function isReviewClaim(c: Claim | ReviewClaim): c is ReviewClaim {
+  return c.kind === "review_badge" || c.kind === "schedule_review" || c.kind === "schedule_published";
+}
+
+// Server-only pilot. Missing, malformed or expanded lists disable both new channels.
+function reviewAccounts(env: Env = process.env): string[] {
+  if (!scheduleAgreementsEnabled || env["IOS_REVIEW_PUSH_ENABLED"] !== "true") return [];
+  const ids = env["IOS_REVIEW_PUSH_QA_USER_IDS"]?.toLowerCase().split(",") ?? [];
+  if (!ids.length || ids.length > 2 || new Set(ids).size !== ids.length ||
+      !ids.every(id => id.length === 36 && QA_UUID.test(id))) return [];
+  const config = iosPushConfig(env);
+  return config && !config.qa && env["IOS_PUSH_REGISTRATION_MODE"] === "live" ? ids : [];
+}
+
+export function reviewPushEnabled(userId: string, env: Env = process.env) {
+  return reviewAccounts(env).includes(userId.toLowerCase());
+}
+
+export async function schedulePushWanted(db: AnyDb, user: string, family: string | null) {
+  const r = await db.rpc("schedule_push_wanted", { _user: user, _family: family });
+  if (r.error || typeof r.data !== "boolean") throw new PushError("retryable");
+  return r.data;
+}
+
+// A committed change must never fail or change its outcome because APNs is unavailable.
+export async function refreshReviewPushes(family: string | null, deps: PushDeps = {}) {
+  if (!reviewAccounts(deps.env).length) return;
+  try {
+    const db = await database(deps);
+    const config = iosPushConfig(deps.env);
+    if (!config) return;
+    await apnsProviderToken(config, (deps.now ?? Date.now)());
+    const queued = await db.rpc("refresh_review_pushes", { _qa_users: reviewAccounts(deps.env), _family: family, _schedule: true, _badges: true });
+    if (queued.error) throw new Error();
+    if (queued.data || family === null) await deliverPendingIosPushes({ ...deps, db });
+  } catch {
+    // The scheduler records recovery failures. Never fail a user mutation.
+    if (family === null) throw Error("Review push recovery unavailable");
+    console.error("[ios-push] review reconciliation deferred");
+  }
+}
+
 const MAX_PASSES = 3;
 
 /** Sends everything due. Bounded: at most three passes with short jittered waits in between. */
@@ -415,8 +473,9 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
       ? await db.rpc("claim_ios_push_sandbox", { _policy: policy })
       : await db.rpc("claim_ios_push_deliveries", { _limit: 25, _lease_seconds: 60 });
     if (error) throw new Error("push claim failed");
-    const claims = (data ?? []) as Claim[];
+    const claims = (data ?? []) as (Claim | ReviewClaim)[];
     let waitMs = 0;
+    let followUp = false;
     for (const claim of claims) {
       const finish = (outcome: string, extra: { apnsId?: string | null; code?: string; retryAt?: string; invalidatedAt?: string | null } = {}) =>
         db.rpc("complete_ios_push_delivery", {
@@ -431,7 +490,8 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           await finish("cancelled", { code: "qa_denied" });
           continue;
         }
-        if (!(await timesheetPushStillEligible(db, claim))) {
+        if (isReviewClaim(claim) ? !reviewPushEnabled(claim.recipient_user_id, deps.env) || !!claim.timesheet_id :
+            !(await timesheetPushStillEligible(db, claim))) {
           await finish("cancelled", { code: "no_longer_eligible" });
           continue;
         }
@@ -451,7 +511,22 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           await finish("cancelled", { code: "stale_binding" });
           continue;
         }
-        const result = await sendToApns(config, token, claim.binding_id, new Date(claim.expires_at).getTime(), deps);
+        let delivery: ReviewDelivery | undefined;
+        if (isReviewClaim(claim)) {
+          const authorized = await db.rpc("review_push_live", { _id: claim.id, _lease: claim.lease_token });
+          const payload = authorized.data;
+          if (!authorized.error && payload && stillAuthorized() && reviewPushEnabled(claim.recipient_user_id, deps.env)) {
+            if (claim.kind === "review_badge" && Number.isSafeInteger(payload.badge) && payload.badge >= 0)
+              delivery = { badge: payload.badge };
+            else if (claim.kind !== "review_badge" && payload.notice === claim.version_key && UUID.test(payload.notice))
+              delivery = { notice: payload.notice, published: claim.kind === "schedule_published" };
+          }
+          if (!delivery) {
+            await finish("cancelled", { code: "obsolete_review" });
+            continue;
+          }
+        }
+        const result = await sendToApns(config, token, claim.binding_id, new Date(claim.expires_at).getTime(), deps, delivery);
         if (result.outcome === "sent") {
           await finish("sent", { apnsId: result.apnsId });
           totals.sent += 1;
@@ -466,9 +541,17 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
       } catch {
         await finish("failed", { code: "internal" });
         totals.failed += 1;
+      } finally {
+        // A change during transport was deliberately held behind this lease.
+        if (claim.kind === "review_badge" && !policy && stillAuthorized() && reviewPushEnabled(claim.recipient_user_id, deps.env)) {
+          const queued = await db.rpc("refresh_review_pushes", {
+            _qa_users: [claim.recipient_user_id], _binding: claim.binding_id, _family: null, _schedule: false, _badges: true,
+          });
+          if (queued.data) followUp = true;
+        }
       }
     }
-    if (waitMs === 0) break;
+    if (waitMs === 0 && !followUp && claims.length < 25) break;
     if (pass < MAX_PASSES - 1) await sleep(waitMs);
   }
   return totals;

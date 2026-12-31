@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import UserNotifications
 import Capacitor
@@ -72,6 +73,14 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
     private var autoRetryAvailable = true
     private var networkSatisfied = true
     private let pathMonitor = NWPathMonitor()
+    private let calendarCache = CalendarCachePlugin()
+    private var offlineHost: UIHostingController<OfflineCalendarView>?
+    private var offlineTimer: Timer?
+    private var offlineRetry: Timer?
+    // A Wi-Fi path does not guarantee that the hosted document is reachable.
+    private var transportFailure = false
+    private var disconnected: Bool { !networkSatisfied || transportFailure }
+    private var offlineAttempt = 0
     private var navigationProxy: StartupNavigationProxy?
 
     override open func capacitorDidLoad() {
@@ -79,7 +88,9 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         bridge?.notificationRouter.pushNotificationHandler = NativePush.shared
         NativePush.shared.install(webView)
         bridge?.registerPluginInstance(AppleSignInPlugin())
-        bridge?.registerPluginInstance(CalendarCachePlugin())
+        bridge?.registerPluginInstance(calendarCache)
+        calendarCache.offlineChanged = { [weak self] in self?.hideOffline() }
+        NotificationCenter.default.addObserver(self, selector: #selector(hideOffline), name: UIApplication.willResignActiveNotification, object: nil)
         // Install before the first navigation: neither this timer nor recovery
         // controls depend on HTML, the entry script, React, or network access.
         webView?.configuration.userContentController.add(self, name: recoveryHandler)
@@ -96,8 +107,13 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                let restored = !self.networkSatisfied && path.status == .satisfied
                 self.networkSatisfied = path.status == .satisfied
+                if restored { self.autoRetryAvailable = true }
                 if self.networkSatisfied { self.attemptAutomaticRetry() }
+                else if self.canCoverCalendar && UIApplication.shared.applicationState == .active {
+                    self.showStartupRecovery()
+                }
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "ofc.startup.path"))
@@ -179,6 +195,9 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         } else if body["status"] == "ready" {
             // Sent only after the existing painted-splash handoff succeeds;
             // accepted while recovery is visible for the same attempt.
+            guard networkSatisfied else { showStartupRecovery(); return }
+            transportFailure = false
+            hideOffline()
             awaitingStartup = false
             handoffAttempt = nil
             autoRetryAvailable = true
@@ -203,6 +222,12 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         url.scheme == "https" && ["ourfamilycalendar.com", "www.ourfamilycalendar.com", "our-fam-cal.lovable.app"].contains(url.host ?? "")
     }
 
+    private var canCoverCalendar: Bool {
+        if awaitingStartup { return true }
+        guard let url = webView?.url, isAppURL(url) else { return false }
+        return ["/today", "/calendar", "/caregiver/today", "/caregiver/calendar"].contains(url.path)
+    }
+
     private func showStartupRecovery() {
         // Keep awaitingStartup so a late ready from this attempt dismisses recovery.
         startupWatchdog?.cancel()
@@ -211,7 +236,7 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         startupGraceCheck = nil
         defer { attemptAutomaticRetry() }
         if let url = webView?.url, isAppURL(url) { retryURL = url }
-        webView?.stopLoading()
+        if awaitingStartup { webView?.stopLoading() }
         if recoveryView == nil {
             let recovery = UIView(frame: view.bounds)
             recovery.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -276,6 +301,8 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         recoveryMessage?.text = "Can't reach the calendar right now. Check your connection, then try again."
         retryButton?.isEnabled = true
         if let recovery = recoveryView { view.bringSubviewToFront(recovery) }
+        if disconnected && offlineHost == nil { showOffline() }
+        if transportFailure { scheduleOfflineRetry() }
         // Call the installed native plugin directly, even if no JavaScript ran.
         if let plugin = bridge?.plugin(withName: "SplashScreen"), plugin.responds(to: NSSelectorFromString("hide:")) {
             let call = CAPPluginCall(callbackId: "ofc-startup-recovery", methodName: "hide", options: ["fadeOutDuration": 180], success: { _, _ in }, error: { _ in })
@@ -285,15 +312,74 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         UIAccessibility.post(notification: .screenChanged, argument: recoveryMessage)
     }
 
+    private func scheduleOfflineRetry() {
+        offlineRetry?.invalidate()
+        guard networkSatisfied, awaitingStartup, recoveryView != nil else { return }
+        offlineRetry = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
+            guard let self = self, self.transportFailure, self.networkSatisfied,
+                  self.offlineHost != nil, UIApplication.shared.applicationState == .active else { return }
+            self.retryStartup()
+        }
+    }
+
+    @objc private func hideOffline() {
+        offlineRetry?.invalidate()
+        offlineRetry = nil
+        offlineAttempt += 1
+        offlineTimer?.invalidate()
+        offlineTimer = nil
+        offlineHost?.willMove(toParent: nil)
+        offlineHost?.view.removeFromSuperview()
+        offlineHost?.removeFromParent()
+        offlineHost = nil
+    }
+
+    private func showOffline() {
+        hideOffline()
+        let attempt = offlineAttempt
+        calendarCache.loadOffline { [weak self] book in
+            guard let self = self, self.offlineAttempt == attempt, self.canCoverCalendar,
+                  self.disconnected, let recovery = self.recoveryView,
+                  UIApplication.shared.applicationState == .active,
+                  let book = book, let expiry = book.expiry, expiry > Date() else { return }
+            let host = UIHostingController(rootView: OfflineCalendarView(book: book) { [weak self] in
+                self?.retryStartup()
+            })
+            self.offlineHost = host
+            self.addChild(host)
+            host.view.frame = recovery.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            recovery.addSubview(host.view)
+            host.didMove(toParent: self)
+            host.view.accessibilityViewIsModal = true
+            UIAccessibility.post(notification: .screenChanged, argument: host.view)
+            if self.transportFailure { self.scheduleOfflineRetry() }
+            self.offlineTimer = Timer.scheduledTimer(withTimeInterval: expiry.timeIntervalSinceNow + 0.1, repeats: false) { [weak self] _ in
+                self?.showOffline()
+            }
+        }
+    }
+
     @objc private func appDidBecomeActive() {
         autoRetryAvailable = true
-        guard awaitingStartup else { return }
-        if recoveryView == nil { armWatchdogTimer() } else { attemptAutomaticRetry() }
+        if disconnected && canCoverCalendar { showStartupRecovery() }
+        else if awaitingStartup && recoveryView == nil { armWatchdogTimer() }
+        else { attemptAutomaticRetry() }
     }
 
     private func attemptAutomaticRetry() {
         guard autoRetryAvailable, recoveryView != nil, retryButton?.isEnabled == true,
               networkSatisfied, UIApplication.shared.applicationState == .active else { return }
+        if !awaitingStartup {
+            // A warm outage covers the live document without discarding drafts.
+            hideOffline()
+            recoveryView?.removeFromSuperview()
+            recoveryView = nil
+            recoveryMessage = nil
+            retryButton = nil
+            webView?.evaluateJavaScript("window.dispatchEvent(new Event('ofc-calendar-reconnected'))", completionHandler: nil)
+            return
+        }
         autoRetryAvailable = false
         retryStartup()
     }
@@ -309,6 +395,11 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
         if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return } // frame load interrupted by policy
+        transportFailure = nsError.domain == NSURLErrorDomain && [
+            NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+            NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed
+        ].contains(nsError.code)
+        if !transportFailure { hideOffline() }
         if !awaitingStartup {
             handoffAttempt = nil
             armStartupWatchdog()
@@ -318,7 +409,13 @@ class AppBridgeViewController: CAPBridgeViewController, WKScriptMessageHandler {
     }
 
     @objc private func retryStartup() {
+        if !awaitingStartup {
+            if networkSatisfied { attemptAutomaticRetry() } else { showOffline() }
+            return
+        }
         guard let url = retryURL, isAppURL(url), let webView = webView else { return }
+        guard networkSatisfied, retryButton?.isEnabled == true else { return }
+        offlineRetry?.invalidate()
         retryButton?.isEnabled = false
         recoveryMessage?.text = "Trying again…"
         // The replaced document's readiness must never dismiss recovery.

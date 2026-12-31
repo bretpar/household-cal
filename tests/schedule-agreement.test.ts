@@ -812,7 +812,7 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
     const baseline = history[110]!;
     const agreement = history[111]!;
     expect(baseline.hash).toBe("e853bd5e5b0763f5e4cd9a6e75037e89f7742a0d75d3f2639571ddc87c4b8c40");
-    expect(agreement.folderMillis).toBe(1798556400000);
+    expect(agreement.folderMillis).toBe(1798688902302);
     expect(readFileSync("docs/schedule-agreement-release.md", "utf8")).toContain(agreement.hash);
     await db.exec(`
       alter default privileges in schema public grant select,insert on tables to sandbox_exec;
@@ -848,6 +848,10 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
         management.folderMillis,
       ]),
     ).toBe(management.hash);
+    // 0113 automatically enrolls the first eligible parent. Explicitly pause
+    // this household before exercising the original disabled/rollback checks.
+    expect(await count("schedule_agreement_households")).toBe(1);
+    expect((await db.query("delete from schedule_agreement_households where family_id=$1 returning family_id", [scope.familyId])).rows).toEqual([{family_id:scope.familyId}]);
     expect(await count("schedule_agreement_households")).toBe(0);
     expect(
       await scalar(

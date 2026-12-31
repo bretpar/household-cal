@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  getSession: vi.fn(), registerIosPush: vi.fn(), revokeIosPush: vi.fn(), iosPushRegistrationEnvironment: vi.fn(), iosPushOptIn: vi.fn(),
+  getSession: vi.fn(), authorizeScheduleTap: vi.fn(), registerIosPush: vi.fn(), revokeIosPush: vi.fn(), iosPushRegistrationEnvironment: vi.fn(), iosPushOptIn: vi.fn(),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: api.getSession } } }));
 vi.mock("@/lib/ios-push.functions", () => api);
@@ -232,4 +232,27 @@ it("retires this iPhone's registration once the person has switched every Push c
   await matchPushDevice(scope);
   await vi.waitFor(() => expect(api.revokeIosPush).toHaveBeenCalledOnce());
   expect(api.revokeIosPush.mock.calls[0]![0].data).toEqual({ bindingId: "binding" });
+});
+
+it("keeps a badge-only iPhone subscribed without prompting for alerts", async () => {
+  postMessage.mockImplementation(async ({ op }) => ({
+    ...(op === "registration" ? token : {}), enabled:false, permission:"denied", scheduleRouting:true, badgeEnabled:true,
+  }));
+  await start();
+  await vi.waitFor(() => expect(api.registerIosPush).toHaveBeenCalledOnce());
+  expect(api.registerIosPush.mock.calls[0]![0].data.routing).toEqual({alerts:false,badges:true});
+  expect(postMessage.mock.calls.map(([op]) => op.op)).not.toContain("enable");
+  expect(api.revokeIosPush).not.toHaveBeenCalled();
+});
+
+it("drops a notice if the session changes during authenticated lookup", async () => {
+  const notice = "aa695801-608b-4b55-ac1a-20766204f0ff";
+  await start();
+  postMessage.mockImplementation(async ({op}) => op==="take" ? {intent:"schedule",notice} : {});
+  api.authorizeScheduleTap.mockImplementation(async () => {
+    api.getSession.mockResolvedValue(session("two"));
+    return true;
+  });
+  expect(await takeCurrentPushTap(scope,"owner",()=>true)).toBeUndefined();
+  expect(api.authorizeScheduleTap).toHaveBeenCalledWith(expect.objectContaining({data:{familyId:"household",role:"owner",notice}}));
 });

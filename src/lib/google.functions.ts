@@ -67,6 +67,7 @@ export interface SyncSettings {
     manual_sync_attempt_id: string | null;
     manual_sync_status: string | null;
     pending_outbound: boolean;
+    outbound_needs_attention: boolean;
   } | null;
   calendars: CalendarSlot[];
   max_calendars: number;
@@ -103,8 +104,8 @@ export const getSyncSettings = createServerFn({ method: "GET" })
       ? await supabaseAdmin.from("google_sync_attempts").select("status, error, finished_at").eq("id", connection.manual_sync_attempt_id).eq("family_id", family).maybeSingle()
       : { data: null, error: null };
     if (attemptError) throw new Error(attemptError.message);
-    const { data: pending, error: pendingError } = await supabaseAdmin.from("google_sync_outbox").select("id").eq("family_id", family).in("status", ["pending", "needs_attention"]).limit(1);
-    if (pendingError) throw new Error(pendingError.message);
+    const { outboundHealth } = await import("@/lib/google/outbox.server");
+    const outbound = await outboundHealth(supabaseAdmin, family);
     const { data: calendars, error: calendarError } = await supabaseAdmin
       .from("calendar_sources")
       .select(
@@ -125,9 +126,9 @@ export const getSyncSettings = createServerFn({ method: "GET" })
       connection: connection
         ? {
             ...connection,
-            manual_sync_error: attempt?.error && (!connection.last_synced_at || !attempt.finished_at || Date.parse(attempt.finished_at) > Date.parse(connection.last_synced_at)) ? attempt.error : connection.manual_sync_error,
+            manual_sync_error: attempt?.status === "failed" && (!connection.last_synced_at || !attempt.finished_at || Date.parse(attempt.finished_at) > Date.parse(connection.last_synced_at)) ? attempt.error || "Google sync failed. Sync now to retry." : connection.manual_sync_error,
             manual_sync_status: attempt?.status ?? null,
-            pending_outbound: Boolean(pending?.length),
+            ...outbound,
             manual_sync_running: attempt ? ["queued", "running"].includes(attempt.status) : Boolean(connection.manual_sync_started_at && Date.now() - Date.parse(connection.manual_sync_started_at) < 10 * 60_000),
           }
         : null,

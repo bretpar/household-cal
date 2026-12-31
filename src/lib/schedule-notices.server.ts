@@ -131,3 +131,10 @@ export async function drainScheduleEmails(scope?: AgreementScope) {
     console.error("Schedule email queue unavailable");
   }
 }
+
+export async function pushPreferences(user: string, input: unknown) {
+  const { familyId, change } = preferenceInput.parse(input);
+  return service<SchedulePrefs>("schedule_push_prefs", {
+    _user: user, _family: familyId, _kind: change?.kind ?? null, _enabled: change?.enabled ?? null,
+  });
+}

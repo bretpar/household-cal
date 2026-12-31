@@ -1,3 +1,4 @@
+import { appBadgePreference } from "./app-badge-preference";
 import { supabase } from "@/integrations/supabase/client";
 import { pushAvailable, pushCommand, pushSession, readPushRegistration, takePushTap, type PushScreen, type Scope } from "./native-push";
 
@@ -76,20 +77,23 @@ const familyOf = (scope: Scope) => scope.family_id === `caregiver:${scope.userId
 // Register when iOS allows alerts, or ask once after sign-in when never asked.
 // Retire it when every Push choice is off (also checked on resume for a registered
 // device, so a choice made elsewhere reaches it). No authorized answer changes nothing.
-async function matchDevice(owner: Owner, status: { enabled?: boolean; permission?: string }) {
+async function matchDevice(owner: Owner, status: { enabled?: boolean; permission?: string; scheduleRouting?: boolean; badgeEnabled?: boolean }) {
   if (!owner.ready || !live(owner)) return;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const api = await pushApi();
-    const reply = await api.iosPushOptIn({ data: { familyId: familyOf(owner.scope) }, signal: controller.signal, fetch: fencedFetch(owner) });
+    const reply = await api.iosPushOptIn({ data: { familyId: familyOf(owner.scope), ...(status.scheduleRouting ? { scheduleRouting: true as const } : {}) }, signal: controller.signal, fetch: fencedFetch(owner) });
     if (!live(owner) || controller.signal.aborted) return;
     if (reply?.wanted === true && !status.enabled && (status.permission === "granted" ||
         (status.permission === "prompt" && !owner.promptAttempted))) {
       if (status.permission === "prompt") owner.promptAttempted = true;
       await changePushConsent(owner.scope, true);
     }
-    else if (reply?.wanted === false && status.enabled) await changePushConsent(owner.scope, false);
+    else if (reply?.wanted === false && status.enabled) {
+      if (status.badgeEnabled) return; // retain badge-only devices independently of alert choices
+      else await changePushConsent(owner.scope, false);
+    }
     else return;
     window.dispatchEvent(new Event("ofc-push-ready"));
   } catch { /* the next sign-in, resume or change tries again */ }
@@ -175,11 +179,11 @@ export async function syncPush(scope: Scope, current: Current) {
     const owner: Owner = active ??= { scope, current, sessionId: id, busy: false, again: false, ready: false, epoch: 0 };
     if (owner.pendingRevoke) revoke(owner, owner.pendingRevoke);
     window.addEventListener("ofc-push-changed", onChange);
-    const status = await pushCommand("sync", scope);
+    const status = await pushCommand("sync", scope, appBadgePreference());
     if (!live(owner) || !status) return;
     owner.ready = true;
     if (status.revokedId) revoke(owner, status.revokedId);
-    if (status.enabled) void drain(owner);
+    if (status.enabled || status.badgeEnabled) void drain(owner);
     if ((status.enabled || status.permission === "granted" || (status.permission === "prompt" && !owner.promptAttempted)) &&
         Date.now() - (owner.matched ?? 0) > 5 * 60_000) {
       owner.matched = Date.now();
@@ -206,7 +210,16 @@ export async function takeCurrentPushTap(scope: Scope, screen: PushScreen, mount
   const owner = active;
   if (!owner?.ready || owner.scope !== scope || !live(owner) || !mounted()) return;
   const valid = () => live(owner) && mounted();
-  const target = await takePushTap(scope, screen, valid);
+  const target = await takePushTap(scope, screen, valid, async (notice) => {
+    try {
+      const api = await pushApi();
+      if (!valid()) return false;
+      return await api.authorizeScheduleTap({
+        data: { notice, familyId: familyOf(scope), role: screen === "owner" ? "owner" : "caregiver" },
+        fetch: fencedFetch(owner),
+      });
+    } catch { return false; }
+  });
   if (target && await currentSession(scope).catch(() => undefined) === owner.sessionId && valid()) return target;
   return undefined;
 }

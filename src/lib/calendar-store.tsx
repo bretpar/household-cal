@@ -1,9 +1,10 @@
+import { offlineRequest, dropOfflineStream } from "./offline-calendar";
 import { useReviewHouseholds } from "@/lib/use-review-households";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { isCacheableRole, readEventCache, writeEventCache, type EventCacheScope } from "@/lib/event-cache";
 import { deleteNativeCalendarScope, type NativeCalendarCacheScope } from "@/lib/native-calendar-cache";
 import { nativeCalendarSnapshotId, persistNativeCalendarSlice, restoreNativeCalendarSlice } from "@/lib/native-calendar-slices";
-import { useAppResume } from "@/lib/use-app-resume";
+import { useGoogleImports } from "@/lib/google/use-google-imports";
 import { withTimeout } from "@/lib/with-timeout";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,7 +16,6 @@ import {
   getFamilyBundle,
   updateEventFn,
 } from "@/lib/calendar.functions";
-import { refreshHouseholdCalendar } from "@/lib/google.functions";
 import type { EventInput, FamilyBundle, RecurrenceScope } from "@/lib/calendar-ops";
 import { clipboardFromOccurrence, type EventClipboard } from "@/lib/event-clipboard";
 import {
@@ -238,7 +238,6 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   const create = useServerFn(createEvent);
   const update = useServerFn(updateEventFn);
   const remove = useServerFn(deleteEventFn);
-  const refreshGoogle = useServerFn(refreshHouseholdCalendar);
 
   const [selectedMembers, setSelectedMembers] = useState<MemberId[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<CategorySelection>(null);
@@ -271,6 +270,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
           e.query.queryKey[0] === FAMILY_BUNDLE_KEY[0]
         ) {
           genRef.current += 1;
+          if (navigator.onLine !== false) dropOfflineStream("household");
           const invalidatedScope = currentScope();
           if (invalidatedScope) {
             const nativeScope = ownerNativeScope(invalidatedScope);
@@ -343,7 +343,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   // different account or permission level can never share a cache entry.
   // Re-render when verification (re)establishes or clears the membership so
   // fetching resumes/stops reactively; the snapshot itself stays a verified value.
-  useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
+  const membership = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
   const scope = currentScope();
   const scopeKey = scope ? `${scope.userId}:${scope.familyId}:${scope.role ?? ""}` : "none";
   scopeKeyRef.current = scopeKey;
@@ -363,6 +363,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
   // Bounded so a request stalled by iOS suspension can't hold the startup
   // screen forever; one retry, then the existing error/retry UI shows.
   const fetchWindow = async (win: { from: string; to: string }) => {
+    const saveOffline = offlineRequest(getVerifiedMembership(), "household");
     const startScope = currentScope();
     const startGen = genRef.current;
     const result = await withTimeout(fetchBundle({ data: win }), 20_000, "Calendar");
@@ -385,7 +386,12 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       writeEventCache(startScope!, win, result);
     }
     const nativeScope = startScope ? ownerNativeScope(startScope) : null;
-    if (nativeScope) {
+    if (nativeScope && result.family?.role !== nativeScope.role) dropOfflineStream("household");
+    if (nativeScope && result.family && result.family.role === nativeScope.role) {
+      const family = result.family;
+      saveOffline?.(parseKey(win.from), addDaysLocal(parseKey(win.to), 1),
+        Intl.DateTimeFormat().resolvedOptions().timeZone, nativeScope.accessScope,
+        () => [{ name: family.name, events: result.events.filter(e => e.family_id === family.id) }]);
       void persistNativeCalendarSlice({
         scope: nativeScope,
         snapshotId: nativeCalendarSnapshotId(win.from, win.to),
@@ -503,52 +509,12 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [warmReady, scopeKey, range.from, range.to]);
 
-  // App-open freshness: pull Google changes in the background (never blocking
-  // render) and refetch the bundle only when something was actually imported.
-  const openSyncRan = useRef(false);
-  useEffect(() => {
-    if (openSyncRan.current || !bundle.data?.family) return;
-    openSyncRan.current = true;
-    void refreshGoogle()
-      .then((result) => {
-        if (result && (("applied" in result && (result.applied ?? 0) > 0) || result.skipped === "google_disconnected")) {
-          queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
-          invalidateTimesheetQueries(queryClient);
-        }
-      })
-      .catch(() => {
-        // A failed pull may already have committed earlier event changes.
-        void queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
-        invalidateTimesheetQueries(queryClient);
-      });
-  }, [bundle.data?.family, refreshGoogle, queryClient]);
-
-  // Warm resume (e.g. iOS app reopened after a while): reset any stuck auth
-  // check and refresh quietly. The loaded calendar stays on screen because
-  // the bundle keeps its data while refetching; Google refresh stays best-effort.
-  // Reconnection: revalidate quietly; displayed events stay until replaced.
-  useEffect(() => {
-    const onOnline = () => void queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [queryClient]);
-
-  // Guard re-verification on resume is owned by the authenticated layout.
-  useAppResume(() => {
-    void queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
-    if (!bundle.data?.family) return;
-    void refreshGoogle()
-      .then((result) => {
-        if (result && (("applied" in result && (result.applied ?? 0) > 0) || result.skipped === "google_disconnected")) {
-          queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
-          invalidateTimesheetQueries(queryClient);
-        }
-      })
-      .catch(() => {
-        void queryClient.invalidateQueries({ queryKey: FAMILY_BUNDLE_KEY });
-        invalidateTimesheetQueries(queryClient);
-      });
-  });
+  const activeFamily = bundle.data?.family?.id;
+  useGoogleImports(membership, activeFamily && activeFamily === membership?.family_id ? [activeFamily] : [], false,
+    async (reason) => {
+      if (reason === "import" || reason === "pull") invalidateTimesheetQueries(queryClient);
+      await queryClient.invalidateQueries({ queryKey: [...FAMILY_BUNDLE_KEY, scopeKey] }, { throwOnError: true });
+    });
 
   // A category filter can point at a category that was just deleted in Family
   // settings. Drop the stale selection so the calendar never looks empty.

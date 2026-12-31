@@ -16,7 +16,7 @@ describe("selected household caregiver timesheet authorization", () => {
     adminRead.mockReturnValue(member);
     const rpc = vi.fn(async () => ({ data: "my-member", error: null }));
     const db: AnyDb = { from: () => membership, rpc };
-    await expect(myCaregiver(db, "verified-user", "read", "selected-family")).resolves.toEqual({ familyId: "selected-family", memberId: "my-member", name: "Caregiver" });
+    await expect(myCaregiver(db, "verified-user", "read", "selected-family")).resolves.toEqual({ familyId: "selected-family", memberId: "my-member", name: "Caregiver", leave: { sick: false, pto: false } });
     expect(membership.eq).toHaveBeenCalledWith("user_id", "verified-user");
     expect(membership.eq).toHaveBeenCalledWith("family_id", "selected-family");
     expect(rpc).toHaveBeenCalledWith("my_caregiver_member_id", { _family_id: "selected-family" });

@@ -64,3 +64,22 @@ it("ignores arbitrary destinations and checks membership again after taking a ta
   active = false;
   expect(await tap).toBeUndefined();
 });
+
+it("advertises independent badge-only registration only with a capable bridge", async () => {
+  postMessage.mockResolvedValueOnce({ ...registration, enabled: false, scheduleRouting: true, badgeEnabled: true });
+  expect(await readPushRegistration(scope, () => scope)).toMatchObject({ routing: { alerts: false, badges: true } });
+});
+
+it("opens only a reauthorized notice for the current role, dropping stale and malformed taps", async () => {
+  const notice = "aa695801-608b-4b55-ac1a-20766204f0ff";
+  const authorize = vi.fn().mockResolvedValue(true);
+  postMessage.mockResolvedValue({ intent: "schedule", notice, url: "/auth", family_id: "other", role: "owner" });
+  expect(await takePushTap(scope, "owner", () => true, authorize)).toEqual({to:"/activities",search:{tab:"reviews",notice}});
+  expect(await takePushTap(scope, "workspace", () => true, authorize)).toEqual({to:"/caregiver/timesheets",search:{notice}});
+  expect(await takePushTap(scope, "caregiver", () => true, async () => false)).toBeUndefined();
+  let live = true;
+  expect(await takePushTap(scope, "owner", () => live, async () => { live=false; return true; })).toBeUndefined();
+  postMessage.mockResolvedValueOnce({intent:"schedule",notice:"/auth"});
+  expect(await takePushTap(scope, "owner", () => true, authorize)).toBeUndefined();
+  expect(authorize).toHaveBeenCalledTimes(2);
+});

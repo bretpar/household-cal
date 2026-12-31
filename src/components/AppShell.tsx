@@ -1,4 +1,4 @@
-import {useScheduleNotices} from "./ScheduleNotices";
+import {useReviewHouseholds, useScheduleNotices} from "./ScheduleNotices";
 import {actionCount} from "@/lib/schedule-notices";
 import { Link, useElementScrollRestoration, useRouterState } from "@tanstack/react-router";
 import { CalendarDays, ClipboardList, Home, Settings, Sparkles, Users } from "lucide-react";
@@ -186,12 +186,15 @@ function ShellFrame({
   // Owners mirror submitted reviews; caregivers mirror only their actionable timesheets.
   const badgeEligible = active && timesheetsActive && (isOwner || isCaregiver);
   const actionableCount = isCaregiver ? myActions : ownerPending;
-  useNativeReviewBadge(badgeEligible ? actionableCount : 0, badgeEligible, caregiverResolved && !lockChrome ? (isCaregiver ? "caregiver" : "owner") : undefined);
+  const reviewIds = useReviewHouseholds();
+  const canReview = active && caregiverResolved && !lockChrome && !!family && reviewIds.includes(family.id) && (isCaregiver || canEdit);
   const badgeTo = isCaregiver ? "/timesheet" : "/activities";
   const pendingReview = isCaregiver ? myActions : ownerPending;
-  const scheduleCount = actionCount(useScheduleNotices("owner",
-    active && caregiverResolved && !isCaregiver && canEdit && family && !lockChrome ? [family.id] : [],
+  const scheduleCount = actionCount(useScheduleNotices(isCaregiver ? "caregiver" : "owner",
+    canReview && family ? [family.id] : [],
   ));
+  useNativeReviewBadge((badgeEligible ? actionableCount : 0) + scheduleCount, badgeEligible || canReview,
+    active && caregiverResolved && !lockChrome ? (isCaregiver ? "caregiver" : "owner") : undefined, active);
   return <ShellChrome active={active} fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape}
     lockChrome={lockChrome} nav={nav} home="/today" syncControl={<SyncStatusIndicator />} pathname={pathname}
     caregiverResolved={caregiverResolved} accessFailed={accessFailed} retryAccess={retryAccess}
