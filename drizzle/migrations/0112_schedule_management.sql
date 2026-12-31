@@ -275,20 +275,48 @@ GRANT EXECUTE ON FUNCTION public.schedule_management(uuid,uuid,jsonb), public.sc
 DO $acl$
 DECLARE
  funcs oid[]:=ARRAY['public.schedule_management(uuid,uuid,jsonb)'::regprocedure,'public.schedule_month_index(uuid,uuid,boolean)'::regprocedure];
+ svc oid := 'service_role'::regrole;
+ denied record;
+ private_tables oid[] := ARRAY['schedule_private.managers'::regclass,'schedule_private.months'::regclass];
 BEGIN
- -- Unexpected defaults in the private schema must abort the migration.
- IF EXISTS(SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-   WHERE p.oid=ANY(funcs) AND a.grantee NOT IN(p.proowner,'service_role'::regrole))
- OR EXISTS(SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
-   WHERE c.oid IN ('schedule_private.managers'::regclass,'schedule_private.months'::regclass)
-     AND a.grantee<>c.relowner)
- -- Check every application/provider role including BYPASSRLS roles. PostgreSQL
- -- system roles are still checked as reachable targets. PostgREST's trusted
- -- authenticator may SET ROLE to service_role, but may not inherit execution.
- OR EXISTS(SELECT FROM pg_roles p JOIN pg_roles r ON p.oid=r.oid OR pg_has_role(p.oid,r.oid,'SET')
-   WHERE p.oid>=16384 AND NOT p.rolsuper AND p.oid NOT IN (current_user::regrole,'service_role'::regrole)
-     AND NOT (p.rolname='authenticator' AND r.oid='service_role'::regrole)
-     AND (has_schema_privilege(r.oid,'schedule_private','USAGE,CREATE')
-       OR EXISTS(SELECT FROM unnest(funcs) f WHERE has_function_privilege(r.oid,f,'EXECUTE'))))
- THEN RAISE EXCEPTION 'Unexpected schedule management access'; END IF;
+ -- ACL entries include PUBLIC (grantee 0). Only the owner and the service
+ -- role may execute either RPC. The latter must have both without delegation.
+ IF NOT has_schema_privilege(svc,'public','USAGE')
+ OR EXISTS (SELECT FROM unnest(funcs) f WHERE NOT has_function_privilege(svc,f,'EXECUTE'))
+ OR EXISTS (
+   SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+   WHERE p.oid=ANY(funcs) AND a.grantee<>p.proowner AND (a.grantee<>svc OR a.is_grantable))
+ OR EXISTS (
+   SELECT FROM pg_namespace n CROSS JOIN LATERAL aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) a
+   WHERE n.nspname='schedule_private' AND a.grantee<>n.nspowner)
+ OR EXISTS (
+   SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+   WHERE c.oid=ANY(private_tables) AND a.grantee<>c.relowner)
+ THEN RAISE EXCEPTION 'Unexpected schedule management access: object grants'; END IF;
+
+ -- Check inherited rights as each principal and as every reachable SET ROLE
+ -- target. Always retain the original principal when deciding exceptions.
+ WITH paths AS (
+     SELECT p.rolname principal,r.oid target,
+       p.rolname IN ('supabase_etl_admin','supabase_read_only_user')
+         AND (r.oid='pg_read_all_data'::regrole OR
+              (r.oid=p.oid AND pg_has_role(p.oid,'pg_read_all_data','USAGE'))) AS global_reader,
+       r.oid=svc AND (p.oid=svc OR p.rolname IN
+         ('authenticator','supabase_storage_admin','supabase_realtime_admin')) AS service_path
+     FROM pg_roles p JOIN pg_roles r ON r.oid=p.oid OR pg_has_role(p.oid,r.oid,'SET')
+     WHERE p.rolname IN ('anon','authenticated','service_role')
+        OR (p.oid>=16384 AND NOT p.rolsuper AND p.oid<>current_user::regrole)
+   )
+   SELECT principal,target::regrole AS via INTO denied FROM paths
+   WHERE has_schema_privilege(target,'schedule_private','CREATE')
+      OR (NOT global_reader AND has_schema_privilege(target,'schedule_private','USAGE'))
+      OR EXISTS (SELECT FROM unnest(private_tables) t WHERE
+           has_table_privilege(target,t,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+           OR (NOT global_reader AND has_table_privilege(target,t,'SELECT')))
+      OR (NOT service_path AND EXISTS (
+           SELECT FROM unnest(funcs) f WHERE has_function_privilege(target,f,'EXECUTE')))
+   LIMIT 1;
+ IF FOUND THEN
+   RAISE EXCEPTION 'Unexpected schedule management access: % via %',denied.principal,denied.via;
+ END IF;
 END $acl$;

@@ -825,6 +825,7 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
       baseline.hash,
       baseline.folderMillis,
     ]);
+    await db.exec(hostedPrivileges);
     const driver = drizzle(db);
     await migrate(driver, config);
     await migrate(driver, config);
@@ -1110,6 +1111,124 @@ it("upgrades a pilot month with a published schedule and a later pending duplica
         [duplicate.agreementId],
       ),
     ).toBe(0);
+  } finally {
+    await db.close();
+  }
+});
+
+// Mirror the two independent infrastructure paths observed in the isolated
+// preview. The migration must leave these existing memberships untouched.
+const hostedPrivileges = `
+  create role supabase_etl_admin;
+  create role supabase_read_only_user;
+  grant pg_read_all_data to supabase_etl_admin, supabase_read_only_user;
+  create role supabase_storage_admin noinherit;
+  create role supabase_realtime_admin noinherit;
+  grant service_role to supabase_storage_admin, supabase_realtime_admin with inherit false, set true;
+`;
+
+it("accepts only the observed hosted read and SET paths and denies application escalation", async () => {
+  const { db, scalar } = await fixture(false);
+  try {
+    await db.transaction((tx) =>
+      tx.exec(readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8")),
+    );
+    await db.exec(hostedPrivileges);
+    const memberships = () =>
+      scalar("select jsonb_agg(to_jsonb(m) order by m.oid) v from pg_auth_members m");
+    const before = await memberships();
+    for (const name of ["supabase_etl_admin", "supabase_read_only_user"]) {
+      expect(
+        await scalar("select has_schema_privilege($1::name,'schedule_private','usage') v", [name]),
+      ).toBe(true);
+    }
+    for (const name of ["supabase_storage_admin", "supabase_realtime_admin"]) {
+      expect(
+        await scalar(
+          "select pg_has_role($1::name,'service_role','SET') and not pg_has_role($1::name,'service_role','USAGE') v",
+          [name],
+        ),
+      ).toBe(true);
+    }
+    const marker = "DO $acl$";
+    expect(managementSql).toContain(marker);
+    for (const grant of [
+      "grant supabase_read_only_user to anon with inherit true, set false",
+      "grant supabase_storage_admin to authenticated with inherit false, set true",
+      "grant pg_read_all_data to service_role",
+      "grant pg_write_all_data to supabase_etl_admin with inherit true, set false",
+      "grant create on schema schedule_private to supabase_read_only_user",
+      "grant service_role to supabase_realtime_admin with inherit true, set true",
+      "grant service_role to supabase_etl_admin",
+      "grant usage on schema schedule_private to public",
+      "grant execute on function public.schedule_management(uuid,uuid,jsonb) to public",
+      "grant execute on function public.schedule_month_index(uuid,uuid,boolean) to supabase_storage_admin",
+      "grant select on schedule_private.managers to authenticated",
+      "revoke execute on function public.schedule_month_index(uuid,uuid,boolean) from service_role",
+    ]) {
+      await expect(
+        db.transaction((tx) => tx.exec(managementSql.replace(marker, grant + ";\n" + marker))),
+        grant,
+      ).rejects.toThrow("Unexpected schedule management access");
+      expect(await scalar("select to_regclass('schedule_private.months') is null v")).toBe(true);
+    }
+    await db.transaction((tx) => tx.exec(managementSql));
+    expect(await memberships()).toEqual(before);
+    await db.query("insert into schedule_agreement_households values ($1)", [scope.familyId]);
+    for (const role of [
+      "anon",
+      "authenticated",
+      "supabase_storage_admin",
+      "supabase_read_only_user",
+    ]) {
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.exec(`set local role ${role}`);
+          await tx.query(managerQuery, [scope.familyId, owner.userId, null]);
+        }),
+      ).rejects.toThrow("permission denied for function schedule_management");
+    }
+    await db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      const result = await tx.query(managerQuery, [scope.familyId, owner.userId, null]);
+      expect(result.rows).toMatchObject([{ v: { manager: owner.userId, canManage: true } }]);
+    });
+    await expect(
+      db.transaction(async (tx) => {
+        await tx.exec("set local role service_role");
+        await tx.query(managerQuery, [uuid(), owner.userId, null]);
+      }),
+    ).rejects.toThrow("Schedule agreements disabled");
+
+    for (const name of [
+      "anon",
+      "authenticated",
+      "service_role",
+      "supabase_etl_admin",
+      "supabase_read_only_user",
+      "supabase_storage_admin",
+      "supabase_realtime_admin",
+    ]) {
+      expect(
+        await scalar("select has_table_privilege($1::name,'schedule_private.months','SELECT') v", [
+          name,
+        ]),
+      ).toBe(["supabase_etl_admin", "supabase_read_only_user"].includes(name));
+      expect(
+        await scalar(
+          "select has_table_privilege($1::name,'schedule_private.managers','INSERT,UPDATE,DELETE') v",
+          [name],
+        ),
+      ).toBe(false);
+      for (const fn of [
+        "schedule_management(uuid,uuid,jsonb)",
+        "schedule_month_index(uuid,uuid,boolean)",
+      ]) {
+        expect(
+          await scalar("select has_function_privilege($1::name,$2::text,'EXECUTE') v", [name, fn]),
+        ).toBe(name === "service_role");
+      }
+    }
   } finally {
     await db.close();
   }
