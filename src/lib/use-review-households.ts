@@ -12,6 +12,10 @@ export function useReviewAccount() {
 const noHouseholds: readonly string[] = [];
 
 export function useReviewHouseholds(): readonly string[] {
+  return useReviewAccess().households;
+}
+
+export function useReviewAccess() {
   const user = useReviewAccount();
   const fetch = useServerFn(getReviewHouseholds);
   const enabled = !!user && scheduleAgreementsEnabled;
@@ -25,5 +29,10 @@ export function useReviewHouseholds(): readonly string[] {
     refetchOnWindowFocus: "always",
     queryFn: ({ signal }) => fetch({ signal }),
   });
-  return enabled && query.isSuccess ? query.data : noHouseholds;
+  return {
+    households: enabled && query.isSuccess ? query.data : noHouseholds,
+    pending: enabled && query.isPending,
+    failed: enabled && query.isError,
+    retry: query.refetch,
+  };
 }

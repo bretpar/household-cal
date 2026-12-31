@@ -96,14 +96,15 @@ export function OwnerScheduleReview({
   return (
     <section className="schedule-review space-y-1">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold">{format(parseISO(v.month + "-01"), "MMMM yyyy")}</h2>
+        <h2 className="text-lg font-bold lg:text-2xl">{format(parseISO(v.month + "-01"), "MMMM yyyy")}</h2>
         <Button variant="ghost" size="icon" aria-label="Refresh review" onClick={refresh}>
           <RefreshCw />
         </Button>
       </div>
       {active ? (
-        <p className="text-xs text-muted-foreground [@media(max-height:720px)]:sr-only">
-          {v.counter && <strong>{name(v.counter.memberId)} · </strong>}Tap a day to edit shifts or
+        <p role="status" className="text-xs text-muted-foreground [@media(max-height:720px)]:sr-only lg:not-sr-only lg:rounded-lg lg:bg-accent lg:px-3 lg:py-2 lg:text-sm lg:font-semibold lg:text-foreground">
+          <span className="hidden lg:inline">Awaiting your approval · </span>
+          {v.counter && <strong>{name(v.counter.memberId)} · </strong>}<span className="lg:hidden">Tap</span><span className="hidden lg:inline">Select</span> a day to edit shifts or
           comment.
         </p>
       ) : (
@@ -117,6 +118,14 @@ export function OwnerScheduleReview({
                   ? "Schedule sent. Waiting for " + name(v.required[0]!) + " to respond."
                   : "Schedule sent for caregiver approval."
                 : statuses[v.status]}
+        </p>
+      )}
+      {v.required.length > 1 && (active || v.status === "awaiting_caregivers") && (
+        <p className="break-words text-sm text-muted-foreground" role="status">
+          <strong className="text-foreground">
+            {v.accepted.length} of {v.required.length} approved
+          </strong>
+          {pending.length > 0 && <> · Waiting for {pending.map(name).join(", ")}</>}
         </p>
       )}
       <ScheduleMonth
@@ -134,14 +143,6 @@ export function OwnerScheduleReview({
         onDay={setDay}
       />
 
-      {v.required.length > 1 && (active || v.status === "awaiting_caregivers") && (
-        <p className="break-words text-sm text-muted-foreground" role="status">
-          <strong className="text-foreground">
-            {v.accepted.length} of {v.required.length} approved
-          </strong>
-          {pending.length > 0 && <> · Waiting for {pending.map(name).join(", ")}</>}
-        </p>
-      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

@@ -42,7 +42,7 @@ function PastMonth({
           ? "Published shifts only · No approval record shown"
           : "No published shifts available."}
       </p>
-      <ScheduleMonth month={month} rows={rows} notes={[]} onDay={setDay} />
+      <ScheduleMonth caregiver={caregiver} month={month} rows={rows} notes={[]} onDay={setDay} />
       {day && (
         <ScheduleDaySheet
           date={day}
@@ -65,7 +65,6 @@ export function ScheduleHistory({
   caregiver,
   initial,
   render,
-  entry,
 }: {
   items: ScheduleMonthEntry[];
   user: string;
@@ -73,7 +72,6 @@ export function ScheduleHistory({
   caregiver: boolean;
   initial?: string | undefined;
   render: (item: ScheduleMonthEntry) => ReactNode;
-  entry?: (select: (month: string) => void) => ReactNode;
 }) {
   const [picked, pick] = useState(initial ?? "");
   const current =
@@ -109,7 +107,7 @@ export function ScheduleHistory({
         </Button>
       )}
       <select
-        className="h-9 w-full rounded-xl border border-border-soft bg-card px-2 text-sm"
+        className="block h-9 w-full lg:max-w-xs rounded-xl border border-border-soft bg-card px-2 text-sm"
         aria-label="Schedule History"
         value={legacy ? "older" : ""}
         onChange={(e) => (e.target.value === "older" ? setLegacy(true) : choose(e.target.value))}
@@ -143,7 +141,6 @@ export function ScheduleHistory({
           }}
         />
       )}
-      {entry?.(choose)}
     </>
   );
 }

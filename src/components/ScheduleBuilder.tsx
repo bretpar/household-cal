@@ -2,7 +2,7 @@ import {Link} from "@tanstack/react-router";
 import {listOwnerSchedules} from "@/lib/schedule-agreement.functions";
 import {useScheduleManager} from "./ScheduleManagement";
 import { useScheduleDestination } from "./ScheduleDestination";
-import { useReviewHouseholds } from "./ScheduleNotices";
+import { useReviewAccess } from "@/lib/use-review-households";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -73,7 +73,8 @@ type WorkspaceData = Awaited<ReturnType<typeof loadScheduleWorkspace>>;
 
 function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { familyId: string; month: string; data: WorkspaceData; changeMonth: (m: string) => void; reload: () => Promise<WorkspaceData> }) {
   const { role } = useCalendar();
-  const enabled = useReviewHouseholds().includes(familyId);
+  const access = useReviewAccess();
+  const enabled = access.households.includes(familyId);
   const manager=useScheduleManager(familyId,enabled);
   const agreements=enabled && !!manager.data?.canManage;
   const destination = useScheduleDestination(familyId, data.bundle.family?.babysitter_calendar_source_id ?? null, data.bundle.sources, agreements, reload);
@@ -271,7 +272,10 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const draftChanged = !historical && (draft.shifts.length > 0 || pendingRemovals.length > 0);
   const hoursLines = hoursSummaryLines(shownHours.total, publishedHours.total, draftChanged);
   const deleteShift = (s: ProposedShift) => { modify(deleteDraftShift(draftRef.current, s, !!s.existing || !!data.publishedEvents[s.id])); setEditing(null); };
-  if(monthly && !dirty && !reviewOpen) return <section className="space-y-3">
+  if (access.failed || (enabled && scheduleIndex.isError))
+    return <Button variant="outline" onClick={() => void (access.failed ? access.retry() : scheduleIndex.refetch())}>Retry checking schedule access</Button>;
+  if (access.pending || (enabled && scheduleIndex.isPending)) return <p>Checking schedule access…</p>;
+  if(monthly) return <section className="space-y-3">
     <div className="flex items-center gap-3">
       <Button variant="ghost" size="icon" aria-label="Previous month" onClick={()=>changeMonth(shiftMonth(month,-1))}><ChevronLeft/></Button>
       <h2 className="text-xl font-bold">{labelDate(month+"-01",{month:"long",year:"numeric"})}</h2>

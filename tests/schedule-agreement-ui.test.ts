@@ -97,6 +97,7 @@ it("separates Work badges and opens the requested panel directly", () => {
   expect(hub).not.toContain("destination");
   expect(render("timesheets")).toContain("Time card destination");
   expect(render("schedule")).toContain("Review destination");
+  expect(render("schedule")).toContain("lg:max-w-none");
   expect(render("schedule")).not.toContain("Time card destination");
 });
 
@@ -163,7 +164,7 @@ it("keeps the six-week calendar read-only after a response and waits for publica
   expect(sent).toContain("Waiting for the Schedule Manager");
   expect(sent).toContain("Modified School pickup");
   expect(sent).not.toContain("Accept Schedule");
-  expect(sent).not.toContain("Day details");
+  expect(sent).toMatch(/hidden [^"]*lg:line-clamp-2[^<]*<strong>You<\/strong> · Day details/);
   expect(sent.match(/bg-member-amber-soft/g)).toHaveLength(1);
   expect(sent.match(/type="button" aria-label="\w+, May/g)).toHaveLength(31);
   expect(sent.match(/bg-surface-muted\/50/g)).toHaveLength(11);

@@ -3,11 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { manageSchedule } from "@/lib/schedule-agreement.functions";
-import type { ManagementInput, OwnerReview, ScheduleMonthEntry } from "@/lib/schedule-agreement";
+import type { ManagementInput, OwnerReview } from "@/lib/schedule-agreement";
 import { getVerifiedMembership } from "@/lib/auth-guard";
 import { Button } from "./ui/button";
 import { ScheduleBuilderDesktopNotice } from "./ScheduleBuilderDesktopNotice";
-import { format } from "date-fns";
 
 export function useScheduleManager(familyId: string, enabled = true) {
   const user = getVerifiedMembership()?.userId;
@@ -136,53 +135,13 @@ export function CancelSchedule({
     </div>
   );
 }
-export function ScheduleEntry({
-  items,
-  review,
-}: {
-  items: ScheduleMonthEntry[];
-  review: (month: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(() => format(new Date(), "yyyy-MM"));
-  const existing = items.find((s) => s.month === month);
+export function ScheduleEntry() {
   return (
-    <div className="lg:hidden text-sm">
-      <Button
-        variant="outline"
-        className="w-full"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        Create Schedule
+    <>
+      <Button asChild className="absolute right-0 top-0 hidden lg:inline-flex">
+        <Link to="/babysitter-schedule">Create Schedule</Link>
       </Button>
-      {open && (
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            className="h-10 min-w-0 rounded-xl border bg-card px-2"
-            type="month"
-            aria-label="Schedule month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-          {existing?.status === "published" ? (
-            <Button asChild>
-              <Link to="/calendar">Open Calendar</Link>
-            </Button>
-          ) : existing ? (
-            <Button
-              onClick={() => {
-                review(month);
-                setOpen(false);
-              }}
-            >
-              Review Schedule
-            </Button>
-          ) : (
-            month && <ScheduleBuilderDesktopNotice compact />
-          )}
-        </div>
-      )}
-    </div>
+      <ScheduleBuilderDesktopNotice compact />
+    </>
   );
 }

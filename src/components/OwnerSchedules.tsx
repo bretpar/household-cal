@@ -77,7 +77,7 @@ function AllSchedules({
   const items = scopes.data;
   if (target && !items.some((s) => s.agreementId === target)) return <p>Review unavailable.</p>;
   return (
-    <div className="mx-auto max-w-lg space-y-1">
+    <div className="mx-auto max-w-lg space-y-1 lg:max-w-none lg:space-y-3">
       {manager.data && !manager.data.manager && (
         <p>Choose a Schedule Manager in Settings → Household before sending for review.</p>
       )}
@@ -95,10 +95,9 @@ function AllSchedules({
             {...(item.agreementId === target && version ? { targetVersion: version } : {})}
           />
         )}
-        entry={(choose) =>
-          manager.data?.canManage ? <ScheduleEntry items={items} review={choose} /> : null
-        }
       />
+      {/* Direct publishing remains available before a household starts using agreements. */}
+      {manager.data && (manager.data.canManage || (!manager.data.manager && !items.length)) && <ScheduleEntry />}
     </div>
   );
 }

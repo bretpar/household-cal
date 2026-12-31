@@ -172,7 +172,7 @@ it("keeps untouched owner occurrences throughout negotiation and uses the full p
   expect(published.every((r) => r.kind === "confirmed" && !r.editable)).toBe(true);
 });
 
-it("shows only actionable multi-caregiver counts and keeps comments in the day sheet", () => {
+it("shows only actionable multi-caregiver counts and shows comments inline only on desktop", () => {
   const render = (data: OwnerReview) =>
     renderToStaticMarkup(
       createElement(OwnerScheduleReview, {
@@ -191,7 +191,8 @@ it("shows only actionable multi-caregiver counts and keeps comments in the day s
   });
   expect(active).toContain("1 of 2 approved");
   expect(active).toContain("bg-member-amber-soft");
-  expect(active).not.toContain("Day only");
+  expect(active).toMatch(/hidden [^"]*lg:line-clamp-2[^<]*<strong>[^<]*<\/strong> · Day only/);
+  expect(active.indexOf("1 of 2 approved")).toBeLessThan(active.indexOf("Monday,"));
   expect(active).not.toContain("1 changed");
   expect(active).toContain("sticky bottom-0");
   const waiting = render({

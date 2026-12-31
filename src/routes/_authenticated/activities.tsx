@@ -1,4 +1,5 @@
-import { useReviewHouseholds } from "@/components/ScheduleNotices";
+import { actionCount } from "@/lib/schedule-notices";
+import { useReviewHouseholds, useScheduleNotices } from "@/components/ScheduleNotices";
 import {scheduleAgreementsEnabled} from "@/lib/schedule-agreement-gate";
 import {OwnerSchedules} from "@/components/OwnerSchedules";
 import {getVerifiedMembership} from "@/lib/auth-guard";
@@ -69,6 +70,7 @@ function ActivitiesPageRoute() {
 function ActivitiesPage() {
   const { isOwner, canEdit, family, role } = useCalendar();
   const reviewsEnabled = useReviewHouseholds().includes(family?.id ?? "");
+  const reviewCount = actionCount(useScheduleNotices("owner", family && canEdit ? [family.id] : []));
   const [desktop, setDesktop] = useState(false);
   useEffect(() => {
     const media = window.matchMedia("(min-width: 1024px)");
@@ -94,7 +96,7 @@ function ActivitiesPage() {
     void navigate({ search: t === "hub" ? {} : { tab: t } });
   return (
     <AppShell>
-      <div className="space-y-5">
+      <div className={cn("space-y-5", tab === "reviews" && "relative")}>
         <header className="flex items-center gap-2">
           {tab !== "hub" ? (
             <button
@@ -170,10 +172,10 @@ function ActivitiesPage() {
                     <span className="block text-xs text-muted-foreground">Manage schedules</span>
                   </span>
                 </Button>
-                {reviewsEnabled && canEdit && <Button variant="ghost" onClick={()=>goto("reviews")} className="flex h-auto min-h-28 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
-                  <ClipboardCheck className="size-5"/><span className="font-bold">Schedules</span><span className="text-xs text-muted-foreground">Changes and approvals</span>
-                </Button>}
-                {canBuildSchedule(role) && <ScheduleBuilderDesktopNotice desktop={desktop} />}
+                {canBuildSchedule(role) && (
+                  <ScheduleBuilderDesktopNotice desktop={desktop} pending={reviewCount}
+                    {...(reviewsEnabled && canEdit ? { openSchedules: () => goto("reviews") } : {})} />
+                )}
                 {isOwner && <Button type="button" variant="ghost" onClick={() => goto("caregivers")}
                   className="flex h-auto min-h-28 min-w-0 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-muted"><Users className="h-4 w-4" aria-hidden /></span>

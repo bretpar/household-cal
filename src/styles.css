@@ -698,3 +698,10 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
     display: none;
   }
 }
+
+@media (max-width: 767px) and (max-height: 610px) {
+  .app-shell-main:has(.schedule-review) header button,
+  .schedule-review > div:first-child button {
+    height: 2rem;
+  }
+}

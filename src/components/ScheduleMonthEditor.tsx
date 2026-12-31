@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { format, parseISO } from "date-fns";
 import { MessageCircle, Plus, Undo2, X } from "lucide-react";
 import { calendarMonthGrid } from "@/lib/calendar-month-grid";
@@ -24,7 +25,7 @@ function shiftLabel(row: DayRow) {
 // The shell's mobile navigation floats above the safe area. Keep the action
 // in flow at the end of short reviews and pinned above that bar on long ones.
 export function ReviewAction({ children }: { children: React.ReactNode }) {
-  return <div className="sticky bottom-0 z-20 space-y-1 bg-background py-1">{children}</div>;
+  return <div className="sticky bottom-0 z-20 space-y-1 bg-background py-1 lg:static lg:ml-auto lg:max-w-sm [@media(max-height:610px)]:[&>button]:h-10">{children}</div>;
 }
 
 function fullRange(slot: DayRow["slot"]) {
@@ -37,32 +38,40 @@ function fullRange(slot: DayRow["slot"]) {
   );
 }
 
-function ShiftRange({ row }: { row: DayRow }) {
+function ShiftRange({ row, caregiver }: { row: DayRow; caregiver: boolean }) {
   const { slot, kind } = row;
   const overnight = "endDate" in slot && slot.endDate !== slot.date;
   return (
     <span
       className={cn(
-        "flex w-full flex-wrap justify-center rounded-md py-px text-[10px] font-bold leading-[12px] tracking-tight sm:text-xs",
+        "flex w-full flex-wrap justify-center rounded-md py-px text-[10px] font-bold leading-[12px] tracking-tight sm:text-xs [@media(max-height:610px)]:py-0 [@media(max-height:610px)]:leading-[11px] lg:justify-start lg:px-2 lg:py-1 lg:text-left lg:tracking-normal",
         tones[kind],
       )}
     >
-      {"allDay" in slot && slot.allDay ? (
-        "All day"
-      ) : (
-        <>
-          <span className="whitespace-nowrap">
-            {kind === "added" && <span>+</span>}
-            {shortShiftTime(slot.start)}
-            {overnight && "–"}
-          </span>
-          <span className="whitespace-nowrap">
-            {!overnight && "–"}
-            {shortShiftTime(slot.end)}
-            {overnight && <sup>+1</sup>}
-          </span>
-        </>
-      )}
+      <span className="hidden w-full break-words text-sm font-semibold lg:block">
+        {row.caption ?? (caregiver ? "You" : slot.title)}
+      </span>
+      <span className="hidden font-medium tabular-nums lg:block">
+        {kind === "added" && "+ "}{fullRange(slot)}
+      </span>
+      <span className="flex flex-wrap justify-center lg:hidden">
+        {"allDay" in slot && slot.allDay ? (
+          "All day"
+        ) : (
+          <>
+            <span className="whitespace-nowrap">
+              {kind === "added" && <span>+</span>}
+              {shortShiftTime(slot.start)}
+              {overnight && "–"}
+            </span>
+            <span className="whitespace-nowrap">
+              {!overnight && "–"}
+              {shortShiftTime(slot.end)}
+              {overnight && <sup>+1</sup>}
+            </span>
+          </>
+        )}
+      </span>
     </span>
   );
 }
@@ -70,20 +79,53 @@ function ShiftRange({ row }: { row: DayRow }) {
 export type ScheduleNote = { date: string; author: string; text: string; current?: boolean };
 export function ScheduleMonth({
   month,
+  caregiver = false,
   rows,
   notes,
   onDay,
 }: {
   month: string;
+  caregiver?: boolean;
   rows: DayRow[];
   notes: ScheduleNote[];
   onDay: (date: string) => void;
 }) {
+  const grid = useRef<HTMLDivElement>(null);
+  // The shell already reserves both safe areas and navigation. Divide only
+  // the remaining space between real weeks, allowing dense days to grow.
+  useEffect(() => {
+    const el = grid.current;
+    const shell = el?.closest<HTMLElement>(".app-shell-main");
+    const review = el?.closest<HTMLElement>(".schedule-review");
+    if (!el || !shell || !review) return;
+    const phone = window.matchMedia("(max-width: 767px)");
+    const resize = () => {
+      if (!phone.matches) {
+        el.style.removeProperty("min-height");
+        return;
+      }
+      const bounds = el.getBoundingClientRect();
+      const above = bounds.top - shell.getBoundingClientRect().top + shell.scrollTop;
+      const below = review.getBoundingClientRect().bottom - bounds.bottom;
+      const height = Math.floor(shell.clientHeight - above - below - 4);
+      el.style.minHeight = Math.max(0, height) + "px";
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(shell);
+    observer.observe(review);
+    if (review.parentElement) observer.observe(review.parentElement);
+    phone.addEventListener("change", resize);
+    resize();
+    return () => {
+      observer.disconnect();
+      phone.removeEventListener("change", resize);
+    };
+  }, [month]);
   const { days, WEEKDAYS } = calendarMonthGrid(parseISO(month + "-01"), 1);
   return (
-    <div className="overflow-hidden rounded-2xl border border-border-soft bg-card">
+    <div className="overflow-hidden rounded-2xl border border-border-soft bg-card lg:rounded-xl lg:border-border lg:[&>div:first-child>div]:py-2 lg:[&>div:first-child>div]:text-xs">
       <CalendarWeekdays compact WEEKDAYS={WEEKDAYS} />
-      <div className="grid grid-cols-7">
+      <div ref={grid} className="grid grid-cols-7">
         {days.map((day) => {
           const date = format(day, "yyyy-MM-dd");
           if (!date.startsWith(month)) return <div key={date} className="bg-surface-muted/50" />;
@@ -108,10 +150,10 @@ export function ScheduleMonth({
               ].join(" ")}
               className={cn(
                 newNote && "bg-member-amber-soft",
-                "flex min-h-11 min-w-0 [@media(max-height:640px)]:min-h-9 md:scroll-mt-20 md:scroll-mb-28 flex-col items-center gap-0.5 border-r border-t border-border-soft px-px py-px text-xs leading-4 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset",
+                "flex min-h-11 min-w-0 [@media(max-height:720px)]:min-h-9 [@media(max-height:610px)]:min-h-7 [@media(max-height:610px)]:gap-0 [@media(max-height:610px)]:leading-[13px] lg:min-h-28 lg:items-stretch lg:gap-1 lg:border-border lg:px-1.5 lg:pb-1.5 lg:pt-1 lg:text-left md:scroll-mt-20 md:scroll-mb-28 flex-col items-center gap-0.5 border-r border-t border-border-soft px-px py-px text-xs leading-4 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset",
               )}
             >
-              <span className="flex flex-wrap items-center justify-center gap-0.5 font-semibold">
+              <span className="flex flex-wrap items-center justify-center gap-0.5 font-semibold lg:justify-between lg:px-1.5 lg:text-base">
                 {day.getDate()}
                 {hasNote && (
                   <MessageCircle
@@ -123,7 +165,12 @@ export function ScheduleMonth({
                 )}
               </span>
               {entries.map((row) => (
-                <ShiftRange key={row.id} row={row} />
+                <ShiftRange key={row.id} row={row} caregiver={caregiver} />
+              ))}
+              {comments.map((note, i) => (
+                <span key={i} className="hidden break-words text-xs text-muted-foreground lg:line-clamp-2">
+                  <strong>{note.author}</strong> · {note.text}
+                </span>
               ))}
             </button>
           );
