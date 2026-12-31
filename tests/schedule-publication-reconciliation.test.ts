@@ -80,6 +80,8 @@ describe("monthly colors around publication", () => {
   it("shows a confirmed published addition as blue, then a later addition as green", () => {
     const publishedAddition = { ...existing, ...addition, key: "new-event-occurrence", eventId: "66666666-6666-4666-8666-666666666666", startAt: "2026-12-11T18:00:00.000Z", endDate: addition.date };
     expect(scheduleProposalTone(addition, [publishedAddition], [addition], { [addition.id]: publishedAddition.eventId })).toBe("existing");
+    const moved = { ...addition, date: "2026-12-25" };
+    expect(scheduleProposalTone(moved, [publishedAddition], [moved], { [addition.id]: publishedAddition.eventId })).toBe("modified");
     expect(scheduleProposalTone(addition, [], [addition])).toBe("new");
   });
 

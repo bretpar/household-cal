@@ -271,7 +271,7 @@ export function scheduleProposalTone(shift: ProposedShift, existing: ExistingShi
   const matchesPublished = existing.some(e => (sameIdentity(shift, e) || mappedEvents[shift.id] === e.eventId)
     && sameSlot(shift, e) && shift.title === e.title);
   if (matchesPublished && !proposalNeedsReview(shift, existing, proposals, mappedEvents)) return "existing";
-  return shift.existing ? "modified" : "new";
+  return shift.existing || existing.some(e => mappedEvents[shift.id] === e.eventId) ? "modified" : "new";
 }
 
 /** Presentation only: saved drafts are not published until their shifts match the calendar. */

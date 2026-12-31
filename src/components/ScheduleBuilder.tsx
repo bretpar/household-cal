@@ -264,6 +264,10 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         existing: { eventId: s.eventId, occurrenceKey: s.key, startAt: s.startAt, splitFromEventId: s.splitFromEventId, splitFromDate: s.splitFromDate } }
     : existingToProposal(s, crypto.randomUUID()));
   const pendingRemovals = (draft.removals ?? []).filter(s => !data.appliedRemovals.includes(s.id));
+  const restoreRemoval = (id: string) => {
+    setHighlightedShiftId(null);
+    modify(undoDraftRemoval(draftRef.current, id));
+  };
   const draftChanged = !historical && (draft.shifts.length > 0 || pendingRemovals.length > 0);
   const hoursLines = hoursSummaryLines(shownHours.total, publishedHours.total, draftChanged);
   const deleteShift = (s: ProposedShift) => { modify(deleteDraftShift(draftRef.current, s, !!s.existing || !!data.publishedEvents[s.id])); setEditing(null); };
@@ -320,10 +324,25 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       {Array.from({ length: new Date(`${month}-01T12:00:00Z`).getUTCDay() }, (_, i) => <div key={`empty-${i}`} className="border-b border-r border-border bg-surface-muted/50" />)}
       {dates.map(date => <div key={date} onDragOver={event => { if (!isPast(date)) drag.over(event, date); }} onDrop={event => { if (!isPast(date)) drag.drop(event, date); }} className={cn("flex min-h-28 min-w-0 flex-col gap-1 border-b border-r border-border px-1.5 pb-1.5 pt-1", isPast(date) && "bg-surface-muted/40", drag.dropDate === date && "bg-accent ring-2 ring-inset ring-ring")}>
         <div className="flex items-center justify-between">{isPast(date) ? <><span className="px-1.5 text-base font-semibold leading-6 text-muted-foreground">{Number(date.slice(8))}</span><LockKeyhole className="h-3 w-3 text-muted-foreground" aria-label="Past date, view only" /></> : <><Button variant="ghost" size="sm" className="h-6 px-1.5 text-base font-semibold" aria-label={`Add Shift on ${date}`} onClick={() => setEditing(newShift(date))}>{Number(date.slice(8))}</Button><Button variant="ghost" size="icon" className="h-6 w-6" aria-label={`Add Shift on ${date}`} onClick={() => setEditing(newShift(date))}><Plus className="h-3 w-3" /></Button></>}</div>
-        {existing.filter(s => s.date <= date && s.endDate >= date && !(!historical && (draft.shifts.some(p => represents(p, s)) || pendingRemovals.some(p => represents(p, s))))).map(s => <article key={s.key} draggable={!isPast(s.date) && !s.allDay && s.date === s.endDate && s.start < s.end && !draft.shifts.some(p => represents(p, s))} onDragStart={event => drag.start(event, s.key)} onDragEnd={drag.end} className="relative rounded-[4px] border border-member-sky bg-[color-mix(in_srgb,var(--member-sky)_40%,var(--member-sky-soft))] px-2 py-1 text-member-sky-ink"><Button variant="ghost" draggable={false} disabled={draft.shifts.some(p => represents(p, s))}
+        {existing.filter(s => s.date <= date && s.endDate >= date).map(s => {
+          const proposal = draft.shifts.find(p => represents(p, s));
+          const removal = !historical && pendingRemovals.find(p => represents(p, s));
+          const hours = s.allDay ? "All day" : s.date !== s.endDate ? `${s.date.slice(5)} ${compactClock(s.start)} – ${s.endDate.slice(5)} ${compactClock(s.end)}` : `${compactClock(s.start)} – ${compactClock(s.end)}`;
+          // Show the published occurrence without adding another draft operation.
+          if (!historical && (removal || proposal)) {
+            if (!removal && proposal?.date === s.date) return null;
+            return <article key={s.key} className="rounded-[4px] border border-destructive bg-destructive/10 px-2 py-1 text-destructive">
+              <del className="block break-words text-sm font-semibold">{assignmentLabel(s.assignment)}</del>
+              <del className="block text-xs font-medium tabular-nums">{hours}</del>
+              {removal ? <Button variant="ghost" size="sm" className="h-6 px-1 text-xs" onClick={() => restoreRemoval(removal.id)}>Restore</Button>
+                : <span className="text-xs">Moved to {proposal?.date.slice(5)}</span>}
+            </article>;
+          }
+          return <article key={s.key} draggable={!isPast(s.date) && !s.allDay && s.date === s.endDate && s.start < s.end && !proposal} onDragStart={event => drag.start(event, s.key)} onDragEnd={drag.end} className="relative rounded-[4px] border border-member-sky bg-[color-mix(in_srgb,var(--member-sky)_40%,var(--member-sky-soft))] px-2 py-1 text-member-sky-ink"><Button variant="ghost" draggable={false} disabled={!!proposal}
           className="after:absolute after:inset-0 h-auto w-full min-w-0 justify-start whitespace-normal p-0 text-left text-sm font-semibold leading-5 disabled:opacity-100" title={s.title} aria-label={`Edit ${s.title} on ${date}`}
           onClick={() => editExisting(s)}><span className="line-clamp-2 min-w-0 break-words underline decoration-current decoration-1 underline-offset-2 [overflow-wrap:anywhere]">{assignmentLabel(s.assignment)}</span></Button>
-          <p className="break-words text-xs font-medium tabular-nums">{s.allDay ? "All day" : s.date !== s.endDate ? `${s.date.slice(5)} ${compactClock(s.start)} – ${s.endDate.slice(5)} ${compactClock(s.end)}` : `${compactClock(s.start)} – ${compactClock(s.end)}`}</p></article>)}
+          <p className="break-words text-xs font-medium tabular-nums">{hours}</p></article>;
+        })}
         {draft.shifts.filter(s => s.date === date && !historical).sort((a, b) => a.start.localeCompare(b.start)).map(s => <article key={s.id} draggable={!isPast(s.date)} onDragStart={event => drag.start(event, s.id)} onDragEnd={drag.end} className={cn("relative rounded-[4px] border px-2 py-1", proposalClass(s))}>
           <div className="flex items-start gap-1">
             <Button variant="ghost" draggable={false} className="after:absolute after:inset-0 h-auto min-w-0 flex-1 items-start justify-start whitespace-normal p-0 text-left text-sm font-semibold leading-5" title={s.title} aria-label={`Edit proposal ${s.title} on ${date}`} onClick={() => setEditing(s)}><span className="line-clamp-2 min-w-0 break-words underline decoration-current decoration-1 underline-offset-2 [overflow-wrap:anywhere]">{assignmentLabel(s.assignment)}</span></Button>
@@ -372,7 +391,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       {historical && <p className="text-xs text-muted-foreground">Past month · view only. Correct hours through Timesheets.</p>}
     </section>
     {pendingRemovals.length > 0 && <section className="space-y-2 border-t border-border pt-3"><h3 className="text-sm font-semibold">Shifts to Remove</h3>
-      {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => { setHighlightedShiftId(null); modify(undoDraftRemoval(draftRef.current, s.id)); }}>Undo deletion</Button></div>)}
+      {pendingRemovals.map(s => <div key={s.id} data-shift-id={s.id} className={cn("flex items-center justify-between gap-2 rounded-md p-1 text-xs", highlightedShiftId === s.id && "bg-member-amber-soft ring-2 ring-member-amber")}><span>{s.title} · {s.date} · {s.start}–{s.end}</span><Button variant="outline" size="sm" onClick={() => restoreRemoval(s.id)}>Undo deletion</Button></div>)}
     </section>}
     {bulkOpen && canBuildSchedule(role) && <BulkShiftDialog month={month} today={today} draft={draft} existing={existing} mapped={data.publishedEvents} protectedOccurrences={data.protectedOccurrences} caregivers={caregivers} assignmentLabel={assignmentLabel} onClose={() => setBulkOpen(false)} onApply={async (preview, selected, operation) => {
       if (busy || conflict || !canBuildSchedule(role)) throw new Error("Resolve the draft conflict before bulk editing.");
