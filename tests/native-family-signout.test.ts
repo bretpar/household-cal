@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   native: true,
   listener: undefined as ((event: string, session: { user: { id: string } } | null) => void) | undefined,
+  offlineSession: vi.fn(async () => {}),
   getUser: vi.fn(),
   getSession: vi.fn(),
   membership: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("../src/integrations/supabase/client", () => ({
     from: () => state.membershipsRead(),
   },
 }));
+vi.mock("../src/lib/native-calendar-cache", () => ({ offlineCalendarBridge: () => state.native ? state : undefined }));
 vi.mock("../src/lib/calendar.functions", () => ({ ensureFamilyMembership: () => state.membership() }));
 vi.mock("../src/lib/native-auth", () => ({ isNativeApp: () => state.native }));
 vi.mock("../src/lib/onboarding-calendar-session", () => ({ hasCalendarSetup: () => false }));
@@ -58,8 +60,10 @@ describe("native family sign-out guard navigation", () => {
     const { retryGuard } = await guard();
     state.getUser.mockResolvedValueOnce({ data: { user: { id: "owner" } }, error: null });
     expect(await retryGuard("/today")).toEqual({ user: { id: "owner" }, family_id: "family" });
-    expect(postMessage).toHaveBeenCalledWith({ op: "sync", scope: "owner:family:session-1" });
+    expect(postMessage).toHaveBeenCalledWith({ op: "sync", scope: "owner:family:session-1", badges: "0" });
+    expect(state.offlineSession).toHaveBeenLastCalledWith(expect.objectContaining({ userId: "owner", familyId: "family" }));
     emit(event, event === "SIGNED_IN" ? "other" : undefined);
+    expect(state.offlineSession).toHaveBeenLastCalledWith({});
     expect(postMessage).toHaveBeenLastCalledWith({ op: "clear", scope: "" });
   });
 

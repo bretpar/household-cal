@@ -1,3 +1,4 @@
+import { offlineMembership } from "./offline-calendar";
 import { detachPush, observePushSession, syncPush } from "@/lib/native-push-sync";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureFamilyMembership } from "@/lib/calendar.functions";
@@ -69,6 +70,7 @@ function confirmVerifiedMembership(next: typeof verifiedMembership, access: Veri
     reportAccessLoss({ kind: "household", userId: previous.userId, familyId: previous.family_id });
   }
   setVerifiedMembership(next, access);
+  offlineMembership(verifiedMembership, access);
 }
 
 function confirmSessionLoss(gen: number) {
@@ -80,6 +82,7 @@ function confirmSessionLoss(gen: number) {
   // Keep the existing native destination: only an actual SIGNED_OUT event
   // selects welcome; a cold or locally invalidated session still uses /auth.
   setVerifiedMembership(null);
+  offlineMembership(null, null);
   reportAccessLoss({ kind: "session", userId });
 }
 export function subscribeVerifiedMembership(listener: () => void) {
@@ -113,6 +116,7 @@ if (typeof window !== "undefined") {
     sessionUserId = session?.user.id ?? null;
     if (session) observePushSession(session.access_token);
     if (!session && !verifiedMembership && (event === "SIGNED_OUT" || event === "INITIAL_SESSION")) {
+      offlineMembership(null, null);
       detachPush();
     }
     if (event !== "TOKEN_REFRESHED" && event !== "INITIAL_SESSION") {
@@ -128,6 +132,7 @@ if (typeof window !== "undefined") {
           if (verifiedMembership) void syncPush(verifiedMembership, getVerifiedMembership);
         }).catch(() => {});
       } else {
+        offlineMembership(null, null);
         setVerifiedMembership(null);
       }
     }

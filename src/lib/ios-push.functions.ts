@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 
 import { requireVerifiedAccount } from "@/lib/guest-access-middleware";
@@ -43,5 +44,42 @@ export const iosPushOptIn = createServerFn({ method: "POST" })
   .inputValidator((d) => iosPushOptInInput.parse(d))
   .handler(async ({ data, context }) => {
     const { myTimesheetPushOptIn } = await import("@/lib/timesheet-notification-prefs.server");
-    return myTimesheetPushOptIn(context.supabase as never, context.userId, data.familyId);
+    const timesheets = await myTimesheetPushOptIn(context.supabase as never, context.userId, data.familyId);
+    if (timesheets.wanted || !data.scheduleRouting) return timesheets;
+    const { reviewPushEnabled, schedulePushWanted } = await import("./ios-push.server");
+    if (!reviewPushEnabled()) return timesheets;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const wanted = await schedulePushWanted(supabaseAdmin as never, context.userId, data.familyId);
+    return { wanted: wanted || timesheets.wanted };
+  });
+
+// Return only the authenticated account's aggregate. Do not cache across accounts.
+export const myReviewBadge = createServerFn({ method: "POST" })
+  .middleware([requireVerifiedAccount])
+  .handler(async ({ context }) => {
+    const { scheduleAgreementsEnabled } = await import("./schedule-agreement-gate");
+    if (!scheduleAgreementsEnabled) return null;
+    const trusted = await context.supabase.rpc("session_trusted", {});
+    if (trusted.error || trusted.data !== true) throw Error("Trusted session required");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const result = await supabaseAdmin.rpc("review_badge_count" as never, { _user: context.userId } as never);
+    if (result.error || !Number.isSafeInteger(result.data)) throw Error("Badge unavailable");
+    return { userId: context.userId, count: Number(result.data) };
+  });
+
+export const authorizeScheduleTap = createServerFn({ method: "POST" })
+  .middleware([requireVerifiedAccount])
+  .validator((input) => z.strictObject({
+    notice: z.uuid(), familyId: z.uuid().nullable(), role: z.enum(["owner", "caregiver"]),
+  }).parse(input))
+  .handler(async ({ context, data }) => {
+    const { reviewHouseholds } = await import("./schedule-agreement.server");
+    const { inbox } = await import("./schedule-notices.server");
+    const trusted = await context.supabase.rpc("session_trusted", {});
+    if (trusted.error || trusted.data !== true || (!data.familyId && data.role !== "caregiver")) return false;
+    const allowed = await reviewHouseholds(context.supabase as never, context.userId);
+    const families = allowed.filter(id => !data.familyId || id === data.familyId);
+    if (!families.length) return false;
+    const rows = await inbox(context.userId, { role: data.role, families, notice: data.notice });
+    return rows.some(row => row.id === data.notice && families.includes(row.familyId));
   });

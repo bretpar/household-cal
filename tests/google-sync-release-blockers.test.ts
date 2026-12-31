@@ -9,8 +9,8 @@ vi.mock("@/lib/google/api.server", async (original) => ({
   deleteEvent: vi.fn(), insertEvent: vi.fn(), patchEvent: vi.fn(), getEvent: vi.fn(), moveEvent: vi.fn(),
 }));
 import * as google from "@/lib/google/api.server";
-import { pushEvent, pushEventDeletion, reconcileHousehold } from "@/lib/google/sync.server";
-import { replayOutbox, type OutboxRow } from "@/lib/google/outbox.server";
+import { pullHousehold, pushEvent, pushEventDeletion, reconcileHousehold } from "@/lib/google/sync.server";
+import { outboundHealth, replayOutbox, type OutboxRow } from "@/lib/google/outbox.server";
 
 // All operations below are in memory; no production sync or event changes.
 type Row = Record<string, any>;
@@ -57,6 +57,10 @@ function database(tables: Record<string, Row[]>) {
       is: (key: string, value: unknown) => { filters.push((r) => (r[key] ?? null) === value); return chain; },
       lte: (key: string, value: string) => { filters.push((r) => r[key] <= value); return chain; },
       or: (condition: string) => {
+        if (condition === "status.in.(pending,needs_attention),lease_token.not.is.null") {
+          filters.push(r => ["pending","needs_attention"].includes(r["status"]) || r["lease_token"] != null);
+          return chain;
+        }
         const cutoff = condition.split("lease_until.lte.")[1];
         if (!cutoff) throw new Error("Unexpected lease predicate");
         filters.push((r) => !r["lease_until"] || r["lease_until"] <= cutoff);
@@ -235,4 +239,61 @@ describe("current Google eligibility", () => {
   it("rejects zero configured calendars even after historical success", () => { expect(hasEligibleGoogleCalendars([])).toBe(false); });
   it("rejects detached and unavailable calendars", () => { expect(hasEligibleGoogleCalendars([{ external_calendar_id: null, sync_status: "active" }, { external_calendar_id: "blocked", sync_status: "needs_attention" }])).toBe(false); });
   it("accepts a currently eligible calendar", () => { expect(hasEligibleGoogleCalendars([{ external_calendar_id: "healthy", sync_status: "active" }])).toBe(true); });
+});
+describe("Google import client hints", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it.each([true, false])("advances the incremental cursor independently of Realtime availability (%s)", async available => {
+    const tables = fixtures();
+    const db = database(tables);
+    const send = vi.fn((row: Row) => {
+      expect(tables.calendar_sources[0]!["google_sync_token"]).toBe("next");
+      return { abortSignal: async () => ({error: available ? null : new Error("unavailable")}) };
+    });
+    const admin = { ...db, from: (table: string) => table === "google_import_signals" ? {upsert:send} : db.from(table) };
+    const log = vi.spyOn(console,"info").mockImplementation(() => {});
+    const warn = vi.spyOn(console,"warn").mockImplementation(() => {});
+    await pullHousehold(admin, "family");
+    expect(send).not.toHaveBeenCalled();
+    vi.mocked(google.listEvents).mockResolvedValueOnce({ items: [{id:"cancelled-remote",status:"cancelled"}], nextSyncToken:"next" });
+    await expect(pullHousehold(admin,"family",false,"webhook-test")).resolves.toMatchObject({applied:1,failed:0});
+    expect(google.listEvents).toHaveBeenLastCalledWith(expect.anything(),"healthy-calendar",expect.objectContaining({syncToken:"fresh"}));
+    expect(send).toHaveBeenCalledOnce();
+    expect(Object.keys(send.mock.calls[0]![0]).sort()).toEqual(["completed_at","family_id","import_id"]);
+    expect(log).toHaveBeenCalledWith("[google-timing]", expect.objectContaining({
+      stage:"import",webhook:"webhook-test",importId:send.mock.calls[0]![0]["import_id"],
+    }));
+    expect(JSON.stringify(log.mock.calls)).not.toContain("cancelled-remote");
+    expect(warn).toHaveBeenCalledTimes(available ? 0 : 1);
+  });
+
+  it("retains the cursor on deferred work and signals only the partial batch with earlier progress", async () => {
+    const tables = fixtures();
+    Object.assign(tables.calendar_sources[0]!,{google_sync_token:"prior"});
+    tables.google_sync_outbox.push(operation({event_id:"blocked"}));
+    tables.event_sync_links.push({family_id:"family",google_event_id:"remote",event_id:"blocked"});
+    const db = database(tables);
+    const send = vi.fn(() => ({abortSignal: async () => ({error:null})}));
+    const admin = { ...db, from: (table:string) => table === "google_import_signals" ? {upsert:send} : db.from(table) };
+    const log = vi.spyOn(console,"info").mockImplementation(() => {});
+    const blocked = {id:"remote",status:"cancelled"};
+    vi.mocked(google.listEvents).mockResolvedValueOnce({items:[blocked],nextSyncToken:"wrong"})
+      .mockResolvedValueOnce({items:[{id:"earlier",status:"cancelled"},blocked],nextSyncToken:"wrong"});
+    await expect(pullHousehold(admin,"family")).resolves.toMatchObject({failed:1});
+    expect(send).not.toHaveBeenCalled();
+    await expect(pullHousehold(admin,"family")).resolves.toMatchObject({failed:1});
+    expect(send).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith("[google-timing]",expect.objectContaining({stage:"partial"}));
+    expect(tables.calendar_sources[0]!["google_sync_token"]).toBe("prior");
+  });
+
+  it("keeps pending and intervention flags independent across households", async () => {
+    const tables = fixtures();
+    const db = database(tables);
+    tables.google_sync_outbox.push(operation({family_id:"other",status:"needs_attention"}),operation());
+    expect(await outboundHealth(db,"family")).toEqual({pending_outbound:true,outbound_needs_attention:false});
+    tables.google_sync_outbox.push(operation({status:"needs_attention"}));
+    expect(await outboundHealth(db,"family")).toEqual({pending_outbound:true,outbound_needs_attention:true});
+    tables.google_sync_outbox.splice(1,1);
+    expect(await outboundHealth(db,"family")).toEqual({pending_outbound:false,outbound_needs_attention:true});
+  });
 });

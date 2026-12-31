@@ -20,6 +20,9 @@ interface SnapshotOptions extends NativeCalendarCacheScope {
 }
 
 interface CalendarCachePlugin {
+  offlineSession(options: Partial<NativeCalendarCacheScope> & { grant?: string }): Promise<void>;
+  offlineDrop(options: { grant: string; stream: string }): Promise<void>;
+  offlineSave(options: { grant: string; stream: string; request: number; zone: string; signature: string; days: string }): Promise<void>;
   readSnapshot(options: SnapshotOptions): Promise<{ payload?: unknown; savedAt?: unknown; expiresAt?: unknown } | void>;
   replaceSnapshot(options: SnapshotOptions & { payload: string; ttlMs: number }): Promise<void>;
   deleteSnapshot(options: SnapshotOptions): Promise<void>;
@@ -140,4 +143,10 @@ export async function clearNativeCalendarCache(scope?: { userId: string; familyI
   if (!nativeSupported()) return;
   if (scope) await CalendarCache.deleteHousehold(scope).catch(() => {});
   else await CalendarCache.clear().catch(() => {});
+}
+
+// The viewer reads only inside native recovery. Never return the offline
+// projection to the hosted app or hydrate an editable query with it.
+export function offlineCalendarBridge() {
+  return nativeSupported() ? CalendarCache : undefined;
 }

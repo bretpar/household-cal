@@ -421,7 +421,7 @@ export const submitTimesheet = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     const { notifyTimesheetSubmitted } = await import("@/lib/timesheet-notify.server");
-    await notifyTimesheetSubmitted(sheet.id);
+    await Promise.all([notifyTimesheetSubmitted(sheet.id), refreshNativeReviews(me.familyId)]);
     return { ok: true };
   });
 
@@ -565,6 +565,7 @@ export const closeTimesheet = createServerFn({ method: "POST" })
       _family: familyId, _sheet: sheet.id, _actor: context.userId, _action: "close",
     });
     if (error) throw new Error(error.message);
+    await refreshNativeReviews(familyId);
     return { ok: true };
   });
 
@@ -589,7 +590,7 @@ export const reviewTimesheet = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
     const { notifyTimesheetReviewed } = await import("@/lib/timesheet-notify.server");
-    await notifyTimesheetReviewed(data.timesheet_id);
+    await Promise.all([notifyTimesheetReviewed(data.timesheet_id), refreshNativeReviews(familyId)]);
     return { ok: true };
   });
 
@@ -840,6 +841,7 @@ export const ownerFinalizeManaged = createServerFn({ method: "POST" })
       _family: familyId, _sheet: sheet.id, _actor: context.userId, _action: "finalize_managed",
     });
     if (error) throw new Error(error.message);
+    await refreshNativeReviews(familyId);
     return { ok: true };
   });
 
@@ -881,5 +883,11 @@ export const setTimesheetsEnabled = createServerFn({ method: "POST" })
     await s.assertOwner(db, familyId, "read");
     const { error } = await (await s.adminDb()).from("families").update({ timesheets_enabled: data.enabled }).eq("id", familyId);
     if (error) throw new Error(error.message);
+    await refreshNativeReviews(familyId);
     return { ok: true };
   });
+
+async function refreshNativeReviews(familyId: string) {
+  try { await (await import("./ios-push.server")).refreshReviewPushes(familyId); }
+  catch { console.error("[ios-push] reconciliation deferred"); }
+}

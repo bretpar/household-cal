@@ -8,10 +8,11 @@ import * as scope from "@/lib/ios-push-sandbox.server";
 import { postPushFetch } from "@/lib/ios-push-fetch.server";
 import { IOS_PUSH_TOPIC, iosPushPayload, registerIosPushInput, revokeIosPushInput } from "@/lib/ios-push";
 import {
-  PushError, apnsProviderToken, decryptPushToken, deliverPendingIosPushes, interpretApnsResponse, iosPushConfig, maintainIosPush,
+  refreshReviewPushes, PushError, apnsProviderToken, decryptPushToken, deliverPendingIosPushes, interpretApnsResponse, iosPushConfig, maintainIosPush,
   pushTimesheetEvent, registerIosPushDevice, registrationEnvironmentFor, resetApnsProviderTokenCache, revokeIosPushDevice, type PushDeps,
 } from "@/lib/ios-push.server";
 
+vi.mock("@/lib/schedule-agreement-gate", () => ({ scheduleAgreementsEnabled: true }));
 // iOS push backend: tracked SQL run in an isolated in-memory database, APNs mocked.
 const migrationSql = readFileSync(new URL("../drizzle/migrations/0104_ios_push_phase2.sql", import.meta.url), "utf8");
 const candidate = "0105_ios_push_private.sql";
@@ -162,7 +163,7 @@ describe("request contract", () => {
 
   it("server functions use the verified-account guard and take identity only from the token", () => {
     const src = readFileSync(new URL("../src/lib/ios-push.functions.ts", import.meta.url), "utf8");
-    expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(4);
+    expect(src.match(/\.middleware\(\[requireVerifiedAccount\]\)/g)).toHaveLength(6);
     expect(src).toContain("userId: context.userId");
     expect(src).toContain("registrationEnvironmentFor(context.userId)");
     expect(src).not.toContain("IOS_PUSH_QA_USER_IDS");
@@ -1258,5 +1259,200 @@ describe("Cloudflare fetch transport", () => {
         and has_function_privilege($1::name,oid,'execute')`,[role]);
       expect(row.n).toBe(role === "service_role" ? 4 : 0);
     }
+  });
+  describe("review pushes", () => {
+    beforeAll(async () => {
+      await pg.exec(`set search_path=public;
+        alter table families add timezone text, add babysitter_calendar_source_id uuid;
+        alter table family_members add timesheet_start_date date;
+        alter table timesheets add period_end date;
+        create table babysitter_schedule_drafts(id uuid,family_id uuid,month date,revision int,content jsonb);
+        create table profiles(id uuid primary key,display_name text);
+        create table events(id uuid,family_id uuid,updated_at timestamptz,calendar_source_id uuid);
+      create table babysitter_shifts(family_id uuid,event_id uuid,assignment text,assignee_member_id uuid,family_user_id uuid);
+      create table timesheet_reconcile_jobs(family_id uuid,member_ids uuid[]);
+      create table babysitter_schedule_publish_runs(id uuid default gen_random_uuid(),family_id uuid,draft_id uuid,
+        month date,draft_revision int,status text,started_by uuid,completed_at timestamptz);
+      create table babysitter_schedule_publish_previews(id uuid default gen_random_uuid(),family_id uuid,draft_id uuid,
+        draft_revision int,created_by uuid,plan jsonb,event_versions jsonb);
+      create table babysitter_schedule_publish_ops(id uuid default gen_random_uuid(),family_id uuid,run_id uuid,draft_id uuid,
+        draft_revision int,op_key text,draft_shift_id uuid,kind text,status text,payload jsonb,event_id uuid,
+        updated_at timestamptz,last_error text,unique(family_id,op_key));
+        create function lock_timesheet_household(uuid) returns void language sql as 'select pg_advisory_xact_lock(1)';`);
+      for (const path of ["migrations/0111_schedule_agreements", "migrations/0112_schedule_management", "migrations/0113_schedule_enrollment", "unapplied/0114_schedule_push"]) {
+        await pg.transaction(tx => tx.exec(readFileSync("drizzle/" + path + ".sql", "utf8")));
+      }
+      await pg.exec("set search_path=ofc_push_private,public");
+    });
+    it("restricts aggregate and dispatch to the service", async () => {
+      for (const role of ["anon","authenticated","sandbox_exec","service_role"]) {
+        const row = await one(`select count(*)::int as n from pg_proc where
+          proname in ('review_badge_count','review_push_live','register_review_device','schedule_push_prefs','schedule_push_wanted','refresh_review_pushes')
+          and has_function_privilege($1::name,oid,'execute')`,[role]);
+        expect(row.n).toBe(role === "service_role" ? 6 : 0);
+      }
+    });
+    async function setup() {
+      const family = await household(), draftId = randomUUID(), agreementId = randomUUID();
+      const mock = apns([{status:200}]);
+      const d = deps({env:liveEnv({IOS_REVIEW_PUSH_ENABLED:"true"}),fetch:mock.fetch});
+      await pg.query("insert into babysitter_schedule_drafts values($1,$2,'2027-01-01',1)",[draftId,family.family]);
+      const enroll = (who: H["owner"], alerts: boolean, badges: boolean, bindingId = randomUUID(), deviceToken = token()) =>
+        registerIosPushDevice(who, {bindingId, token:deviceToken, environment:"production", familyId:family.family, routing:{alerts,badges}}, d);
+      const opt = (who: H["owner"], kind="review", enabled=true) =>
+        one("select schedule_push_prefs($1,$2,$3,$4)",[who.userId,family.family,kind,enabled]);
+      async function state(version:number, status:string) {
+        const s = { familyId:family.family, agreementId, draftId, draftRevision:1, month:"2027-01", version,
+          ownerId:family.owner.userId, roster:{[family.member]:family.caregiver.userId}, accepted:{}, status };
+        await pg.query("insert into schedule_agreement_log values($1,'2027-01-01',$2,$3,$4,gen_random_uuid(),'{}',$5)",
+          [family.family,agreementId,version,family.owner.userId,s]);
+        await pg.query("select schedule_private.sync_notices($1,$2)",[s,status==="published"]);
+      }
+      return { ...family, mock, d, enroll, opt, state,
+        queue: () => one("select refresh_review_pushes($1,true,true) as n",[family.family]),
+        run: () => refreshReviewPushes(family.family,d),
+        payloads: () => mock.sent.map(r => JSON.parse(r.body)) };
+    }
+
+    it("alerts the current recipient once per proposal, change and revision, and only after successful publication", async () => {
+      const a = await setup();
+      for (const who of [a.caregiver,a.owner]) {
+        await a.enroll(who,true,false);
+        await a.opt(who);
+      }
+      await a.opt(a.caregiver,"published");
+      await reg(a.caregiver,a.family,{environment:"production"},a.d); // 3.1
+      await pg.query("insert into schedule_private.preferences values($1,$2,false,false)",[a.family,a.caregiver.userId]);
+      for (const [i,status] of ["awaiting_caregivers","awaiting_owner","awaiting_caregivers","published"].entries()) {
+        await a.state(i+1,status);
+        await a.run();
+        await a.run();
+        expect(a.mock.sent).toHaveLength(Math.min(i+1,3));
+      }
+      await pg.query("insert into schedule_agreement_publications select family_id,month,agreement_id,seq,'published' from schedule_agreement_log where family_id=$1 and seq=4",[a.family]);
+      await a.run();
+      expect(a.payloads().map(p=>p.aps.alert.body)).toEqual([...Array(3).fill("A schedule needs your review."),"Your schedule was published."]);
+      const [care,owner,again,published] = a.payloads().map(p=>p.ofc.bindingId);
+      expect(care).not.toBe(owner);
+      expect([again,published]).toEqual([care,care]);
+      expect(new Set(a.payloads().map(p=>p.ofc.notice)).size).toBe(4);
+    });
+
+    it("updates closed devices across households, replaces obsolete counts and clears to zero without alerts", async () => {
+      const a = await setup(), other = await household();
+      await pg.query("insert into family_users(family_id,user_id,role) values($1,$2,'owner')",[other.family,a.owner.userId]);
+      await a.enroll(a.owner,false,true);
+      await a.enroll(a.owner,false,true);
+      await a.enroll(a.caregiver,true,false);
+      await a.state(1,"awaiting_owner");
+      await a.run();
+      await a.run();
+      expect(a.payloads()).toEqual(Array(2).fill({aps:{badge:3}}));
+      await a.state(2,"awaiting_caregivers");
+      expect((await a.queue()).n).toBe(2);
+      await pg.query("update timesheets set status='approved' where id=$1",[other.sheet]);
+      await refreshReviewPushes(other.family,a.d);
+      await pg.query("update timesheets set status='approved' where id=$1",[a.sheet]);
+      await a.run();
+      expect(a.payloads().map(p=>p.aps.badge)).toEqual([3,3,1,1,0,0]);
+      for (const req of a.mock.sent) expect(req.headers).toMatchObject({"apns-expiration":"0","apns-collapse-id":"ofc-review-badge"});
+    });
+
+    it("rechecks leased badges, changed heads, preferences and withdrawn caregiver access", async () => {
+      const a = await setup();
+      await a.enroll(a.caregiver,true,true);
+      await a.opt(a.caregiver);
+      await a.state(1,"awaiting_caregivers");
+      expect((await a.queue()).n).toBe(2);
+      await a.state(2,"awaiting_owner");
+      await deliverPendingIosPushes(a.d);
+      expect(a.payloads().some(p=>p.ofc || p.aps.badge)).toBe(false);
+      await a.run();
+      expect(a.payloads()).toEqual([{aps:{badge:0}}]);
+      await a.state(3,"awaiting_caregivers");
+      await a.queue();
+      await a.opt(a.caregiver,"review",false);
+      await deliverPendingIosPushes(a.d);
+      expect(a.payloads().at(-1)).toEqual({aps:{badge:1}});
+      await a.opt(a.caregiver);
+      await a.state(4,"awaiting_caregivers");
+      await a.queue();
+      await pg.query("update family_members set active=false where id=$1",[a.member]);
+      await deliverPendingIosPushes(a.d);
+      expect(a.payloads()).toHaveLength(2);
+      expect((await one("select review_badge_count($1) as n",[a.caregiver.userId])).n).toBe(0);
+    });
+
+    it("drains the new count immediately when another device resolves a sheet during transport", async () => {
+      const a = await setup();
+      await a.enroll(a.owner,false,true);
+      let queuedDuringSend = -1;
+      a.d.fetch = async (url, init) => {
+        if (queuedDuringSend === -1) {
+          await pg.query("update timesheets set status='approved' where id=$1",[a.sheet]);
+          queuedDuringSend = (await a.queue()).n;
+        }
+        return a.mock.fetch(url,init);
+      };
+      await a.run();
+      expect(queuedDuringSend).toBe(0);
+      expect(a.payloads()).toEqual([{aps:{badge:1}},{aps:{badge:0}}]);
+    });
+
+    it("keeps a retry durable, then cancels it on device opt-out even with alerts enabled", async () => {
+      const a = await setup(), id = randomUUID(), deviceToken = token();
+      await a.enroll(a.owner,true,true,id,deviceToken);
+      await refreshReviewPushes(a.family,{...a.d,env:liveEnv()});
+      expect(await outbox(id)).toEqual([]);
+      await refreshReviewPushes(a.family,{...a.d,fetch:apns(["throw"]).fetch});
+      expect((await outbox(id))[0]?.status).toBe("pending");
+      await a.enroll(a.owner,true,false,id,deviceToken);
+      await pg.query("update push_notification_outbox set next_attempt_at=now() where binding_id=$1",[id]);
+      await deliverPendingIosPushes(a.d);
+      expect((await outbox(id))[0]?.status).toBe("cancelled");
+      expect(a.payloads()).toEqual([]);
+    });
+
+    it("recovers a missed caregiver workspace send from current notices, never another household's notices", async () => {
+      const a = await setup(), other = await setup();
+      await pg.query("insert into caregiver_workspaces values($1)", [a.caregiver.userId]);
+      await a.opt(a.caregiver);
+      await other.opt(other.caregiver);
+      const wanted = await one("select schedule_push_wanted($1,null) as wanted",[a.caregiver.userId]);
+      expect(wanted.wanted).toBe(true);
+      await registerIosPushDevice(a.caregiver, {
+        bindingId:randomUUID(), token:token(), environment:"production", familyId:null, routing:{alerts:true,badges:true},
+      },a.d);
+      await a.state(1,"awaiting_caregivers");
+      await other.state(1,"awaiting_caregivers");
+      await refreshReviewPushes(null,a.d);
+      await refreshReviewPushes(null,a.d);
+      const expected = await one("select id from schedule_private.notices where recipient=$1",[a.caregiver.userId]);
+      expect(a.payloads()).toHaveLength(2);
+      expect(a.payloads().find(p=>p.ofc)?.ofc.notice).toBe(expected.id);
+      expect(a.payloads()).toContainEqual({aps:{badge:1}});
+    });
+
+    it("limits schedule-only registrations to verified roles and excludes other accounts and inactive periods", async () => {
+      const a = await setup(), unrelated = await user();
+      await pg.query("update families set timesheets_enabled=false where id=$1",[a.family]);
+      await pg.query("update family_users set role='editor' where user_id=$1",[a.owner.userId]);
+      expect(await code(a.enroll(unrelated,true,true))).toBe("forbidden");
+      await expect(a.opt(unrelated)).rejects.toThrow("Unavailable");
+      await a.opt(a.owner);
+      await a.enroll(a.owner,true,true);
+      await a.state(1,"awaiting_owner");
+      await a.run();
+      expect(a.payloads()).toContainEqual({aps:{badge:1}});
+      expect(a.payloads().some(p=>p.ofc?.intent==="schedule")).toBe(true);
+      await pg.query("update families set timesheets_enabled=true where id=$1",[a.family]);
+      await pg.query("update timesheets set status='draft',period_end=current_date-3 where id=$1",[a.sheet]);
+      const count = async () => (await one("select review_badge_count($1) as n",[a.caregiver.userId])).n;
+      expect(await count()).toBe(1);
+      await pg.query("update family_members set timesheet_start_date=current_date where id=$1",[a.member]);
+      expect(await count()).toBe(0);
+      await pg.query("update timesheets set status='needs_correction',period_end=current_date where id=$1",[a.sheet]);
+      expect(await count()).toBe(1);
+    });
   });
 });

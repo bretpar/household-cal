@@ -1,3 +1,4 @@
+import { googleSyncIssue } from "@/lib/google/sync-status";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { formatDistanceToNow } from "date-fns";
@@ -61,15 +62,13 @@ export function SyncStatusIndicator() {
 
   const connection = data.connection;
   const connected = Boolean(connection) && connection?.status === "connected";
-  const calendarError = data.calendars.find((calendar) => calendar.sync_error)?.sync_error;
-  const error = connection?.manual_sync_error ?? connection?.last_error ?? calendarError ?? null;
+  const error = googleSyncIssue(connection, data.calendars);
   const pending = connection.pending_outbound;
   const needsSync =
     !connection ||
     !connected ||
     !connection.last_synced_at ||
-    !hasEligibleGoogleCalendars(data.calendars) ||
-    data.calendars.some((calendar) => calendar.sync_status === "needs_attention");
+    !hasEligibleGoogleCalendars(data.calendars);
   const status = syncing
     ? { label: "Syncing…", dot: "bg-warning", tone: "text-warning-foreground" }
     : error

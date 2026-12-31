@@ -1,7 +1,10 @@
+import { appBadgePreference, PREF_KEY } from "./app-badge-preference";
 import { registerPlugin } from "@capacitor/core";
 
 import { isNativeApp } from "@/lib/native-auth";
 import { subscribeVerifiedMembership, getVerifiedMembership } from "@/lib/auth-guard";
+
+export { appBadgePreference };
 
 type BadgePermission = "granted" | "denied" | "prompt" | "unavailable";
 interface AppBadgePlugin {
@@ -11,16 +14,9 @@ interface AppBadgePlugin {
 }
 const AppBadge = registerPlugin<AppBadgePlugin>("AppBadge");
 
-const PREF_KEY = "ofc-app-badge-enabled";
 const listeners = new Set<() => void>();
 
 export const appBadgeSupported = () => typeof window !== "undefined" && isNativeApp();
-
-/** Default on; only an explicit "0" is an opt-out. */
-export function appBadgePreference(): boolean {
-  if (typeof window === "undefined") return false;
-  try { return window.localStorage.getItem(PREF_KEY) !== "0"; } catch { return false; }
-}
 
 export function subscribeAppBadgePreference(l: () => void) {
   listeners.add(l);

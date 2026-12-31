@@ -101,7 +101,7 @@ export function TimesheetSettings() {
 export function TimesheetNotificationSettings() {
   const { isOwner, family } = useCalendar();
   const status = useTimesheetsStatus();
-  if (!isOwner || !hasFeature("timesheets", { familyId: family?.id }) || !status.active) return null;
+  if (!isOwner || !hasFeature("timesheets", { familyId: family?.id }) || !status.active) return <AppBadgeToggle showHeading />;
   return <div className="space-y-3">
     <TimesheetNotificationPreferences role="owner" familyId={family?.id} />
     <AppBadgeToggle showHeading />
@@ -169,19 +169,36 @@ export function usePendingTimesheetCount(enabled: boolean) {
   return on ? data?.count ?? 0 : 0;
 }
 
-/** Mirrors the authorized timesheet action count to the native app icon (absolute, 0 clears). */
-export function useNativeReviewBadge(count: number, eligible: boolean, screen?: PushScreen) {
+/** Mirrors the authorized combined action count to the native app icon (absolute, 0 clears). */
+export function useNativeReviewBadge(count: number, eligible: boolean, screen?: PushScreen, mountedShell = true) {
   const navigate = useNavigate();
   const enabled = useSyncExternalStore(subscribeAppBadgePreference, appBadgePreference, () => false);
   const scope = useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null);
   const current = useRef<() => void>(() => {});
   useEffect(() => {
     let active = true;
-    const reconcile = () => { void reconcileAppBadge(count, () => active && getVerifiedMembership() === scope, eligible); };
+    let revision = 0;
+    const reconcile = async () => {
+      const run = ++revision;
+      const valid = () => mountedShell && active && revision === run && getVerifiedMembership() === scope;
+      if (!appBadgeSupported() || !valid()) return;
+      let total = count;
+      if (enabled && scope && screen) {
+        try {
+          const { myReviewBadge } = await import("@/lib/ios-push.functions");
+          if (!valid()) return;
+          const result = await myReviewBadge();
+          if (result && result.userId !== scope.userId) return;
+          if (result) total = result.count;
+        } catch { /* older servers: use the verified on-screen counts */ }
+      }
+      if (valid()) await reconcileAppBadge(total, valid, eligible || (!!screen && !!scope));
+    };
     current.current = reconcile;
     reconcile();
-    return () => { active = false; };
-  }, [enabled, count, scope, eligible]);
+    window.addEventListener("ofc-badge-changed", reconcile);
+    return () => { active = false; window.removeEventListener("ofc-badge-changed", reconcile); };
+  }, [enabled, count, scope, eligible, screen, mountedShell]);
   useEffect(() => {
     if (!scope || !screen || !eligible || !pushAvailable()) return;
     let mounted = true;
@@ -221,6 +238,8 @@ export function AppBadgeToggle({ showHeading = false }: { showHeading?: boolean 
   const change = async (v: boolean) => {
     setBusy(true);
     const state = await setAppBadgePreference(v);
+    const scope = getVerifiedMembership();
+    if (scope) void syncPush(scope, getVerifiedMembership);
     setGranted(state === "granted");
     setBusy(false);
     if (v && state === "denied") toast.error("Badges are off for this app. Turn them on in iPhone Settings › Notifications.");
@@ -231,7 +250,7 @@ export function AppBadgeToggle({ showHeading = false }: { showHeading?: boolean 
     <label className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-3 py-2">
       <span className="min-w-0">
         <span className="block font-semibold">App icon badge</span>
-        <span className="block text-xs text-muted-foreground">Show the number of timesheets waiting for your review.</span>
+        <span className="block text-xs text-muted-foreground">Show pending Timesheets and Schedule Agreements across your households.</span>
       </span>
       <Switch checked={enabled && granted} disabled={busy} onCheckedChange={(v) => void change(v)} />
     </label>

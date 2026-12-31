@@ -52,6 +52,7 @@ import {
   type GoogleEvent,
   type SyncBranch,
 } from "@/lib/google/mapping";
+import { signalGoogleImport } from "./import-signal.server";
 import { decryptConnectionKey } from "@/lib/google/crypto.server";
 import { normalizeTimeZone, timeZoneAction } from "@/lib/google/timezone";
 import * as google from "@/lib/google/api.server";
@@ -2016,8 +2017,13 @@ export async function pullSource(
   conn: ConnectionContext,
   source: SourceRow,
   initial = false,
+  webhook?: string,
 ): Promise<{ applied: number; ok: boolean }> {
-  const now = new Date().toISOString();
+  const started = Date.now();
+  const now = new Date(started).toISOString();
+  let complete = false;
+  let labelChanged = false;
+  let deferred = 0;
   let applied = 0;
   try {
     await assertGoogleSyncRunner();
@@ -2051,7 +2057,6 @@ export async function pullSource(
       res = await google.listEvents(conn.connectionKey, calendarId, window);
     }
 
-    let deferred = false;
     for (const item of res.items) {
       // A failing item may already have committed writes; refresh conservatively.
       applied += 1;
@@ -2060,7 +2065,7 @@ export async function pullSource(
         await applyGoogleEvent(admin, conn, source, item, initials);
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== "PGC01") throw error;
-        deferred = true;
+        deferred += 1;
       }
     }
 
@@ -2082,7 +2087,9 @@ export async function pullSource(
     if (source.updated_at) update = update.eq("updated_at", source.updated_at);
     const { data: updated, error: updateError } = await update.select("id");
     if (updateError) throw updateError;
-    return { applied, ok: Boolean(updated?.length) };
+    complete = Boolean(updated?.length);
+    labelChanged = complete && !!renamed;
+    return { applied, ok: complete };
   } catch (error) {
     if (error instanceof GoogleAuthError || error instanceof GoogleSyncLeaseLost) throw error;
     const unavailable = error instanceof google.GoogleCalendarUnavailableError;
@@ -2113,6 +2120,9 @@ export async function pullSource(
       reason,
     );
     return { applied, ok: false };
+  } finally {
+    // A partial import can have committed changes before a later item failed.
+    if (applied > deferred || labelChanged) await signalGoogleImport(admin, source.family_id, started, complete, webhook);
   }
 }
 
@@ -2121,6 +2131,7 @@ async function pullHouseholdOwned(
   admin: Admin,
   familyId: string,
   initial = false,
+  webhook?: string,
 ): Promise<{ applied?: number; failed?: number; skipped?: string }> {
   let applied = 0;
   let failed = 0;
@@ -2130,7 +2141,7 @@ async function pullHouseholdOwned(
     const sources = await googleSources(admin, familyId, true);
     if (sources.length === 0) return { skipped: "no_google_calendar" };
     for (const source of sources) {
-      const outcome = await pullSource(admin, conn, source, initial);
+      const outcome = await pullSource(admin, conn, source, initial, webhook);
       applied += outcome.applied;
       if (!outcome.ok) failed += 1;
     }
@@ -2342,8 +2353,8 @@ async function reconcileHouseholdOwned(
 
 }
 
-export async function pullHousehold(admin: Admin, familyId: string, initial = false) {
-  return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, () => pullHouseholdOwned(admin, familyId, initial));
+export async function pullHousehold(admin: Admin, familyId: string, initial = false, webhook?: string) {
+  return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, () => pullHouseholdOwned(admin, familyId, initial, webhook));
 }
 export async function pullSelectedSources(admin: Admin, familyId: string, sourceIds: string[] | null) {
   return withGoogleSyncRunner(admin as unknown as RunnerDb, familyId, () => pullSelectedSourcesOwned(admin, familyId, sourceIds));

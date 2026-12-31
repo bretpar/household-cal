@@ -14,6 +14,8 @@
 		A1C0DE012E9F000100A5CE01 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE002E9F000100A5CE00 /* SceneDelegate.swift */; };
 		A1C0DE072E9F000100A5CE07 /* AppleSignInPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE062E9F000100A5CE06 /* AppleSignInPlugin.swift */; };
 		A1C0DE092E9F000100A5CE09 /* CalendarCachePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE082E9F000100A5CE08 /* CalendarCachePlugin.swift */; };
+		B1C0DE092E9F000100A5CE09 /* OfflineCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C0DE082E9F000100A5CE08 /* OfflineCalendar.swift */; };
+		C1C0DE092E9F000100A5CE09 /* OfflineCalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C0DE082E9F000100A5CE08 /* OfflineCalendarView.swift */; };
 		A1C0DE052E9F000100A5CE05 /* AppBadgePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE042E9F000100A5CE04 /* AppBadgePlugin.swift */; };
 		A1CAFE052E9F000100A5CE05 /* NativePush.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CAFE042E9F000100A5CE04 /* NativePush.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -31,6 +33,8 @@
 		A1C0DE002E9F000100A5CE00 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		A1C0DE062E9F000100A5CE06 /* AppleSignInPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSignInPlugin.swift; sourceTree = "<group>"; };
 		A1C0DE082E9F000100A5CE08 /* CalendarCachePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarCachePlugin.swift; sourceTree = "<group>"; };
+		B1C0DE082E9F000100A5CE08 /* OfflineCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineCalendar.swift; sourceTree = "<group>"; };
+		C1C0DE082E9F000100A5CE08 /* OfflineCalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineCalendarView.swift; sourceTree = "<group>"; };
 		A1C0DE042E9F000100A5CE04 /* AppBadgePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBadgePlugin.swift; sourceTree = "<group>"; };
 		A1CAFE042E9F000100A5CE04 /* NativePush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePush.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
@@ -81,6 +85,8 @@
 				A1CAFE042E9F000100A5CE04 /* NativePush.swift */,
 				A1C0DE062E9F000100A5CE06 /* AppleSignInPlugin.swift */,
 				A1C0DE082E9F000100A5CE08 /* CalendarCachePlugin.swift */,
+				B1C0DE082E9F000100A5CE08 /* OfflineCalendar.swift */,
+				C1C0DE082E9F000100A5CE08 /* OfflineCalendarView.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -180,6 +186,8 @@
 				A1CAFE052E9F000100A5CE05 /* NativePush.swift in Sources */,
 				A1C0DE072E9F000100A5CE07 /* AppleSignInPlugin.swift in Sources */,
 				A1C0DE092E9F000100A5CE09 /* CalendarCachePlugin.swift in Sources */,
+				B1C0DE092E9F000100A5CE09 /* OfflineCalendar.swift in Sources */,
+				C1C0DE092E9F000100A5CE09 /* OfflineCalendarView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -1,4 +1,5 @@
 import { scheduleDestinations, requireScheduleDestination } from "./schedule-destination.server";
+import { refreshReviewPushes } from "./ios-push.server";
 import { drainScheduleEmails } from "./schedule-notices.server";
 import {
   publishFinalAgreement,
@@ -361,7 +362,7 @@ export async function submitAgreement(
       response.status = await store.status();
     }
   }
-  await drainScheduleEmails(cmd);
+  await Promise.all([drainScheduleEmails(cmd), refreshReviewPushes(cmd.familyId)]);
   return response;
 }
 
@@ -437,7 +438,7 @@ export async function retryAgreementPublication(
       state.version === scope.version,
   );
   const status = await publishFinalAgreement(scope, publicationStore(admin, scope));
-  await drainScheduleEmails(scope);
+  await Promise.all([drainScheduleEmails(scope), refreshReviewPushes(scope.familyId)]);
   return { ...receipt(state), status };
 }
 
@@ -465,6 +466,7 @@ export async function drainAgreementPublications() {
     };
     try {
       await publishFinalAgreement(scope, publicationStore(admin, scope));
+      await refreshReviewPushes(scope.familyId);
     } catch {
       console.error("Agreement publication recovery unavailable");
     }
@@ -483,6 +485,7 @@ export async function management(
     _change: change ?? null,
   });
   check(!result.error && result.data, "Schedule management unavailable. Refresh before retrying.");
+  if (change) await refreshReviewPushes(familyId);
   return result.data;
 }
 

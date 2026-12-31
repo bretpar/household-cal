@@ -228,3 +228,15 @@ export async function replayOutbox(admin: Admin, familyId: string): Promise<{ sy
   if (remaining?.length) pending = Math.max(pending, 1);
   return { synced, attention, skipped, pending };
 }
+
+/** Independent existence checks keep a large retry backlog from hiding a blocked operation. */
+export async function outboundHealth(admin: Admin, familyId: string) {
+  async function has(status: "pending" | "needs_attention") {
+    const { data, error } = await admin.from("google_sync_outbox").select("id")
+      .eq("family_id", familyId).eq("status", status).limit(1);
+    if (error) throw error;
+    return Boolean(data?.length);
+  }
+  const [pending_outbound, outbound_needs_attention] = await Promise.all([has("pending"), has("needs_attention")]);
+  return { pending_outbound, outbound_needs_attention };
+}

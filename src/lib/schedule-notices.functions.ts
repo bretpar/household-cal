@@ -1,3 +1,4 @@
+import { requireVerifiedAccount } from "./guest-access-middleware";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -21,3 +22,14 @@ export const dismissPublication = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) =>
     (await import("./schedule-notices.server")).markSeen(context.userId, data),
   );
+
+export const schedulePushPreferences = createServerFn({ method: "POST" })
+  .middleware([requireVerifiedAccount])
+  .validator((input) => preferenceInput.parse(input))
+  .handler(async ({ context, data }) => {
+    const { reviewPushEnabled } = await import("./ios-push.server");
+    if (!reviewPushEnabled()) return null;
+    const trusted = await context.supabase.rpc("session_trusted", {});
+    if (trusted.error || trusted.data !== true) throw Error("Trusted session required");
+    return (await import("./schedule-notices.server")).pushPreferences(context.userId, data);
+  });
