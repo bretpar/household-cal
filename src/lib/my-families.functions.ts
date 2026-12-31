@@ -52,7 +52,7 @@ export const setActiveHousehold = createServerFn({ method: "POST" }).middleware(
     return { ok: true };
   });
 
-export interface ConnectedHouseholdCalendar { family_id: string; name: string; /** Household time zone; family-attached caregivers always see this household in it. */ timezone: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[];
+export interface ConnectedHouseholdCalendar { ownMemberId?:string|null; family_id: string; name: string; /** Household time zone; family-attached caregivers always see this household in it. */ timezone: string; timesheets_active: boolean; calendar_editable: boolean; events: import("@/lib/family-data").CalendarEvent[];
   /** Badge projection for members on authorized events only; member_count sizes this household's "All" badge. */
   members: { id: string; initial: string; color: string }[]; member_count: number }
 
@@ -124,24 +124,12 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
       const babysitterSource = bundle.family.babysitter_calendar_source_id ?? null;
       const candidate = restricted ?? bundle.events;
       const baseId = (e: (typeof candidate)[number]) => e.caregiver_event_id ?? e.id;
-      // Authoritative assignment ownership, read server-side and never returned.
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const ids = [...new Set(candidate.map(baseId))];
-      const shiftRows: { event_id: string; assignment: string | null; assignee_member_id: string | null; family_user_id: string | null }[] = [];
-      for (let i = 0; i < ids.length; i += 200) {
-        const res = await supabaseAdmin.from("babysitter_shifts").select("event_id, assignment, assignee_member_id, family_user_id")
-          .eq("family_id", row.family_id).in("event_id", ids.slice(i, i + 200));
-        if (res.error) throw res.error;
-        shiftRows.push(...(res.data ?? []));
-      }
-      const shiftById = new Map(shiftRows.map((s) => [s.event_id, s]));
+      const { caregiverShiftOwnership } = await import("./caregiver-shift-ownership.server");
+      const ownership = await caregiverShiftOwnership(row.family_id, row.id, myMember, candidate.map(baseId));
       const visibleEvents = candidate.flatMap((e) => {
         if (e.display_mode !== "events" && e.display_mode !== "coverage_background") return [];
-        const shift = shiftById.get(baseId(e));
-        const isShift = !!shift;
-        if (isShift) {
-          const mine = !!shift && shift.assignment === "caregiver" &&
-            (shift.family_user_id === row.id || (!!myMember && shift.assignee_member_id === myMember));
+        const mine = ownership.get(baseId(e));
+        if (mine !== undefined) {
           return mine ? [{ ...e, is_my_shift: true, shift_assignment: null }] : [];
         }
         if (e.display_mode === "events") return [e];
@@ -157,6 +145,7 @@ export const getConnectedCaregiverCalendar = createServerFn({ method: "GET" }).m
         calendar_editable: editable && writable.size > 0,
         // Restricted households use only server-authorized per-date slices, never client gates.
         members: bundle.members.filter((m) => referenced.has(m.id)).map((m) => ({ id: m.id, initial: m.initial, color: m.color })),
+        ownMemberId: myMember,
         member_count: bundle.members.length,
         events: visibleEvents
           .map((e) => ({ ...e, work_timezone: zoneOf.get(row.family_id) || "UTC", read_only: !editable || !e.calendar_source_id || !writable.has(e.calendar_source_id) || (restricted !== null && e.caregiver_full_span !== true) })),

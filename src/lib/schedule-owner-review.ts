@@ -58,7 +58,7 @@ function fields({ date, start, end, title }: ReviewSlot) {
   return { date, start, end, title };
 }
 export function ownerResponse(v: OwnerReview, draft: Exceptions, requestId: string): OwnerResponse {
-  if (v.status !== "awaiting_owner") throw Error("Reload the current version.");
+  if (v.readOnly || v.status !== "awaiting_owner") throw Error("Reload the current version.");
   const { familyId, month, agreementId, version } = v;
   const scope = { familyId, month, agreementId, version, requestId };
   const comments = Object.entries(draft.comments)

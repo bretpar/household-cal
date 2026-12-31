@@ -68,7 +68,11 @@ export type PublicationStatus = "agreed" | "publishing" | "publication_failed" |
 export type AgreementStatus = "awaiting_owner" | "awaiting_caregivers" | PublicationStatus;
 export const retryPublication = agreementScope.extend({ version: z.int().positive() });
 export type RetryPublication = z.infer<typeof retryPublication>;
-export type AgreementReceipt = AgreementScope & { version: number; status: AgreementStatus };
+export type AgreementReceipt = AgreementScope & {
+  version: number;
+  status: AgreementStatus;
+  existing?: boolean;
+};
 export type DayComment = z.infer<typeof comment> & {
   version: number;
   author: "owner" | "caregiver";
@@ -92,6 +96,8 @@ export type CaregiverReview = AgreementReceipt & {
 };
 export type OwnerReview = AgreementReceipt & {
   role: "owner";
+  readOnly?: boolean;
+  seq?: number;
   recovery?: Recovery;
   confirmed?: ConfirmedSlot[];
   names?: Record<string, string>;
@@ -109,3 +115,40 @@ export type OwnerReview = AgreementReceipt & {
   accepted: string[];
   comments: (DayComment & { memberId: string })[];
 };
+
+export type ScheduleMonthEntry = AgreementReceipt & { needsResponse: boolean; seq: number };
+export type ManagerSettings = {
+  manager: string | null;
+  handoffRequired: boolean;
+  canAssign: boolean;
+  canManage: boolean;
+  choices: { id: string; name: string }[];
+};
+export const managementInput = z.strictObject({
+  familyId: z.uuid(),
+  change: z
+    .discriminatedUnion("action", [
+      z.strictObject({
+        action: z.literal("assign"),
+        manager: z.uuid(),
+        expected: z.uuid().nullable(),
+      }),
+      z.strictObject({
+        action: z.literal("cancel"),
+        month: monthSchema,
+        agreementId: z.uuid(),
+        version: z.int().positive(),
+        seq: z.int().positive(),
+      }),
+    ])
+    .optional(),
+});
+export type ManagementInput = z.infer<typeof managementInput>;
+export const calendarHistoryInput = z.strictObject({
+  familyId: z.uuid(),
+  month: monthSchema,
+  caregiver: z.boolean(),
+});
+export function scopeOf({ familyId, month, agreementId }: AgreementScope): AgreementScope {
+  return { familyId, month, agreementId };
+}

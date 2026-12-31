@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   agreementCommand,
+  managementInput,
+  calendarHistoryInput,
   agreementScope,
   recoveryInput,
   retryPublication,
@@ -79,4 +81,19 @@ export const scheduleDestination = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { ownerDestination } = await import("./schedule-agreement.server");
     return ownerDestination(context.supabase as unknown as Db, context.userId, data);
+  });
+
+export const manageSchedule = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => managementInput.parse(data))
+  .handler(async ({ data, context }) => {
+    const { management } = await import("./schedule-agreement.server");
+    return management(context.userId, data);
+  });
+export const getCalendarHistory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => calendarHistoryInput.parse(data))
+  .handler(async ({ data, context }) => {
+    const { calendarHistory } = await import("./schedule-agreement.server");
+    return calendarHistory(context.supabase as unknown as Db, context.userId, data);
   });

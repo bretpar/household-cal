@@ -195,6 +195,7 @@ async function fixture(pilot = true) {
   await db.exec(`
       create role anon; create role authenticated; create role service_role bypassrls;
       create function lock_timesheet_household(uuid) returns void language sql as 'select pg_advisory_xact_lock(1)';
+      create table profiles(id uuid primary key,display_name text);
       create table families(id uuid primary key,timezone text,babysitter_calendar_source_id uuid);
       create table family_users(id uuid,family_id uuid,user_id uuid,role text,family_member_id uuid);
       create table babysitter_access_profiles(family_user_id uuid,family_id uuid);
@@ -241,6 +242,7 @@ async function fixture(pilot = true) {
         readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8") +
         "COMMIT;",
     );
+    await db.exec(managementSql);
     await db.query("insert into schedule_agreement_households values ($1)", [f]);
   }
   const s = await open(),
@@ -419,8 +421,8 @@ it("rechecks planning, intervening calendar changes, roles, hours and draft revi
     );
     for (const [change, restore, reason] of [
       [
-        "update family_users set role='editor' where role='owner'",
-        "update family_users set role='owner' where role='editor'",
+        "update family_users set role='viewer' where role='owner'",
+        "update family_users set role='owner' where role='viewer' and family_member_id is null",
         "Owner changed",
       ],
       [
@@ -826,7 +828,15 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
     const driver = drizzle(db);
     await migrate(driver, config);
     await migrate(driver, config);
-    expect(await count("drizzle.__drizzle_migrations")).toBe(2);
+    expect(await count("drizzle.__drizzle_migrations")).toBe(history.length - 110);
+    const management = history[managementEntry.idx]!;
+    expect(management.folderMillis).toBeGreaterThan(history[managementEntry.idx - 1]!.folderMillis);
+    expect(readFileSync("docs/schedule-agreement-release.md", "utf8")).toContain(management.hash);
+    expect(
+      await scalar("select hash v from drizzle.__drizzle_migrations where created_at=$1", [
+        management.folderMillis,
+      ]),
+    ).toBe(management.hash);
     expect(await count("schedule_agreement_households")).toBe(0);
     expect(
       await scalar("select hash v from drizzle.__drizzle_migrations where created_at=$1", [
@@ -935,6 +945,171 @@ it("uses static ACL statements and rolls back unknown grants and SET ROLE access
         ),
       ).toBe(true);
     }
+  } finally {
+    await db.close();
+  }
+});
+
+const journal = JSON.parse(readFileSync("drizzle/migrations/meta/_journal.json", "utf8")) as {
+  entries: { tag: string; idx: number }[];
+};
+const managementEntry = journal.entries.find((e) => e.tag.endsWith("_schedule_management"))!;
+const managementSql = readFileSync(`drizzle/migrations/${managementEntry.tag}.sql`, "utf8");
+const managerQuery = "select public.schedule_management($1,$2,$3::jsonb) v";
+const indexQuery = "select public.schedule_month_index($1,$2,$3) v";
+const addEditor = "insert into family_users values(gen_random_uuid(),$1,$2,'editor',null)";
+it("serializes two proposal IDs for a month, fences stale cancellation and permits only a fresh replacement", async () => {
+  const { db, append, req, s, scalar, count } = await fixture();
+  try {
+    const other = uuid();
+    const next = { ...s, agreementId: other };
+    const competing = command({ ...propose, agreementId: other });
+    const results = await Promise.allSettled([
+      append(owner, 0, req, s),
+      append(owner, 0, competing, next),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const id = await scalar<string>("select agreement_id v from schedule_private.months");
+    const cancel = { action: "cancel", month, agreementId: id, seq: 1, version: 1 };
+    const manage = (user: string, change: object) =>
+      scalar(managerQuery, [scope.familyId, user, JSON.stringify(change)]);
+    await expect(manage(a.userId, cancel)).rejects.toThrow();
+    await expect(manage(owner.userId, { ...cancel, seq: 2 })).rejects.toThrow();
+    await manage(owner.userId, cancel);
+    expect(await count("schedule_private.current_notices")).toBe(0);
+    expect(await count("schedule_agreement_log")).toBe(2);
+    expect(await scalar(indexQuery, [scope.familyId, a.userId, true])).toEqual([]);
+    const fresh = uuid();
+    expect(await scalar("select revision v from babysitter_schedule_drafts")).toBe(4);
+    await append(owner, 0, command({ ...propose, agreementId: fresh, draftRevision: 4 }), {
+      ...s,
+      agreementId: fresh,
+      draftRevision: 4,
+    });
+    expect(await scalar(indexQuery, [scope.familyId, b.userId, true])).toMatchObject([
+      { agreementId: fresh, needsResponse: true },
+    ]);
+    expect(await count("schedule_agreement_log")).toBe(3);
+  } finally {
+    await db.close();
+  }
+});
+
+it("requires selection with two parents, forwards outstanding approval to an editor and denies stale owners", async () => {
+  const { db, scalar, append, req, s, count } = await fixture();
+  const editor = { userId: uuid(), memberId: null };
+  const manage = (user: string, change?: object) =>
+    scalar(managerQuery, [scope.familyId, user, change ? JSON.stringify(change) : null]);
+  const assign = { action: "assign", manager: owner.userId, expected: null };
+  try {
+    expect(await manage(owner.userId)).toMatchObject({ manager: owner.userId, canManage: true });
+    await db.query(addEditor, [scope.familyId, editor.userId]);
+    expect(await manage(owner.userId)).toMatchObject({ manager: null, canManage: false });
+    await expect(append(owner, 0, req, s)).rejects.toThrow();
+    await expect(manage(editor.userId, assign)).rejects.toThrow();
+    await expect(manage(owner.userId, { ...assign, manager: a.userId })).rejects.toThrow();
+    await manage(owner.userId, assign);
+    await append(owner, 0, req, s);
+    const revised = await act(s, a, counter);
+    await append(a, 1, command(counter), revised);
+    const handoff = { action: "assign", manager: editor.userId, expected: owner.userId };
+    await manage(owner.userId, handoff);
+    await expect(manage(owner.userId, handoff)).rejects.toThrow();
+    expect(await scalar(indexQuery, [scope.familyId, owner.userId, false])).toMatchObject([
+      { needsResponse: false },
+    ]);
+    expect(await scalar(indexQuery, [scope.familyId, editor.userId, false])).toMatchObject([
+      { needsResponse: true, version: 2 },
+    ]);
+    expect(await scalar(indexQuery, [scope.familyId, uuid(), false])).toEqual([]);
+    expect(await scalar("select recipient v from schedule_private.current_notices")).toBe(
+      editor.userId,
+    );
+    const snap = await scalar<State>(
+      "select state v from schedule_agreement_log order by seq desc limit 1",
+    );
+    expect(snap).toEqual({ ...revised, ownerId: editor.userId });
+    const accept2 = { ...accept, version: 2 };
+    const accepted = await act(snap, editor, accept2);
+    await expect(append(owner, 3, command(accept2), accepted)).rejects.toThrow();
+    await append(editor, 3, command(accept2), accepted);
+    expect(await count("schedule_private.current_notices")).toBe(1);
+    expect(await scalar("select recipient v from schedule_private.current_notices")).toBe(b.userId);
+    expect(
+      await scalar(
+        "select has_function_privilege('authenticated','schedule_management(uuid,uuid,jsonb)','EXECUTE') v",
+      ),
+    ).toBe(false);
+  } finally {
+    await db.close();
+  }
+});
+
+it("fences publication leases during handoff, retains one finalized month and all approvals", async () => {
+  const { db, scalar, store, agree, count, append, s } = await fixture();
+  try {
+    await agree();
+    const lease = await store.claim();
+    const editor = uuid();
+    await db.query(addEditor, [scope.familyId, editor]);
+    const manage = (data: object) =>
+      scalar(managerQuery, [scope.familyId, owner.userId, JSON.stringify(data)]);
+    await manage({ action: "assign", manager: editor, expected: owner.userId });
+    expect(await store.finish(lease.token!, true)).toBe("agreed");
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    expect(await count("babysitter_schedule_publish_runs")).toBe(1);
+    expect(await scalar(indexQuery, [scope.familyId, a.userId, true])).toMatchObject([
+      { status: "published", needsResponse: false },
+    ]);
+    await expect(manage({ ...scope, action: "cancel", version: 1, seq: 4 })).rejects.toThrow();
+    const id = uuid();
+    await expect(
+      append({ userId: editor, memberId: null }, 0, command({ ...propose, agreementId: id }), {
+        ...s,
+        ownerId: editor,
+        agreementId: id,
+      }),
+    ).rejects.toThrow();
+    expect(await count("schedule_private.months")).toBe(1);
+  } finally {
+    await db.close();
+  }
+});
+
+it("upgrades a pilot month with a published schedule and a later pending duplicate without losing either log", async () => {
+  const { db, agree, store, scalar, count, s } = await fixture(false);
+  try {
+    await db.exec(
+      "BEGIN;" +
+        readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8") +
+        "COMMIT;",
+    );
+    await db.query("insert into schedule_agreement_households values ($1)", [scope.familyId]);
+    await agree();
+    expect(await publishFinalAgreement(scope, store)).toBe("published");
+    const duplicate = { ...s, agreementId: uuid(), draftRevision: s.draftRevision + 1 };
+    await db.query(
+      "insert into schedule_agreement_log values ($1,$2,$3,1,$4,gen_random_uuid(),'{}',$5,now()+interval '1 day')",
+      [
+        scope.familyId,
+        month + "-01",
+        duplicate.agreementId,
+        owner.userId,
+        JSON.stringify(duplicate),
+      ],
+    );
+    await db.query("select schedule_private.sync_notices($1,false)", [JSON.stringify(duplicate)]);
+    await db.exec("BEGIN;" + managementSql + "COMMIT;");
+    expect(await count("schedule_agreement_log")).toBe(4);
+    expect(await scalar(indexQuery, [scope.familyId, a.userId, true])).toMatchObject([
+      { agreementId: scope.agreementId, status: "published", needsResponse: false },
+    ]);
+    expect(
+      await scalar(
+        "select count(*)::int v from schedule_private.notices where active and agreement_id=$1",
+        [duplicate.agreementId],
+      ),
+    ).toBe(0);
   } finally {
     await db.close();
   }

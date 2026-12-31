@@ -82,6 +82,7 @@ interface CalendarStore {
   memberStyles: Record<MemberId, MemberStyle>;
   styleFor: (id: MemberId) => MemberStyle;
   /** Optional per-event household size for the "All" badge when members span several households. */
+  hiddenBadgeIds?: ReadonlySet<MemberId>;
   memberTotalFor?: (ids: MemberId[]) => number;
   sources: CalendarSource[];
   activities: FamilyActivity[];

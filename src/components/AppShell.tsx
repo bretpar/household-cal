@@ -160,7 +160,7 @@ function ShellFrame({
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { isCaregiver, resolved: caregiverResolved, failed: accessFailed, retry: retryAccess } = useCaregiver();
-  const { isOwner, family } = useCalendar();
+  const { isOwner, canEdit, family } = useCalendar();
   const ts = useTimesheetsStatus();
   // Caregivers keep a read-only tab while past time cards exist.
   const timesheetsOn = hasFeature("timesheets", { familyId: family?.id }) && (ts.active || ts.history);
@@ -190,7 +190,7 @@ function ShellFrame({
   const badgeTo = isCaregiver ? "/timesheet" : "/activities";
   const pendingReview = isCaregiver ? myActions : ownerPending;
   const scheduleCount = actionCount(useScheduleNotices("owner",
-    active && caregiverResolved && !isCaregiver && isOwner && family && !lockChrome ? [family.id] : [],
+    active && caregiverResolved && !isCaregiver && canEdit && family && !lockChrome ? [family.id] : [],
   ));
   return <ShellChrome active={active} fitViewport={fitViewport} compactMobileLandscape={compactMobileLandscape}
     lockChrome={lockChrome} nav={nav} home="/today" syncControl={<SyncStatusIndicator />} pathname={pathname}

@@ -66,11 +66,11 @@ export function receipt(s: State): AgreementReceipt {
   const { familyId, month, agreementId, version, status } = s;
   return { familyId, month, agreementId, version, status };
 }
-export function review(s: State, actor: Actor): OwnerReview | CaregiverReview {
+export function review(s: State, actor: Actor, readOnly = false): OwnerReview | CaregiverReview {
   const id = actor.memberId;
   const { timeZone, draft, draftId, draftRevision, required, accepted, comments } = s;
   if (!id) {
-    check(actor.userId === s.ownerId);
+    check(readOnly || actor.userId === s.ownerId);
     return {
       ...receipt(s),
       role: "owner",

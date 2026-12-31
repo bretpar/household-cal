@@ -90,7 +90,7 @@ it("separates Work badges and opens the requested panel directly", () => {
       }),
     );
   const hub = render("home");
-  expect(hub.indexOf("Timesheets")).toBeLessThan(hub.indexOf("Schedule Approval"));
+  expect(hub.indexOf("Timesheets")).toBeLessThan(hub.indexOf("Schedules"));
   expect(hub).toContain('aria-label="1 pending"');
   expect(hub).toContain('aria-label="2 pending"');
   expect(hub).toContain("Help &amp; Guides");
@@ -160,7 +160,7 @@ it("keeps the six-week calendar read-only after a response and waits for publica
       }),
     );
   const sent = render("awaiting_owner");
-  expect(sent).toContain("Waiting for the owner");
+  expect(sent).toContain("Waiting for the Schedule Manager");
   expect(sent).toContain("Modified School pickup");
   expect(sent).not.toContain("Accept Schedule");
   expect(sent).not.toContain("Day details");

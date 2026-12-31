@@ -1,3 +1,4 @@
+import { ScheduleManagerSetting } from "@/components/ScheduleManagement";
 import { useReviewHouseholds } from "@/components/ScheduleNotices";
 import { SchedulePreferences } from "@/components/ScheduleNotices";
 
@@ -119,7 +120,7 @@ function FamilyPage() {
         >
           <EmailSummarySettings />
           <TimesheetNotificationSettings />
-          {scheduleAgreementsEnabled&&isOwner&&family&&<SchedulePreferences familyId={family.id} name={family.name}/>}
+          {scheduleAgreementsEnabled&&(isOwner||role==="editor")&&family&&<SchedulePreferences familyId={family.id} name={family.name}/>}
         </SettingsSection></VerifiedOnly>
 
         <SettingsSection
@@ -128,6 +129,7 @@ function FamilyPage() {
           icon={<House className="h-5 w-5" aria-hidden />}
         >
           <FamilyMemberSettings scope="family" />
+          {scheduleAgreementsEnabled&&isOwner&&family&&<VerifiedOnly><ScheduleManagerSetting key={family.id} familyId={family.id}/></VerifiedOnly>}
           <VerifiedOnly><HouseholdAccess /></VerifiedOnly>
           {isOwner ? <VerifiedOnly><Link to="/activities" search={{ tab: "caregivers" }} className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold text-primary underline underline-offset-4">Manage caregivers</Link></VerifiedOnly> : null}
         </SettingsSection>

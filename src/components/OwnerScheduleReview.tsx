@@ -50,7 +50,7 @@ export function OwnerScheduleReview({
   const [sent, setSent] = useState(false);
   const lock = useRef(false);
   const request = useRef<OwnerResponse | null>(null);
-  const active = v.status === "awaiting_owner" && !sent;
+  const active = v.status === "awaiting_owner" && !v.readOnly && !sent;
   const draft = active ? session.draft : emptyDraft();
   const rows = ownerRows(v, draft);
   const pending = outstanding(v);
@@ -60,7 +60,7 @@ export function OwnerScheduleReview({
   const notes = v.comments.map((c) => ({
     ...c,
     current: c.version === v.version,
-    author: c.author === "owner" ? "You to " + name(c.memberId) : name(c.memberId),
+    author: c.author === "owner" ? "Family to " + name(c.memberId) : name(c.memberId),
   }));
   function edit(d: Exceptions) {
     request.current = null;
@@ -108,13 +108,15 @@ export function OwnerScheduleReview({
         </p>
       ) : (
         <p role="status" className="rounded-lg bg-accent px-2 py-1 text-sm font-semibold">
-          {sent && v.status === "awaiting_owner"
-            ? "Response saved. Refreshing…"
-            : v.status === "awaiting_caregivers"
-              ? v.required.length === 1
-                ? "Schedule sent. Waiting for " + name(v.required[0]!) + " to respond."
-                : "Schedule sent for caregiver approval."
-              : statuses[v.status]}
+          {v.readOnly && v.status === "awaiting_owner"
+            ? "Waiting for the Schedule Manager to respond."
+            : sent && v.status === "awaiting_owner"
+              ? "Response saved. Refreshing…"
+              : v.status === "awaiting_caregivers"
+                ? v.required.length === 1
+                  ? "Schedule sent. Waiting for " + name(v.required[0]!) + " to respond."
+                  : "Schedule sent for caregiver approval."
+                : statuses[v.status]}
         </p>
       )}
       <ScheduleMonth
@@ -164,7 +166,7 @@ export function OwnerScheduleReview({
           </p>
         </ReviewAction>
       )}
-      {v.status === "publication_failed" && (
+      {!v.readOnly && v.status === "publication_failed" && (
         <ReviewAction>
           <Button className="w-full" onClick={submit} disabled={busy}>
             Retry publication

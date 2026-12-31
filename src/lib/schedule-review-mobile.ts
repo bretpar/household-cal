@@ -23,11 +23,11 @@ export type DraftSession = {
 };
 export const emptyDraft = (): Exceptions => ({ edits: {}, comments: {} });
 export const statuses: Record<AgreementStatus, string> = {
-  awaiting_owner: "Changes sent. Waiting for the owner to respond.",
+  awaiting_owner: "Changes sent. Waiting for the Schedule Manager to respond.",
   awaiting_caregivers: "Waiting for the other caregivers to respond.",
   agreed: "Schedule agreed. Publication is queued.",
   publishing: "Publishing the agreed schedule…",
-  publication_failed: "Publication failed. Your response is saved. The owner can retry.",
+  publication_failed: "Publication failed. Your response is saved. The Schedule Manager can retry.",
   published: "Published to your calendar.",
 };
 // A notification may point to the version just answered. While the fresh

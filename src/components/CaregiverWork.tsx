@@ -1,4 +1,6 @@
-import { NoticeTarget } from "./ScheduleNotices";
+import { ScheduleHistory } from "./ScheduleHistory";
+import { scopeOf } from "@/lib/schedule-agreement";
+import { NoticeTarget, useScheduleNotices } from "./ScheduleNotices";
 import { noticeQueryKey } from "@/lib/schedule-notices";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,7 +30,12 @@ const options = {
   refetchOnMount: "always" as const,
 };
 export function CaregiverWork(props: Props) {
-  const [picked, setPicked] = useState(props.drafts.family);
+  const [picked, setPicked] = useState("");
+  const pending = useScheduleNotices(
+    "caregiver",
+    props.households.map((h) => h.family_id),
+  ).find((n) => n.kind === "review");
+  const selected = picked || pending?.familyId || props.drafts.family;
   if (props.notice !== undefined)
     return (
       <NoticeTarget
@@ -39,12 +46,18 @@ export function CaregiverWork(props: Props) {
         {(scope, version) => (
           <div className="space-y-1">
             <strong>{props.households.find((h) => h.family_id === scope.familyId)?.name}</strong>
-            <SelectedSchedule {...props} key={props.notice} scope={scope} targetVersion={version} />
+            <FamilySchedules
+              {...props}
+              key={props.notice}
+              familyId={scope.familyId}
+              target={scope}
+              version={version}
+            />
           </div>
         )}
       </NoticeTarget>
     );
-  const family = props.households.find((h) => h.family_id === picked) ?? props.households[0];
+  const family = props.households.find((h) => h.family_id === selected) ?? props.households[0];
   if (!family) return <p>No connected family schedules.</p>;
   return (
     <div className="space-y-1">
@@ -71,9 +84,10 @@ export function CaregiverWork(props: Props) {
     </div>
   );
 }
-function FamilySchedules(props: Props & { familyId: string }) {
+function FamilySchedules(
+  props: Props & { familyId: string; target?: AgreementScope; version?: number },
+) {
   const { familyId, user } = props;
-  const [picked, setPicked] = useState(props.drafts.selection.get(familyId) ?? "");
   const list = useServerFn(listWorkSchedules);
   const scopes = useQuery({
     ...options,
@@ -81,46 +95,28 @@ function FamilySchedules(props: Props & { familyId: string }) {
     queryFn: ({ signal }) => list({ data: { familyId }, signal }),
     refetchInterval: 60000,
   });
-  useEffect(() => {
-    const first = scopes.data?.[0];
-    if (first && !picked) {
-      props.drafts.selection.set(familyId, first.month + first.agreementId);
-      setPicked(first.month + first.agreementId);
-    }
-  }, [scopes.data, picked, props.drafts, familyId]);
   if (scopes.isError) return <Retry retry={() => void scopes.refetch()} />;
   if (!scopes.data) return <p>Loading schedules…</p>;
-  const current = scopes.data.find((s) => s.month + s.agreementId === picked) ?? scopes.data[0];
-  if (!current)
-    return (
-      <div>
-        <p>No schedules to review.</p>
-        <Button variant="outline" onClick={() => void scopes.refetch()}>
-          Refresh
-        </Button>
-      </div>
-    );
+  if (props.target && !scopes.data.some((s) => s.agreementId === props.target?.agreementId))
+    return <p>Review unavailable.</p>;
   return (
-    <>
-      {scopes.data.length > 1 && (
-        <select
-          className="h-9 w-full rounded-xl border bg-card px-3"
-          aria-label="Choose schedule"
-          value={current.month + current.agreementId}
-          onChange={(e) => {
-            props.drafts.selection.set(familyId, e.target.value);
-            setPicked(e.target.value);
-          }}
-        >
-          {scopes.data.map((s, i) => (
-            <option key={s.month + s.agreementId} value={s.month + s.agreementId}>
-              {s.month} · Schedule {scopes.data.length - i}
-            </option>
-          ))}
-        </select>
+    <ScheduleHistory
+      caregiver
+      items={scopes.data}
+      familyId={familyId}
+      user={user}
+      initial={props.target?.month}
+      render={(item) => (
+        <SelectedSchedule
+          key={user + item.agreementId}
+          {...props}
+          scope={scopeOf(item)}
+          {...(item.agreementId === props.target?.agreementId && props.version
+            ? { targetVersion: props.version }
+            : {})}
+        />
       )}
-      <SelectedSchedule key={current.month + current.agreementId} {...props} scope={current} />
-    </>
+    />
   );
 }
 function Retry({ retry }: { retry: () => void }) {
@@ -171,9 +167,10 @@ function SelectedSchedule({
   useEffect(() => {
     if (result.data?.status === "published" && !published.current) {
       published.current = true;
+      void client.invalidateQueries({ queryKey: ["agreement-list", user, scope.familyId] });
       void refreshCalendar();
     }
-  }, [result.data?.status, refreshCalendar]);
+  }, [result.data?.status, refreshCalendar, client, user, scope.familyId]);
   const refresh = () => {
     void result.refetch();
     void client.invalidateQueries({ queryKey: noticeQueryKey });

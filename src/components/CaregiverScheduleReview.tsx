@@ -73,7 +73,7 @@ export function WorkHub({
         <h1
           className={panel === "schedule" ? "text-lg font-bold" : "text-2xl font-bold sm:text-3xl"}
         >
-          {panel === "home" ? "Work" : panel === "timesheets" ? "Timesheets" : "Schedule Approval"}
+          {panel === "home" ? "Work" : panel === "timesheets" ? "Timesheets" : "Schedules"}
         </h1>
       </header>
       {panel === "timesheets" ? (
@@ -111,7 +111,7 @@ export function WorkHub({
                 <WorkCount count={scheduleCount} />
               </span>
               <span className="min-w-0">
-                <span className="block text-sm font-bold">Schedule Approval</span>
+                <span className="block text-sm font-bold">Schedules</span>
                 <span className="block text-xs text-muted-foreground">Review shifts</span>
               </span>
             </Button>

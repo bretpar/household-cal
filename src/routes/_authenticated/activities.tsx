@@ -47,7 +47,8 @@ export const Route = createFileRoute("/_authenticated/activities")({
   }),
   validateSearch: (
     search: Record<string, unknown>,
-  ): { tab?: "timesheets" | "recurring" | "caregivers" | "reviews"; timesheet?: string; notice?:string } => ({
+  ): { tab?: "timesheets" | "recurring" | "caregivers" | "reviews"; timesheet?: string; notice?:string; scheduleMonth?:string } => ({
+    ...(scheduleAgreementsEnabled && typeof search["scheduleMonth"]==="string" ? {scheduleMonth:search["scheduleMonth"]}:{}),
     ...(scheduleAgreementsEnabled && search["notice"]!==undefined ? {notice:typeof search["notice"]==="string"?search["notice"]:"invalid"} : {}),
     ...(search["tab"] === "timesheets" || search["tab"] === "recurring" || search["tab"] === "caregivers" || (scheduleAgreementsEnabled && search["tab"] === "reviews")
       ? { tab: search["tab"] as "timesheets" | "recurring" | "caregivers" | "reviews" }
@@ -82,7 +83,7 @@ function ActivitiesPage() {
   const historyOnly = showTimesheets && !ts.active;
   const pending = usePendingTimesheetCount(showTimesheets && ts.active);
   type Tab = "hub" | "timesheets" | "recurring" | "caregivers" | "reviews";
-  const tab: Tab = reviewsEnabled && isOwner && search.tab==="reviews" ? "reviews" : isOwner && search.tab === "caregivers"
+  const tab: Tab = reviewsEnabled && canEdit && search.tab==="reviews" ? "reviews" : isOwner && search.tab === "caregivers"
     ? "caregivers"
     : showTimesheets && (search.tab === "timesheets" || search.timesheet)
       ? "timesheets"
@@ -107,7 +108,7 @@ function ActivitiesPage() {
           ) : null}
           <div>
             <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
-              {tab==="reviews"?"Schedule reviews":tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : tab === "caregivers" ? "Caregivers" : "Activities"}
+              {tab==="reviews"?"Schedules":tab === "timesheets" ? (historyOnly ? "Previous Time Cards" : "Timesheets") : tab === "recurring" ? "Recurring Activities" : tab === "caregivers" ? "Caregivers" : "Activities"}
               {tab === "timesheets" && !historyOnly && <TimesheetsTutorial audience="owner" />}
               {canEdit && tab !== "reviews" && tab !== "timesheets" && tab !== "caregivers" && <Popover>
                 <PopoverTrigger aria-label={tab === "recurring" ? "About Recurring Activities" : "About the Schedule Builder"} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary lg:hidden">
@@ -128,7 +129,7 @@ function ActivitiesPage() {
             </p>}
           </div>
         </header>
-        {tab==="reviews" && family ? <OwnerSchedules notice={search.notice} key={family.id} familyId={family.id} user={getVerifiedMembership()?.userId??""}/> : tab === "hub" ? (
+        {tab==="reviews" && family ? <OwnerSchedules initial={search.scheduleMonth} notice={search.notice} key={family.id} familyId={family.id} user={getVerifiedMembership()?.userId??""}/> : tab === "hub" ? (
           <div className="space-y-5">
             {showTimesheets && <Button
               type="button"
@@ -169,8 +170,8 @@ function ActivitiesPage() {
                     <span className="block text-xs text-muted-foreground">Manage schedules</span>
                   </span>
                 </Button>
-                {reviewsEnabled && isOwner && <Button variant="ghost" onClick={()=>goto("reviews")} className="flex h-auto min-h-28 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
-                  <ClipboardCheck className="size-5"/><span className="font-bold">Schedule reviews</span><span className="text-xs text-muted-foreground">Changes and approvals</span>
+                {reviewsEnabled && canEdit && <Button variant="ghost" onClick={()=>goto("reviews")} className="flex h-auto min-h-28 flex-col items-start justify-start gap-2 whitespace-normal rounded-xl border border-border-soft bg-card p-3.5 text-left">
+                  <ClipboardCheck className="size-5"/><span className="font-bold">Schedules</span><span className="text-xs text-muted-foreground">Changes and approvals</span>
                 </Button>}
                 {canBuildSchedule(role) && <ScheduleBuilderDesktopNotice desktop={desktop} />}
                 {isOwner && <Button type="button" variant="ghost" onClick={() => goto("caregivers")}

@@ -39,6 +39,10 @@ export function MemberBadge({
   );
 }
 
+export function visibleBadges(ids: MemberId[], hidden?: ReadonlySet<MemberId>) {
+  return [...new Set(ids)].filter((id) => !hidden?.has(id));
+}
+
 export function MemberBadgeRow({
   ids,
   size = "xs",
@@ -50,7 +54,8 @@ export function MemberBadgeRow({
   maxVisible?: number | undefined;
   className?: string;
 }) {
-  const { members, memberTotalFor } = useCalendar();
+  const { members, memberTotalFor, hiddenBadgeIds } = useCalendar();
+  ids = visibleBadges(ids, hiddenBadgeIds);
   if (ids.length === 0) return null;
   if (isEveryoneAssigned(ids, memberTotalFor ? memberTotalFor(ids) : members.length)) {
     return (

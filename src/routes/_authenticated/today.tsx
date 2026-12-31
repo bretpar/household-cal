@@ -33,9 +33,9 @@ export const Route = createFileRoute("/_authenticated/today")({
 });
 
 function TodayPage() {
-  const { family,isOwner,visibleEvents, selectedMembers, canEdit, copiedEvent, startPaste, loading, loadError, setVisibleRange, cachedAt, refreshing, refreshFailed, loadingRange } =
+  const { family,visibleEvents, selectedMembers, canEdit, copiedEvent, startPaste, loading, loadError, setVisibleRange, cachedAt, refreshing, refreshFailed, loadingRange } =
     useCalendar();
-  const schedules=useScheduleNotices("owner",isOwner&&family?[family.id]:[]);
+  const schedules=useScheduleNotices("owner",canEdit&&family?[family.id]:[]);
   // Re-check the date every minute so the window rolls forward past midnight.
   const [dayStamp, setDayStamp] = useState(() => new Date().toDateString());
   useEffect(() => {
@@ -64,7 +64,7 @@ function TodayPage() {
                 ? `Updating… last updated ${format(cachedAt, "h:mm a")}`
                 : "Updating…"}
         </p>
-        {isOwner&&family&&schedules.length>0&&<ScheduleCards role="owner" rows={schedules} families={[{family_id:family.id,name:family.name}]}/>}
+        {canEdit&&family&&schedules.length>0&&<ScheduleCards role="owner" rows={schedules} families={[{family_id:family.id,name:family.name}]}/>}
         <div data-tour-target="today-agenda">
         <AgendaView
           anchor={today}

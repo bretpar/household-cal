@@ -1,3 +1,4 @@
+import {useNavigate} from "@tanstack/react-router";
 import { useReviewHouseholds } from "@/components/ScheduleNotices";
 
 import { respondToSchedule } from "@/lib/schedule-agreement.functions";
@@ -63,6 +64,7 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [showKept, setShowKept] = useState(false);
+  const navigate=useNavigate();
   const propose=useServerFn(respondToSchedule);
   const [sending,setSending]=useState(false);
   const sendingRef=useRef(false);
@@ -70,9 +72,15 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
     if(!destinationReady||!owner||!scheduleAgreementsEnabled||!preview||!readiness?.ready||stale||publishing||sendingRef.current)return;
     sendingRef.current=true;setSending(true);setError("");
     try{
-      await propose({data:{action:"propose",familyId,month,agreementId:preview.previewId,requestId:preview.previewId,
+      const receipt=await propose({data:{action:"propose",familyId,month,agreementId:preview.previewId,requestId:preview.previewId,
         previewId:preview.previewId,draftId:preview.draftId,draftRevision:preview.revision,comments:[]}});
-      toast.success("Sent for review. Track approvals in Activities → Schedule reviews.");
+      if(receipt.existing || receipt.agreementId!==preview.previewId || receipt.status==="published"){
+        onClose();
+        if(receipt.status==="published")void navigate({to:"/calendar"});
+        else void navigate({to:"/activities",search:{tab:"reviews",scheduleMonth:month}});
+        return;
+      }
+      toast.success("Sent for review. Waiting for caregiver approval.");
       onClose();
     }catch{setError("Could not confirm sending. Check Schedule reviews for an existing request, then refresh the preview and verify caregiver access.");}
     finally{sendingRef.current=false;setSending(false);}
