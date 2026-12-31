@@ -80,7 +80,51 @@ it("shows only the revised range and sends only caregiver edits", () => {
     ],
   });
   expect(() => responseFor({ ...view, changes: [] }, draft, randomUUID())).toThrow();
-  expect(scheduleRows({ ...view, status: "published", confirmed: [] }, draft)).toEqual([]);
+  expect(scheduleRows({ ...view, status: "published", confirmed: [] }, draft)).toEqual([
+    { id, slot, kind: "confirmed", editable: false },
+  ]);
+});
+
+it("keeps agreed terms when only some calendar rows are visible or later edited", () => {
+  const second = { ...slot, start: "15:00", end: "17:00" };
+  const unchanged = { ...slot, start: "08:00", end: "09:00" };
+  const live = { endDate: date, allDay: false };
+  const rows = scheduleRows(
+    {
+      ...view,
+      status: "published",
+      confirmed: [
+        { ...live, ...slot, start: "10:30", agreedOccurrence: true },
+        { ...live, ...unchanged, agreedOccurrence: false },
+      ],
+      changes: [
+        ...view.changes,
+        { id: randomUUID(), before: null, after: second, editable: true },
+        { id: randomUUID(), before: unchanged, after: null, editable: false },
+      ],
+    },
+    emptyDraft(),
+  );
+  expect(rows.map((r) => r.slot.start)).toEqual(["08:00", "10:00", "15:00"]);
+  expect(rows.every((r) => r.kind === "confirmed" && !r.editable)).toBe(true);
+});
+
+it("matches partial legacy rows one for one and preserves distinct identical shifts", () => {
+  const confirmed = [{ ...slot, endDate: date, allDay: false }];
+  const second = randomUUID();
+  const published = {
+    ...view,
+    status: "published" as const,
+    confirmed,
+    changes: [...view.changes, { ...view.changes[0]!, id: second }],
+  };
+  expect(scheduleRows(published, emptyDraft()).map((r) => r.id)).toEqual([id, second]);
+  expect(
+    scheduleRows(
+      { ...published, confirmed: [{ ...confirmed[0]!, agreedOccurrence: false }] },
+      emptyDraft(),
+    ),
+  ).toHaveLength(3);
 });
 it("locks all other states and accepted caregivers", () => {
   for (const status of Object.keys(statuses) as AgreementStatus[]) {

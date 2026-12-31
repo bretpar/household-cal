@@ -158,7 +158,8 @@ export async function readAgreement(
     view.readOnly = readOnly;
     view.seq = seq;
   }
-  if (state.status === "agreed") view.status = await publicationStore(admin, state).status();
+  const publication = state.status === "agreed" ? await publicationRecord(admin, state) : null;
+  if (publication) view.status = publication.status;
   {
     const { loadFamilyBundle } = await import("./calendar-ops");
     const { loadSecureCaregiverOccurrences } = await import("./caregiver-occurrences.server");
@@ -189,6 +190,24 @@ export async function readAgreement(
       const key = state.previousTerms?.[change.id]?.occurrenceKey;
       if (key) covered.add(key);
     }
+    // Journal identity survives subsequent edits to a published shift. Only
+    // mark already-authorized occurrences. Never expose event or run IDs.
+    const publishedEvents = new Set<string>();
+    const finalized = view.role === "caregiver" && view.status === "published";
+    if (finalized && events.length) {
+      check(publication?.run_id);
+      const applied = await admin
+        .from("babysitter_schedule_publish_ops")
+        .select("draft_shift_id,event_id")
+        .eq("family_id", state.familyId)
+        .eq("run_id", publication.run_id)
+        .eq("status", "applied");
+      check(!applied.error && applied.data);
+      const own = new Set(view.changes.filter((c) => c.after).map((c) => c.id));
+      for (const op of applied.data) {
+        if (op.event_id && own.has(op.draft_shift_id)) publishedEvents.add(op.event_id);
+      }
+    }
     const names = new Map(bundle.members.map((m) => [m.id, m.name]));
     view.confirmed = existingMonthShifts(events, state.month, state.timeZone, {}).map(
       ({ date, start, end, title, endDate, allDay, eventId, startAt, assignment }) => ({
@@ -199,6 +218,10 @@ export async function readAgreement(
         endDate,
         allDay,
         coveredByProposal: covered.has(`${masters.get(eventId)}-${startAt}`),
+        ...(finalized && {
+          agreedOccurrence:
+            publishedEvents.has(eventId) || covered.has(`${masters.get(eventId)}-${startAt}`),
+        }),
         ...(view.role === "owner"
           ? {
               caption:
@@ -342,6 +365,18 @@ export async function submitAgreement(
   return response;
 }
 
+async function publicationRecord(admin: Required<Db>, scope: AgreementScope) {
+  const row = await admin
+    .from("schedule_agreement_publications")
+    .select("status,run_id")
+    .eq("family_id", scope.familyId)
+    .eq("month", scope.month + "-01")
+    .eq("agreement_id", scope.agreementId)
+    .single();
+  check(!row.error && row.data);
+  return row.data;
+}
+
 function publicationStore(admin: Required<Db>, scope: AgreementScope): PublicationStore {
   const args = {
     _family: scope.familyId,
@@ -350,15 +385,7 @@ function publicationStore(admin: Required<Db>, scope: AgreementScope): Publicati
   };
   return {
     async status() {
-      const row = await admin
-        .from("schedule_agreement_publications")
-        .select("status")
-        .eq("family_id", args._family)
-        .eq("month", args._month)
-        .eq("agreement_id", args._agreement)
-        .single();
-      check(!row.error && row.data);
-      return row.data.status;
+      return (await publicationRecord(admin, scope)).status;
     },
     async claim() {
       const row = await admin.rpc("claim_schedule_agreement", args);

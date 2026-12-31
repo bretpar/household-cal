@@ -86,13 +86,15 @@ function sameReviewSlot(a: ReviewSlot, b: ReviewSlot) {
 }
 
 export function scheduleRows(
-  v: Pick<CaregiverReview, "status" | "confirmed" | "changes">,
+  v: Pick<CaregiverReview, "status" | "confirmed" | "changes"> & { role?: "owner" | "caregiver" },
   draft: Exceptions,
 ): DayRow[] {
   const published = v.status === "published";
   const legacyFeed = v.confirmed?.every((slot) => slot.coveredByProposal === undefined);
-  const rows: DayRow[] = (v.confirmed ?? []).flatMap((slot, i): DayRow[] =>
-    !published && slot.coveredByProposal
+  const legacyCopies = new Set<string>();
+  const rows: DayRow[] = (v.confirmed ?? []).flatMap((slot, i): DayRow[] => {
+    if (published && slot.agreedOccurrence === undefined) legacyCopies.add("live-" + i);
+    return (published ? v.role !== "owner" && slot.agreedOccurrence : slot.coveredByProposal)
       ? []
       : [
           {
@@ -102,12 +104,18 @@ export function scheduleRows(
             kind: "confirmed",
             editable: false,
           },
-        ],
-  );
-  if (published && v.confirmed) return rows;
+        ];
+  });
+  if (published && v.role === "owner" && v.confirmed) return rows;
   for (const { id, before, after, editable } of v.changes) {
     if (published) {
-      if (after) rows.push({ id, slot: after, kind: "confirmed", editable: false });
+      // Only the authenticated participant's agreed terms survive publication.
+      // Older feeds lack journal matching. Consume at most one live copy per
+      // agreed shift, never another snapshot with identical hours.
+      if (!after) continue;
+      const copy = rows.findIndex((r) => legacyCopies.has(r.id) && sameReviewSlot(r.slot, after));
+      if (copy >= 0) rows.splice(copy, 1);
+      rows.push({ id, slot: after, kind: "confirmed", editable: false });
       continue;
     }
     // Legacy previews lack server-side occurrence matching.

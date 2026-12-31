@@ -43,7 +43,7 @@ export function ownerRows(v: OwnerReview, draft: Exceptions) {
     };
   });
   const rows = scheduleRows(
-    { status: v.status, changes, ...(v.confirmed && { confirmed: v.confirmed }) },
+    { role: "owner", status: v.status, changes, ...(v.confirmed && { confirmed: v.confirmed }) },
     draft,
   );
   return rows.map((r) => {

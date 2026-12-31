@@ -83,6 +83,7 @@ type ConfirmedSlot = ReviewSlot & {
   allDay: boolean;
   // Computed by occurrence identity without exposing event IDs.
   coveredByProposal?: boolean;
+  agreedOccurrence?: boolean;
   caption?: string;
 };
 export type CaregiverReview = AgreementReceipt & {
