@@ -1,7 +1,14 @@
+import { useReviewHouseholds } from "@/components/ScheduleNotices";
+import {ScheduleCards,SchedulePreferences,useScheduleNotices} from "./ScheduleNotices";
+import {actionCount} from "@/lib/schedule-notices";
+
+import { ReviewDrafts } from "@/lib/schedule-review-mobile";
+import { WorkHub } from "./CaregiverScheduleReview";
+import { CaregiverWork } from "./CaregiverWork";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MyFamiliesSection } from "@/components/MyFamiliesSection";
 import { getConnectedCaregiverCalendar, listMyFamilies, type ConnectedHouseholdCalendar } from "@/lib/my-families.functions";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { filterCaregiverFamilies } from "@/lib/caregiver-family-filter";
 import { CancelledError, useQuery } from "@tanstack/react-query";
 import { updateCaregiverWorkTimezone } from "@/lib/independent-caregiver.functions";
@@ -121,6 +128,7 @@ function shiftDurationLabel(start: string, end: string): string | null {
 
 export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: CaregiverTab; timesheetSearch: CaregiverTimesheetSearch }) {
   const queryClient = useQueryClient();
+  const navigateWork = useNavigate();
   const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
   const [connectedEditor, setConnectedEditor] = useState<ConnectedEventEditorState | null>(null);
   const load = useServerFn(getCaregiverWorkspace);
@@ -211,6 +219,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const accessFence = useRef({ user: identity.data, generation: 0, signature: null as string | null, requested: 0, accepted: 0 });
   if (accessFence.current.user !== identity.data) accessFence.current = { user: identity.data, generation: 0, signature: null, requested: 0, accepted: 0 };
   const [fenceGeneration, setFenceGeneration] = useState(0);
+  const reviewDrafts = useMemo(() => new ReviewDrafts(), [identity.data, fenceGeneration]);
   const privateNativeVerified = useRef<{ user: string; zone: string; generation: number } | null>(null);
   // Edit/delete/sync fence shared by both range caches and the four-month warm loop.
   const rangeFence = rangeFenceFor(queryClient);
@@ -456,6 +465,12 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const shownEvents = rangeLoading && !(tab === "today" && workspace.data) ? [] : connectedReady || safeTodayPlaceholder ? events : filterCaregiverFamilies(workEvents(shifts, clients, timezone), selectedFamily);
   const refreshConnected = async () => { invalidateTimesheetQueries(queryClient); await invalidateFencedRanges(queryClient, rangeFence, ["caregiver-connected"]); };
   const loadActions = useServerFn(countMyTimesheetActions);
+  const allowedReviews = useReviewHouseholds();
+  const reviewFamilies = households.filter(h => allowedReviews.includes(h.family_id));
+  const scheduleAgreementsEnabled = !fenced && !families.isError && identity.data === session?.userId && reviewFamilies.length > 0;
+  const scheduleNotices = useScheduleNotices("caregiver",
+    !fenced && !families.isError && identity.data === session?.userId ? households.map(h => h.family_id) : [],
+  );
   const actions = useQuery({ queryKey: [...MY_TIMESHEET_ACTIONS_KEY, identity.data, households.map(h => h.family_id).sort().join(":")], enabled: Boolean(identity.data),
     queryFn: async () => {
       const scope = getVerifiedMembership();
@@ -546,14 +561,63 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
   const familyFilter = <Select value={selectedFamily ?? "all"} onValueChange={family => setSelectedFamily(family === "all" ? null : family)}><SelectTrigger aria-label="Calendar family" className="w-full shrink-0 sm:w-64"><SelectValue placeholder="All Families" /></SelectTrigger><SelectContent><SelectItem value="all">All Families</SelectItem>{households.map(h => <SelectItem key={h.family_id} value={`household:${h.family_id}`}>{h.name}</SelectItem>)}{clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}</SelectContent></Select>;
   const todayFilter = <Popover><PopoverTrigger asChild><Button variant="outline" className={cn("relative size-11 shrink-0 rounded-full p-0", selectedFamily && "border-primary bg-accent text-primary")} aria-label={selectedFamily ? "Calendar family filter — active" : "Calendar family filter"}><SlidersHorizontal aria-hidden />{selectedFamily && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />}</Button></PopoverTrigger><PopoverContent align="end" className="w-auto max-w-[calc(100vw-2rem)] rounded-2xl p-3">{familyFilter}</PopoverContent></Popover>;
   const calendarViewControls = <div role="group" aria-label="Calendar view" className="flex gap-1">{(["month", "week", "day"] as const).map(v => <Button key={v} variant={view === v ? "secondary" : "ghost"} size="sm" onClick={() => { if (visibleMonth) setAnchor(visibleMonth); setVisibleMonth(null); selectView(v); }}>{v === "week" && isMobile ? "3 Day" : `${v[0]?.toUpperCase()}${v.slice(1)}`}</Button>)}</div>;
-  return <IndependentCaregiverShell fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
+  const timesheetPanel = tab === "timesheets" && identity.data && timezone ? <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}:${timesheetSearch.client_id ?? ""}:${timesheetSearch.log_shift ?? ""}:${timesheetSearch.log_date ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} onSetupSchedule={id => { const c = clients.find(x => x.id === id); if (c) editClient(c); }} onAddShift={workspace.data && !busy ? () => newShift() : undefined} /> : null;
+  return <IndependentCaregiverShell workEnabled={scheduleAgreementsEnabled} fitViewport={tab === "calendar"} compactMobileLandscape={tab === "calendar" && phoneLandscape} pendingReview={actions.data ?? 0} scheduleCount={actionCount(scheduleNotices)} syncControl={identity.data ? <CaregiverSyncStatusIndicator userId={identity.data} /> : null}>
     <StartupHeartReveal loading={false} failed={workspace.isError || identity.isError || zone.isError} />
     <div className={cn("space-y-3", tab === "calendar" && "calendar-page-layout flex min-h-0 flex-1 flex-col gap-2 space-y-0 md:h-[calc(100dvh-9rem)] md:gap-3")}>
-      {tab !== "today" && <header className={cn("shrink-0 flex-wrap items-center justify-between gap-3", tab === "calendar" ? cn("calendar-desktop-chrome hidden", !isMobile && "md:flex") : "flex")}><div><h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">{tab === "calendar" ? "My work calendar" : tab === "timesheets" ? <>Timesheets<TimesheetsTutorial audience={households.length && clients.some(c => !c.archived) ? "both" : households.length ? "connected" : "independent"} /></> : "My settings"}</h1></div>
-        {tab !== "settings" && tab !== "timesheets" && <div className="flex flex-wrap gap-2">{canAddConnectedEvent && <Button variant="outline" disabled={busy} onClick={() => setConnectedEditor({ date: today })}><Plus className="size-4" />Add event</Button>}<Button disabled={busy || !workspace.data} onClick={() => newShift()}><Plus className="size-4" />Add shift</Button></div>}
-      </header>}
+        {tab !== "today" && !(tab === "timesheets" && scheduleAgreementsEnabled) && (
+          <header
+            className={cn(
+              "shrink-0 flex-wrap items-center justify-between gap-3",
+              tab === "calendar"
+                ? cn("calendar-desktop-chrome hidden", !isMobile && "md:flex")
+                : "flex",
+            )}
+          >
+            <div>
+              <h1 className="flex items-center gap-1 text-2xl font-bold sm:text-3xl">
+                {tab === "calendar" ? (
+                  "My work calendar"
+                ) : tab === "timesheets" ? (
+                  <>
+                    Timesheets
+                    <TimesheetsTutorial
+                      audience={
+                        households.length && clients.some((c) => !c.archived)
+                          ? "both"
+                          : households.length
+                            ? "connected"
+                            : "independent"
+                      }
+                    />
+                  </>
+                ) : (
+                  "My settings"
+                )}
+              </h1>
+            </div>
+            {tab !== "settings" && tab !== "timesheets" && (
+              <div className="flex flex-wrap gap-2">
+                {canAddConnectedEvent && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setConnectedEditor({ date: today })}
+                  >
+                    <Plus className="size-4" />
+                    Add event
+                  </Button>
+                )}
+                <Button disabled={busy || !workspace.data} onClick={() => newShift()}>
+                  <Plus className="size-4" />
+                  Add shift
+                </Button>
+              </div>
+            )}
+          </header>
+        )}
       {(connected.isError || families.isError) && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">Could not load connected family calendars.<Button variant="outline" size="sm" onClick={() => { void families.refetch(); void connected.refetch(); }}>Try again</Button></div>}
-      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore key={colorVersion} loading={rangeLoading} loadError={workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connectedData?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily} visibleEvents={shownEvents}
+      {identity.isError || workspace.isError || zone.isError ? <div role="alert" className="space-y-3"><p className="text-destructive">Could not load your private work calendar.</p><Button variant="outline" onClick={() => { void identity.refetch(); void zone.refetch(); void workspace.refetch(); }}>Try again</Button></div> : !workspace.data || !identity.data || !timezone ? <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><span className="size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />Loading…</p> : <CaregiverCalendarStore reviewHouseholds={scheduleAgreementsEnabled ? allowedReviews : []} key={colorVersion} loading={rangeLoading} loadError={workspace.isError} userId={identity.data} clients={clients} shifts={shifts} timezone={timezone} openShift={openShift} connected={connectedData?.households ?? []} selectedCategory={selectedFamily} setSelectedCategory={setSelectedFamily} visibleEvents={shownEvents}
         refreshConnected={refreshConnected} openConnected={(occurrence, proposedStart) => setConnectedEditor({ date: occurrence.start, familyId: occurrence.event.family_id, occurrence, ...(proposedStart ? { proposedStart } : {}) })}
         moveShift={async (shift, draft) => {
           await saveShift({ data: { id: shift.id, version: shift.version, client_id: shift.client_id, start_at: draft.start_at, end_at: draft.end_at, notes: shift.notes } });
@@ -568,7 +632,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
         {tab === "calendar" && <>
           <div className={cn("calendar-landscape-toolbar h-8 shrink-0 grid-cols-[2rem_2rem_minmax(0,1fr)_2rem_auto_auto_2rem] items-center gap-1", phoneLandscape ? "grid" : "hidden")}>
             <DropdownMenu><DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label="Open navigation menu"><Menu className="size-4" /></Button></DropdownMenuTrigger><DropdownMenuContent align="start">
-              <DropdownMenuItem asChild><Link to="/caregiver/today">Today</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/calendar">Calendar</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/timesheets">Timesheets</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/settings">Settings</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/caregiver/today">Today</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/calendar">Calendar</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/timesheets">{scheduleAgreementsEnabled ? "Work" : "Timesheets"}</Link></DropdownMenuItem><DropdownMenuItem asChild><Link to="/caregiver/settings">Settings</Link></DropdownMenuItem>
             </DropdownMenuContent></DropdownMenu>
             <Button size="icon" variant="ghost" className="size-8 rounded-full" aria-label="Previous period" onClick={() => calendarStep(-1)}><ChevronLeft className="size-4" /></Button>
             <h1 className="min-w-0 truncate text-sm font-bold">{format(mode === "month" ? visibleMonth ?? anchor : anchor, mode !== "month" ? "MMM d, yyyy" : "MMMM yyyy")}</h1>
@@ -591,6 +655,10 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           </div>
         </>}
         {tab === "today" && <>
+          {scheduleAgreementsEnabled && <ScheduleCards
+            rows={scheduleNotices.filter(n => !selectedFamily || selectedFamily === `household:${n.familyId}`)}
+            role="caregiver" families={households}
+          />}
           <p role="status" className="h-4 truncate text-xs leading-4 text-muted-foreground">{rangeLoading || connectedLoading ? "Loading events…" : workspace.isFetching || connected.isFetching ? "Updating…" : null}</p>
           <AgendaView anchor={today} events={shownEvents} selectedMembers={[]} days={3} loading={rangeLoading && !workspace.isError} connectedLoading={connectedLoading && !workspace.isError} loadError={workspace.isError} />
           {logHours.length > 0 && <section aria-label="Log hours" className="space-y-2">
@@ -616,7 +684,69 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
           </div>
         </>}
         {connectedEditor && <ConnectedCaregiverEventEditor userId={identity.data} state={connectedEditor} households={households} close={() => setConnectedEditor(null)} refresh={refreshConnected} />}
-        {tab === "timesheets" && <UnifiedCaregiverTimesheets key={`${identity.data}:${timesheetSearch.family_id ?? ""}:${timesheetSearch.period ?? ""}:${timesheetSearch.client_id ?? ""}:${timesheetSearch.log_shift ?? ""}:${timesheetSearch.log_date ?? ""}`} search={timesheetSearch} userId={identity.data} clients={clients} households={households} timezone={timezone} onSetupSchedule={id => { const c = clients.find(x => x.id === id); if (c) editClient(c); }} onAddShift={workspace.data && !busy ? () => newShift() : undefined} />}
+            {tab === "timesheets" &&
+              (scheduleAgreementsEnabled ? (
+                <WorkHub
+                  key={JSON.stringify(timesheetSearch)}
+                  initial={
+                    timesheetSearch.notice !== undefined
+                      ? "schedule"
+                      : Object.keys(timesheetSearch).length
+                        ? "timesheets"
+                        : "home"
+                  }
+                  onBack={() => {
+                    if (Object.keys(timesheetSearch).length)
+                      void navigateWork({ to: "/caregiver/timesheets", search: {}, replace: true });
+                  }}
+                  scheduleCount={actionCount(scheduleNotices)}
+                  timesheetCount={actions.data ?? 0}
+                  guides={
+                    <HelpGuides
+                      variant="tile"
+                      audience={
+                        households.length && clients.some((c) => !c.archived)
+                          ? "both"
+                          : households.length
+                            ? "connected"
+                            : "independent"
+                      }
+                      timesheets={households.length > 0}
+                      calendarEditable={canAddConnectedEvent}
+                    />
+                  }
+                  schedule={
+                    fenced || families.isError ? (
+                      <p>Checking family access…</p>
+                    ) : (
+                      <CaregiverWork
+                        notice={timesheetSearch.notice}
+                        key={identity.data + ":" + fenceGeneration}
+                        user={identity.data}
+                        households={reviewFamilies}
+                        drafts={reviewDrafts}
+                        refreshCalendar={refreshConnected}
+                      />
+                    )
+                  }
+                  timesheets={
+                    <>
+                      <TimesheetsTutorial
+                        audience={
+                          households.length && clients.some((c) => !c.archived)
+                            ? "both"
+                            : households.length
+                              ? "connected"
+                              : "independent"
+                        }
+                      />
+                      {timesheetPanel}
+                    </>
+                  }
+                />
+              ) : (
+                timesheetPanel
+              ))}
         {tab === "settings" && <div className="max-w-2xl space-y-6">
           <MyFamiliesSection context="private" privateContacts={{ clients, busy, onAdd: () => setClientForm({ name: "", email: "", color: MEMBER_COLORS[clients.length % MEMBER_COLORS.length] ?? "sky", schedule: { frequency: "", anchor_date: "" } }), onEdit: editClient, onArchive: c => void run(() => archiveClient({ data: { id: c.id, archived: !c.archived } }), c.archived ? "Family restored" : "Family archived") }} />
           {households.map((h, index) => <fieldset key={h.family_id} className="space-y-2"><legend className="text-sm font-semibold">{h.name} · Calendar color</legend><div className="flex flex-wrap gap-2">{MEMBER_COLORS.map(color => <Button key={color} size="icon" variant="outline" aria-label={`${h.name}: ${color}`} aria-pressed={connectedFamilyColor(identity.data, h.family_id, index) === color} onClick={() => {
@@ -631,6 +761,7 @@ export function IndependentCaregiverWorkspace({ tab, timesheetSearch }: { tab: C
             <AppBadgeToggle />
             {households.map(h => <TimesheetNotificationPreferences key={`${identity.data}:${h.family_id}`} role="caregiver" familyId={h.family_id} familyName={h.name} />)}
           </section>
+          {scheduleAgreementsEnabled && reviewFamilies.map(h=><SchedulePreferences key={identity.data+h.family_id} familyId={h.family_id} name={h.name}/>)}
           <CaregiverGoogleSettings userId={identity.data} />
           <section className="space-y-3 border-t border-border-soft pt-5"><h2 className="text-lg font-bold">Account</h2><WorkTimezoneSetting value={workspace.data.workspace.timezone} /><ChangePasswordDialog /><SignOutButton /><AccountDeletion /><BuildDiagnostics /></section>
         </div>}

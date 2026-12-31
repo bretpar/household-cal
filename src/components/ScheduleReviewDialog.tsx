@@ -1,3 +1,8 @@
+import {useNavigate} from "@tanstack/react-router";
+import { useReviewHouseholds } from "@/components/ScheduleNotices";
+
+import { respondToSchedule } from "@/lib/schedule-agreement.functions";
+import { toast } from "sonner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, ChevronDown, ChevronUp, LockKeyhole, RefreshCw, Repeat2 } from "lucide-react";
@@ -13,6 +18,7 @@ import type { PublishExecutionResult } from "@/lib/schedule-publish.server";
 import type { FamilyMember } from "@/lib/family-data";
 
 type Preview = {
+  draftId:string;
   revision: number;
   plan: PublishPlan;
   eventVersions: Record<string, string>;
@@ -31,7 +37,9 @@ const sameAssignment = (a: Assignment, b: Assignment) => JSON.stringify(a) === J
  * additions, removals). Publishing itself stays a separate explicit action —
  * no calendar, Google, or Timesheet writes happen here.
  */
-export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onResolve, onUndoRemoval, onPublished }: {
+export function ScheduleReviewDialog({ destinationReady, owner, familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onResolve, onUndoRemoval, onPublished }: {
+  owner?: boolean;
+  destinationReady?: boolean;
   familyId: string;
   month: string;
   draft: ScheduleDraft;
@@ -45,6 +53,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   onUndoRemoval: (id: string) => Promise<void>;
   onPublished: (result: PublishExecutionResult) => Promise<void>;
 }) {
+  const scheduleAgreementsEnabled = useReviewHouseholds().includes(familyId);
   const loadPreview = useServerFn(planSchedulePublish);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -55,6 +64,27 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
   const [showKept, setShowKept] = useState(false);
+  const navigate=useNavigate();
+  const propose=useServerFn(respondToSchedule);
+  const [sending,setSending]=useState(false);
+  const sendingRef=useRef(false);
+  async function sendForReview(){
+    if(!destinationReady||!owner||!scheduleAgreementsEnabled||!preview||!readiness?.ready||stale||publishing||sendingRef.current)return;
+    sendingRef.current=true;setSending(true);setError("");
+    try{
+      const receipt=await propose({data:{action:"propose",familyId,month,agreementId:preview.previewId,requestId:preview.previewId,
+        previewId:preview.previewId,draftId:preview.draftId,draftRevision:preview.revision,comments:[]}});
+      if(receipt.existing || receipt.agreementId!==preview.previewId || receipt.status==="published"){
+        onClose();
+        if(receipt.status==="published")void navigate({to:"/calendar"});
+        else void navigate({to:"/activities",search:{tab:"reviews",scheduleMonth:month}});
+        return;
+      }
+      toast.success("Sent for review. Waiting for caregiver approval.");
+      onClose();
+    }catch{setError("Could not confirm sending. Check Schedule reviews for an existing request, then refresh the preview and verify caregiver access.");}
+    finally{sendingRef.current=false;setSending(false);}
+  }
   const gateFn = useServerFn(getSchedulePublishGate);
   const publishFn = useServerFn(executeSchedulePublish);
   const [gateOpen, setGateOpen] = useState(false);
@@ -103,7 +133,7 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
   const hours = preview ? plannedHours(preview.plan, draft) : 0;
 
   const publish = async () => {
-    if (!preview || !readiness?.ready || stale) return;
+    if (!preview || !readiness?.ready || stale || sendingRef.current) return;
     setPublishing(true);
     setError("");
     try {
@@ -412,13 +442,17 @@ export function ScheduleReviewDialog({ familyId, month, draft, revision, dirty, 
         <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-3">
           <Button variant="outline" onClick={onClose}>Return to builder</Button>
           <div className="flex gap-2">
-            <Button variant="outline" disabled={loading} onClick={() => void refresh()}>
+            <Button variant="outline" disabled={loading || sending} onClick={() => void refresh()}>
               <RefreshCw className="h-4 w-4" />Refresh preview
             </Button>
+            {owner && scheduleAgreementsEnabled && gateOpen && !destinationReady && <p className="text-sm">Verify the Babysitter calendar in Schedule Creator before sending.</p>}
+            {owner && scheduleAgreementsEnabled && gateOpen && <Button variant="outline" disabled={!destinationReady || loading || sending || publishing || !!result || stale || !readiness?.ready} onClick={()=>void sendForReview()}>
+              {sending?"Sending…":"Send for Review"}
+            </Button>}
             {gateLoading ? (
               <Button disabled>Checking…</Button>
             ) : gateOpen ? (
-              <Button disabled={loading || publishing || !!result || stale || !readiness?.ready} onClick={() => void publish()}>
+              <Button disabled={loading || sending || publishing || !!result || stale || !readiness?.ready} onClick={() => void publish()}>
                 {publishing ? "Publishing…" : "Publish Schedule"}
               </Button>
             ) : (

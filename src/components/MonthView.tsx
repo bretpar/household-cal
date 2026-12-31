@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  addDays,
-  endOfMonth,
-  endOfWeek,
-  format,
-  isSameDay,
-  isSameMonth,
-  startOfMonth,
-  startOfWeek,
-} from "date-fns";
+import { format, isSameDay, isSameMonth } from "date-fns";
 import { Baby, ClipboardPaste } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -30,8 +21,8 @@ import {
   type MemberId,
 } from "@/lib/family-data";
 
-const MONDAY_FIRST = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const SUNDAY_FIRST = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+import { calendarMonthGrid } from "@/lib/calendar-month-grid";
+import { CalendarWeekdays } from "./CalendarMonthGrid";
 
 export function MonthView({
   month,
@@ -69,13 +60,8 @@ export function MonthView({
   /** the household's Babysitter calendar — the only source that tints a day cell */
   const babysitterSourceId = family?.babysitter_calendar_source_id ?? null;
 
-  const WEEKDAYS = weekStartsOn === 0 ? SUNDAY_FIRST : MONDAY_FIRST;
-  const gridStart = startOfWeek(startOfMonth(month), { weekStartsOn });
-  const gridEnd = endOfWeek(endOfMonth(month), { weekStartsOn });
+  const { WEEKDAYS, gridStart, gridEnd, days, weeks } = calendarMonthGrid(month, weekStartsOn);
   const occurrences = expandOccurrences(events, gridStart, gridEnd);
-  const days: Date[] = [];
-  for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) days.push(d);
-  const weeks = Math.max(1, Math.round(days.length / 7));
 
   // In fill mode rows share the available height, so how many event rows fit is
   // measured rather than hardcoded: 6-week months get shorter rows automatically.
@@ -131,20 +117,7 @@ export function MonthView({
         !bare && "rounded-3xl border border-border-soft bg-surface shadow-soft",
       )}
     >
-      <div className="grid shrink-0 grid-cols-7 border-b border-border-soft bg-surface-muted">
-        {WEEKDAYS.map((day) => (
-          <div
-            key={day}
-            className={cn(
-              "text-center text-[11px] font-bold tracking-wide text-muted-foreground uppercase",
-              compact ? "py-0.5" : fill ? "py-1 sm:py-2" : "py-2",
-            )}
-          >
-            <span className="hidden sm:inline">{day}</span>
-            <span className="sm:hidden">{day[0]}</span>
-          </div>
-        ))}
-      </div>
+      <CalendarWeekdays WEEKDAYS={WEEKDAYS} compact={compact} fill={fill} />
       <div
         ref={gridRef}
         className={cn("grid grid-cols-7", fill && "min-h-0 flex-1")}

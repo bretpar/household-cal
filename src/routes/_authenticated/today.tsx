@@ -1,3 +1,4 @@
+import {ScheduleCards,useScheduleNotices} from "@/components/ScheduleNotices";
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { format } from "date-fns";
@@ -32,8 +33,9 @@ export const Route = createFileRoute("/_authenticated/today")({
 });
 
 function TodayPage() {
-  const { visibleEvents, selectedMembers, canEdit, copiedEvent, startPaste, loading, loadError, setVisibleRange, cachedAt, refreshing, refreshFailed, loadingRange } =
+  const { family,visibleEvents, selectedMembers, canEdit, copiedEvent, startPaste, loading, loadError, setVisibleRange, cachedAt, refreshing, refreshFailed, loadingRange } =
     useCalendar();
+  const schedules=useScheduleNotices("owner",canEdit&&family?[family.id]:[]);
   // Re-check the date every minute so the window rolls forward past midnight.
   const [dayStamp, setDayStamp] = useState(() => new Date().toDateString());
   useEffect(() => {
@@ -62,6 +64,7 @@ function TodayPage() {
                 ? `Updating… last updated ${format(cachedAt, "h:mm a")}`
                 : "Updating…"}
         </p>
+        {canEdit&&family&&schedules.length>0&&<ScheduleCards role="owner" rows={schedules} families={[{family_id:family.id,name:family.name}]}/>}
         <div data-tour-target="today-agenda">
         <AgendaView
           anchor={today}

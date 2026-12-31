@@ -1,3 +1,5 @@
+import { scheduleAgreementsEnabled } from '../schedule-agreement-gate'
+import { scheduleNotice } from './schedule-notice'
 import type { ComponentType } from 'react'
 
 import { template as accountVerificationTemplate } from './account-verification'
@@ -28,6 +30,7 @@ export const TEMPLATES: Record<string, TemplateEntry> = {
   'household-invitation': householdInvitationTemplate,
   'account-verification': accountVerificationTemplate,
   'calendar-summary': calendarSummaryTemplate,
+  ...(scheduleAgreementsEnabled ? { 'schedule-notice': scheduleNotice } : {}),
   'timesheet-ready': timesheetReady,
   'timesheet-reminder': timesheetReminder,
   'timesheet-submitted': timesheetSubmitted,

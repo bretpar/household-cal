@@ -39,6 +39,10 @@ export function MemberBadge({
   );
 }
 
+export function visibleBadges(ids: MemberId[], hidden?: ReadonlySet<MemberId>) {
+  return [...new Set(ids)].filter((id) => !hidden?.has(id));
+}
+
 export function MemberBadgeRow({
   ids,
   size = "xs",
@@ -50,7 +54,11 @@ export function MemberBadgeRow({
   maxVisible?: number | undefined;
   className?: string;
 }) {
-  const { members, memberTotalFor } = useCalendar();
+  const { members, memberTotalFor, hiddenBadgeIds, reviewHouseholds, family, memberById } =
+    useCalendar();
+  // A caregiver may be connected to both pilot and non-pilot households.
+  const household = family?.id ?? memberById[ids[0] ?? ""]?.family_id;
+  if (household && reviewHouseholds?.includes(household)) ids = visibleBadges(ids, hiddenBadgeIds);
   if (ids.length === 0) return null;
   if (isEveryoneAssigned(ids, memberTotalFor ? memberTotalFor(ids) : members.length)) {
     return (

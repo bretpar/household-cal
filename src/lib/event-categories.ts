@@ -179,6 +179,26 @@ export function appearanceForEvent(
 }
 
 
+// Family calendars and sources without a colour may have no event-level
+// styling. Use the mapped calendar, never a synthetic household category.
+export function babysitterAppearance(
+  ref: CategoryRef,
+  source: { name: string; color?: MemberColor | null; display_icon?: string | null } | undefined,
+  enabled: boolean,
+  categories: EventCategory[] = [],
+) {
+  const event = refToEvent(ref);
+  if (!enabled) return appearanceForEvent(categories, { ...event, category_id: null, event_type: null });
+  return appearanceForEvent([], {
+    ...event,
+    category_id: null,
+    event_type: null,
+    source_name: source?.name ?? event.source_name ?? "Babysitter",
+    source_color: source?.color ?? event.source_color ?? "sage",
+    source_icon: source?.display_icon ?? event.source_icon ?? null,
+  });
+}
+
 export function canAddCategory(categories: EventCategory[]): boolean {
   return categories.length < MAX_CUSTOM_CATEGORIES;
 }

@@ -666,3 +666,35 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
     display: none;
   }
 }
+
+/* Agreement reviews scroll between the shell header and the floating phone
+   navigation. Reserve its existing clearance once, including the home inset. */
+@media (max-width: 767px) {
+  html body .app-shell-root:not(.app-shell-fit):has(.schedule-review) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
+  }
+  html body .app-shell-root:not(.app-shell-fit) > .app-shell-main:has(.schedule-review) {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-block: 0.5rem 0;
+    scroll-padding-bottom: 7rem;
+  }
+  .app-shell-main:has(.schedule-review) header:has([aria-label="Back to Activities"]) {
+    margin-bottom: .25rem;
+  }
+  .app-shell-main:has(.schedule-review) header:has([aria-label="Back to Activities"]) h1 {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+  }
+  /* No scrolling content under the nav to blur here. */
+  html:not(.native-shell) body:has(.app-shell-bottom-nav):has(.schedule-review)::after {
+    display: none;
+  }
+}

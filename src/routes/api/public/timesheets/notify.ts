@@ -9,6 +9,12 @@ export const Route = createFileRoute("/api/public/timesheets/notify")({
       POST: async ({ request }) =>
         runScheduledJob("timesheet-notifications", request, async () => {
           const { runTimesheetNotifications } = await import("@/lib/timesheet-notify.server");
+          try {
+            const agreements = await import("@/lib/schedule-agreement.server");
+            await agreements.drainAgreementPublications();
+          } catch {
+            console.error("Agreement recovery unavailable");
+          }
           // Retry any pending shift-change reconciliations first (durable, idempotent).
           try {
             const ts = await import("@/lib/timesheets.server");
@@ -16,7 +22,14 @@ export const Route = createFileRoute("/api/public/timesheets/notify")({
           } catch (e) {
             console.error("reconcile retry failed", e);
           }
-          return runTimesheetNotifications(new Date());
+          const result = await runTimesheetNotifications(new Date());
+          try {
+            const { drainScheduleEmails } = await import("@/lib/schedule-notices.server");
+            await drainScheduleEmails();
+          } catch {
+            console.error("Schedule email recovery unavailable");
+          }
+          return result;
         }),
     },
   },

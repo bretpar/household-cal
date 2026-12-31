@@ -778,6 +778,20 @@
       "when": 1798433076059,
       "tag": "0110_timesheet_notification_preferences_private",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798556400000,
+      "tag": "0111_schedule_agreements",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798740000000,
+      "tag": "0112_schedule_management",
+      "breakpoints": true
     }
   ]
 }

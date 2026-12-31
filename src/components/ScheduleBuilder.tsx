@@ -1,3 +1,8 @@
+import {Link} from "@tanstack/react-router";
+import {listOwnerSchedules} from "@/lib/schedule-agreement.functions";
+import {useScheduleManager} from "./ScheduleManagement";
+import { useScheduleDestination } from "./ScheduleDestination";
+import { useReviewHouseholds } from "./ScheduleNotices";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -68,6 +73,10 @@ type WorkspaceData = Awaited<ReturnType<typeof loadScheduleWorkspace>>;
 
 function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { familyId: string; month: string; data: WorkspaceData; changeMonth: (m: string) => void; reload: () => Promise<WorkspaceData> }) {
   const { role } = useCalendar();
+  const enabled = useReviewHouseholds().includes(familyId);
+  const manager=useScheduleManager(familyId,enabled);
+  const agreements=enabled && !!manager.data?.canManage;
+  const destination = useScheduleDestination(familyId, data.bundle.family?.babysitter_calendar_source_id ?? null, data.bundle.sources, agreements, reload);
   const [bulkOpen, setBulkOpen] = useState(false);
   const save = useServerFn(saveScheduleDraft); const saveTemplate = useServerFn(saveScheduleTemplate);
   const deleteTemplate = useServerFn(deleteScheduleTemplate);
@@ -89,6 +98,12 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const [gapPopoverDate, setGapPopoverDate] = useState<string | null>(null);
   const draftRef = useRef(draft); const dirtyRef = useRef(false); const savingRef = useRef(false);
   const revisionRef = useRef(revision); const reviewingRef = useRef(false);
+  const listSchedules=useServerFn(listOwnerSchedules);
+  const scheduleIndex=useQuery({
+    queryKey:["owner-reviews",getVerifiedMembership()?.userId,familyId],gcTime:0,enabled,retry:false,
+    queryFn:({signal})=>listSchedules({data:{familyId},signal}),
+  });
+  const monthly=enabled && scheduleIndex.data?.find(item=>item.month===month);
   const historyScope = `${familyId}:${month}`;
   const [history, setHistory] = useState(() => createDraftHistory(historyScope, draft));
   const historyRef = useRef(history);
@@ -253,6 +268,14 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
   const draftChanged = !historical && (draft.shifts.length > 0 || pendingRemovals.length > 0);
   const hoursLines = hoursSummaryLines(shownHours.total, publishedHours.total, draftChanged);
   const deleteShift = (s: ProposedShift) => { modify(deleteDraftShift(draftRef.current, s, !!s.existing || !!data.publishedEvents[s.id])); setEditing(null); };
+  if(monthly && !dirty && !reviewOpen) return <section className="space-y-3">
+    <div className="flex items-center gap-3">
+      <Button variant="ghost" size="icon" aria-label="Previous month" onClick={()=>changeMonth(shiftMonth(month,-1))}><ChevronLeft/></Button>
+      <h2 className="text-xl font-bold">{labelDate(month+"-01",{month:"long",year:"numeric"})}</h2>
+      <Button variant="ghost" size="icon" aria-label="Next month" onClick={()=>changeMonth(shiftMonth(month,1))}><ChevronRight/></Button>
+    </div>
+    {monthly.status==="published"?<><p>This schedule is finalized. Adjust individual shifts in the calendar.</p><Button asChild><Link to="/calendar">Open Calendar</Link></Button></>:<Button asChild><Link to="/activities" search={{tab:"reviews",scheduleMonth:month}}>Review Schedule</Link></Button>}
+  </section>;
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
       <div className="flex items-center gap-3"><Button variant="ghost" size="icon" aria-label="Previous month" onClick={() => leave(() => changeMonth(shiftMonth(month, -1)))}><ChevronLeft /></Button>
@@ -290,7 +313,9 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
       <div className="flex gap-4"><span className="text-member-sky-ink">● Existing</span><span className="text-member-sage-ink">● New</span><span className="text-member-amber-ink">● Modified</span></div>
     </div>
     {message && <div role="status" className="flex items-center gap-3 text-sm"><p>{message}</p>{conflict && <Button variant="outline" disabled={busy} onClick={() => void reloadSaved()}>Reload saved draft</Button>}</div>}
-    {!data.bundle.family?.babysitter_calendar_source_id && <p className="text-sm text-muted-foreground">No Babysitter calendar is selected. Drafts can still be saved.</p>}
+    {destination.picker}
+    {enabled && manager.data && !agreements && <p className="text-sm text-muted-foreground">{manager.data.manager?"Only the Schedule Manager can send agreements.":"Choose a Schedule Manager in Settings → Household before sending for review."}</p>}
+    {!agreements && !data.bundle.family?.babysitter_calendar_source_id && <p className="text-sm text-muted-foreground">No Babysitter calendar is selected. Drafts can still be saved.</p>}
     <div className="grid grid-cols-7 border-l border-t border-border">
       {weekdays.map(d => <div key={d} className="border-b border-r border-border bg-surface-muted px-2 py-2 text-xs font-semibold">{d}</div>)}
       {Array.from({ length: new Date(`${month}-01T12:00:00Z`).getUTCDay() }, (_, i) => <div key={`empty-${i}`} className="border-b border-r border-border bg-surface-muted/50" />)}
@@ -421,7 +446,7 @@ function MonthWorkspace({ familyId, month, data, changeMonth, reload }: { family
         if (next.shifts.some(x => x.id === shift.id)) modify(next); else setMessage("That shift is already in the draft or on the calendar."); }}
       onDraft={(kind, value) => modify(kind === "ignore" ? ignoreSuggestion(draftRef.current, value) : setNoCare(draftRef.current, value, kind === "noCare"))}
       onSettingsSaved={async () => { await reload(); }} />}
-    {reviewOpen && <ScheduleReviewDialog familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => setReviewOpen(false)} onResolve={id => {
+    {reviewOpen && <ScheduleReviewDialog owner={agreements} destinationReady={destination.ready} familyId={familyId} month={month} draft={draft} revision={revision} dirty={dirty} existing={existing} members={data.bundle.members} timeZone={data.timeZone} onClose={() => {setReviewOpen(false); if(enabled)void scheduleIndex.refetch()}} onResolve={id => {
         setReviewOpen(false);
         const shift = draftRef.current.shifts.find(s => s.id === id);
         if (shift) {

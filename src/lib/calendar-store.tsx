@@ -1,3 +1,4 @@
+import { useReviewHouseholds } from "@/lib/use-review-households";
 import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { isCacheableRole, readEventCache, writeEventCache, type EventCacheScope } from "@/lib/event-cache";
 import { deleteNativeCalendarScope, type NativeCalendarCacheScope } from "@/lib/native-calendar-cache";
@@ -19,6 +20,7 @@ import type { EventInput, FamilyBundle, RecurrenceScope } from "@/lib/calendar-o
 import { clipboardFromOccurrence, type EventClipboard } from "@/lib/event-clipboard";
 import {
   appearanceForEvent,
+  babysitterAppearance,
   eventMatchesCategory,
   resolvedCategoryId,
   UNCATEGORIZED_FILTER,
@@ -82,6 +84,8 @@ interface CalendarStore {
   styleFor: (id: MemberId) => MemberStyle;
   /** Optional per-event household size for the "All" badge when members span several households. */
   memberTotalFor?: (ids: MemberId[]) => number;
+  reviewHouseholds?: readonly string[];
+  hiddenBadgeIds?: ReadonlySet<MemberId>;
   sources: CalendarSource[];
   activities: FamilyActivity[];
   events: CalendarEvent[];
@@ -585,6 +589,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
     onSuccess: invalidate,
   });
 
+  const reviewHouseholds = useReviewHouseholds();
   const value = useMemo<CalendarStore>(() => {
     const data = bundle.data;
     const members = data?.members ?? [];
@@ -604,6 +609,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
 
       members,
       memberById,
+      reviewHouseholds,
       memberStyles,
       styleFor: (id) => memberStyles[id] ?? FALLBACK_MEMBER_STYLE,
       sources: data?.sources ?? [],
@@ -625,11 +631,9 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
           ref !== null &&
           (ref as { calendar_source_id?: string | null }).calendar_source_id === babysitterId
         ) {
-          return appearanceForEvent(data?.categories ?? [], {
-            ...ref,
-            category_id: null,
-            event_type: null,
-          });
+          const enabled = !!data?.family && reviewHouseholds.includes(data.family.id);
+          const source = enabled ? data.sources.find(s => s.id === babysitterId) : undefined;
+          return babysitterAppearance(ref, source, enabled, data?.categories ?? []);
         }
         return appearanceForEvent(data?.categories ?? [], ref);
       },
@@ -704,7 +708,7 @@ export function CalendarProvider({ children }: { children: ReactNode }) {
       loadingRange: bundle.isPlaceholderData && bundle.isFetching,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bundle.data, bundle.isLoading, bundle.isPending, bundle.isError, bundle.isFetching, bundle.isPlaceholderData, bundle.dataUpdatedAt, scope?.role, cached, selectedMembers, effectiveCategory, active, copiedEvent, pasteDate]);
+  }, [reviewHouseholds, bundle.data, bundle.isLoading, bundle.isPending, bundle.isError, bundle.isFetching, bundle.isPlaceholderData, bundle.dataUpdatedAt, scope?.role, cached, selectedMembers, effectiveCategory, active, copiedEvent, pasteDate]);
 
   return <CalendarContext.Provider value={value}>{children}</CalendarContext.Provider>;
 }
