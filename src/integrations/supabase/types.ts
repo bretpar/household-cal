@@ -3626,6 +3626,16 @@ export type Database = {
         Args: { _user_id: string }
         Returns: string
       }
+      refresh_review_pushes: {
+        Args: {
+          _badges: boolean
+          _binding?: string
+          _family: string
+          _qa_users: string[]
+          _schedule: boolean
+        }
+        Returns: number
+      }
       refresh_timesheet_atomic: {
         Args: {
           _end: string
@@ -3642,6 +3652,21 @@ export type Database = {
       register_ios_push_device: {
         Args: {
           _binding: string
+          _ciphertext: string
+          _environment: string
+          _family: string
+          _hmac: string
+          _session: string
+          _user: string
+        }
+        Returns: Json
+      }
+      register_review_device: {
+        Args: {
+          _alerts: boolean
+          _badges: boolean
+          _binding: string
+          _capable: boolean
           _ciphertext: string
           _environment: string
           _family: string
@@ -3727,6 +3752,8 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      review_badge_count: { Args: { _user: string }; Returns: number }
+      review_push_live: { Args: { _id: string; _lease: string }; Returns: Json }
       revoke_ios_push_device: {
         Args: { _binding: string; _session: string; _user: string }
         Returns: undefined
@@ -3826,6 +3853,19 @@ export type Database = {
       schedule_notice_seen: {
         Args: { _notice: string; _user: string }
         Returns: undefined
+      }
+      schedule_push_prefs: {
+        Args: {
+          _enabled: boolean
+          _family: string
+          _kind: string
+          _user: string
+        }
+        Returns: Json
+      }
+      schedule_push_wanted: {
+        Args: { _family: string; _user: string }
+        Returns: boolean
       }
       select_caregiver_google_calendar: {
         Args: { _calendar: string; _name: string; _user: string }
