@@ -1,7 +1,18 @@
 # Schedule agreement UI contract
 
-The build capability defaults off. Migration `0111` also requires a household
-opt-in. See [controlled release](schedule-agreement-release.md). Direct owner
+Production sets `VITE_SCHEDULE_AGREEMENTS=true`. Migration `0111` also requires a household
+allowlist row. Migration `0113` enrolls each household once when it has an owner or editor.
+Removing the allowlist row pauses that household even after membership changes.
+Keep the private enrollment marker. Restoring a row resumes access.
+To disable globally, rebuild and deploy with the flag unset in both client and server.
+To return to pilot enrollment only, first suspend the enrollment trigger through the tracked
+migration runner and remove only non-pilot allowlist rows using `schedule_private.enrollments`.
+Keep agreements, approvals, publication records and events intact.
+
+Published caregiver reviews show their own agreed terms even without calendar access.
+`agreedOccurrence` marks a visible copy of a negotiated shift so it appears once.
+Calendar-only history remains subject to calendar permissions.
+ See [controlled release](schedule-agreement-release.md). Direct owner
 publishing remains independent. Use `getReviewHouseholds` without a payload
 for the current account's eligible household IDs. Membership, role and
 agreement checks still apply to each operation.
