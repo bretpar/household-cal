@@ -1,11 +1,10 @@
-import { getReviewHouseholds } from "@/lib/schedule-agreement.functions";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useReviewAccount, useReviewHouseholds } from "@/lib/use-review-households";
+import type { ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { CalendarCheck, ChevronRight, X } from "lucide-react";
 import { format, parseISO } from "date-fns";
-import { getVerifiedMembership, subscribeVerifiedMembership } from "@/lib/auth-guard";
 import { scheduleAgreementsEnabled } from "@/lib/schedule-agreement-gate";
 import { noticeQueryKey, type Notice, type NoticeRole } from "@/lib/schedule-notices";
 import {
@@ -16,28 +15,9 @@ import {
 import { Switch } from "./ui/switch";
 import type { AgreementScope } from "@/lib/schedule-agreement";
 
-function useAccount() {
-  return useSyncExternalStore(subscribeVerifiedMembership, getVerifiedMembership, () => null)
-    ?.userId;
-}
-export function useReviewHouseholds(): readonly string[] {
-  const user = useAccount();
-  const fetch = useServerFn(getReviewHouseholds);
-  const enabled = !!user && scheduleAgreementsEnabled;
-  const query = useQuery({
-    queryKey: ["schedule-households", user],
-    enabled,
-    gcTime: 0,
-    retry: false,
-    staleTime: 15000,
-    refetchInterval: 30000,
-    refetchOnWindowFocus: "always",
-    queryFn: ({ signal }) => fetch({ signal }),
-  });
-  return enabled && query.isSuccess ? query.data : [];
-}
+export { useReviewHouseholds };
 export function useScheduleNotices(role: NoticeRole, ids: string[]) {
-  const user = useAccount();
+  const user = useReviewAccount();
   const fetch = useServerFn(getScheduleNotices);
   const allowed = useReviewHouseholds();
   const families = [...new Set(ids)].filter((id) => allowed.includes(id)).sort();
@@ -68,7 +48,7 @@ export function NoticeTarget({
   id: string;
   children: (scope: AgreementScope, version: number) => ReactNode;
 }) {
-  const user = useAccount();
+  const user = useReviewAccount();
   const fetch = useServerFn(getScheduleNotices);
   const target = useQuery({
     queryKey: ["schedule-target", role, user, families, id],
@@ -162,7 +142,7 @@ export function ScheduleCards({
   );
 }
 export function SchedulePreferences({ familyId, name }: { familyId: string; name: string }) {
-  const user = useAccount();
+  const user = useReviewAccount();
   const run = useServerFn(scheduleEmailPreferences);
   const client = useQueryClient();
   const key = ["schedule-email-preferences", user, familyId];

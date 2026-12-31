@@ -3,7 +3,7 @@ import {
   scheduleDestinations,
   requireScheduleDestination,
 } from "@/lib/schedule-destination.server";
-import { babysitterAppearance } from "@/lib/event-categories";
+import { appearanceForEvent, babysitterAppearance } from "@/lib/event-categories";
 
 const local = {
   provider: "local",
@@ -80,9 +80,16 @@ it("rechecks Google connection and writer access on publication", async () => {
 });
 it("uses the mapped calendar even when its source has no style and the shift has no category", () => {
   const event = { event_type: "childcare" as const, category_id: null, source_color: null };
-  expect(babysitterAppearance(event, { name: "Family" }).label).toBe("Family");
-  expect(babysitterAppearance(event, { name: "Babysitter", color: "sky" }).label).toBe(
+  expect(babysitterAppearance(event, { name: "Family" }, true).label).toBe("Family");
+  expect(babysitterAppearance(event, { name: "Babysitter", color: "sky" }, true).label).toBe(
     "Babysitter",
   );
   expect(event.category_id).toBeNull();
+});
+
+it("keeps the original calendar styling for an unlisted household", () => {
+  const ref = { event_type: "childcare" as const, category_id: "existing", source_color: null };
+  expect(babysitterAppearance(ref, { name: "Babysitter", color: "sky" }, false)).toEqual(
+    appearanceForEvent([], { ...ref, category_id: null, event_type: null }),
+  );
 });

@@ -54,8 +54,11 @@ export function MemberBadgeRow({
   maxVisible?: number | undefined;
   className?: string;
 }) {
-  const { members, memberTotalFor, hiddenBadgeIds } = useCalendar();
-  ids = visibleBadges(ids, hiddenBadgeIds);
+  const { members, memberTotalFor, hiddenBadgeIds, reviewHouseholds, family, memberById } =
+    useCalendar();
+  // A caregiver may be connected to both pilot and non-pilot households.
+  const household = family?.id ?? memberById[ids[0] ?? ""]?.family_id;
+  if (household && reviewHouseholds?.includes(household)) ids = visibleBadges(ids, hiddenBadgeIds);
   if (ids.length === 0) return null;
   if (isEveryoneAssigned(ids, memberTotalFor ? memberTotalFor(ids) : members.length)) {
     return (

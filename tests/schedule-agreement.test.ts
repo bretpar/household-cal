@@ -815,7 +815,12 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
     expect(agreement.folderMillis).toBe(1798556400000);
     expect(readFileSync("docs/schedule-agreement-release.md", "utf8")).toContain(agreement.hash);
     await db.exec(`
-      alter default privileges in schema public grant execute on functions to sandbox_exec;
+      alter default privileges in schema public grant select,insert on tables to sandbox_exec;
+      alter default privileges in schema public grant select,usage on sequences to sandbox_exec;
+      alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
+      alter default privileges in schema public grant all on sequences to anon,authenticated,service_role;
+      alter default privileges in schema public grant execute on functions to anon,authenticated,service_role;
+      create sequence unrelated_provider_sequence;
       create table unrelated_provider_table(id int);
     `);
     await db.exec(
@@ -826,6 +831,11 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
       baseline.folderMillis,
     ]);
     await db.exec(hostedPrivileges);
+    expect(
+      await scalar(
+        "select pg_has_role('supabase_storage_admin','service_role','SET') and not exists (select from pg_auth_members where member='supabase_storage_admin'::regrole and roleid='service_role'::regrole) v",
+      ),
+    ).toBe(true);
     const driver = drizzle(db);
     await migrate(driver, config);
     await migrate(driver, config);
@@ -839,6 +849,16 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
       ]),
     ).toBe(management.hash);
     expect(await count("schedule_agreement_households")).toBe(0);
+    expect(
+      await scalar(
+        "select has_sequence_privilege('sandbox_exec','unrelated_provider_sequence','USAGE') v",
+      ),
+    ).toBe(true);
+    expect(
+      await scalar(
+        "select has_function_privilege('service_role','check_schedule_agreement(uuid,date,uuid,jsonb)','EXECUTE') v",
+      ),
+    ).toBe(false);
     expect(
       await scalar("select hash v from drizzle.__drizzle_migrations where created_at=$1", [
         agreement.folderMillis,
@@ -922,11 +942,11 @@ it("uses static ACL statements and rolls back unknown grants and SET ROLE access
   try {
     for (const [setup, message] of [
       [
-        "create role unexpected bypassrls; alter default privileges in schema public grant select on tables to unexpected",
+        "create role unexpected bypassrls; alter default privileges grant select on tables to unexpected",
         "Unexpected agreement object grant",
       ],
       [
-        "create role unexpected; alter default privileges in schema public grant execute on functions to unexpected",
+        "create role unexpected; alter default privileges grant execute on functions to unexpected",
         "Unexpected agreement object grant",
       ],
       [
@@ -1124,7 +1144,9 @@ const hostedPrivileges = `
   grant pg_read_all_data to supabase_etl_admin, supabase_read_only_user;
   create role supabase_storage_admin noinherit;
   create role supabase_realtime_admin noinherit;
-  grant service_role to supabase_storage_admin, supabase_realtime_admin with inherit false, set true;
+  create role authenticator noinherit;
+  grant service_role to authenticator, supabase_realtime_admin with inherit false, set true;
+  grant authenticator to supabase_storage_admin with inherit false, set true;
 `;
 
 it("accepts only the observed hosted read and SET paths and denies application escalation", async () => {

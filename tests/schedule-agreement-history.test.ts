@@ -7,9 +7,10 @@ import { calendarHistory } from "@/lib/schedule-agreement.server";
 import type { Db } from "@/lib/calendar-ops";
 vi.mock("@/lib/calendar-store", () => ({
   useCalendar: () => ({
-    hiddenBadgeIds: new Set(["self"]),
+    hiddenBadgeIds: new Set(["self", "other"]),
+    reviewHouseholds: ["home"],
     members: [],
-    memberById: {},
+    memberById: { self: { family_id: "home" }, other: { family_id: "disabled", initial: "O" } },
     styleFor: () => ({ badge: "" }),
   }),
 }));
@@ -58,6 +59,9 @@ it("hides only the caregiver's own badge, deduplicates owner badges and preserve
   expect(visibleBadges(ids)).toEqual(["self", "peer"]);
   expect(visibleBadges(ids, new Set(["self"]))).toEqual(["peer"]);
   expect(renderToStaticMarkup(createElement(MemberBadgeRow, { ids: ["self"] }))).toBe("");
+  expect(renderToStaticMarkup(createElement(MemberBadgeRow, { ids: ["other"] }))).toContain(
+    ">O</span>",
+  );
   expect(ids).toEqual(["self", "peer", "self"]);
 });
 it("prioritizes an actionable month and places history after the approval button", () => {

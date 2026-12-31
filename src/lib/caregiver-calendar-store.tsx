@@ -15,7 +15,8 @@ import { getVerifiedMembership } from "./auth-guard";
 
 export const householdCategoryId = (familyId: string) => `household:${familyId}`;
 
-export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], userId, openConnected, refreshConnected, selectedCategory, setSelectedCategory, visibleEvents, loading = false, loadError = false }: {
+export function CaregiverCalendarStore({ clients, shifts, timezone, children, openShift, moveShift, connected = [], reviewHouseholds = [], userId, openConnected, refreshConnected, selectedCategory, setSelectedCategory, visibleEvents, loading = false, loadError = false }: {
+  reviewHouseholds?: readonly string[];
   visibleEvents: CalendarEvent[];
   loading?: boolean; loadError?: boolean;
   userId: string;
@@ -75,7 +76,7 @@ export function CaregiverCalendarStore({ clients, shifts, timezone, children, op
     // A selected household shows in its own time zone; private work and "All" use the chosen work zone.
     workTimeZone: connected.find(h => householdCategoryId(h.family_id) === selectedCategory)?.timezone ?? timezone,
     loading: false, loadError, family: null, role: null, canEdit: true, isOwner: false,
-    members: [], memberById, memberStyles, memberTotalFor, hiddenBadgeIds:new Set(connected.flatMap(h=>h.ownMemberId?[h.ownMemberId]:[])), styleFor: id => memberStyles[id] ?? FALLBACK_MEMBER_STYLE, sources: [], activities: [],
+    members: [], memberById, memberStyles, memberTotalFor, reviewHouseholds, hiddenBadgeIds:new Set(connected.flatMap(h=>h.ownMemberId?[h.ownMemberId]:[])), styleFor: id => memberStyles[id] ?? FALLBACK_MEMBER_STYLE, sources: [], activities: [],
     events, visibleEvents,
     categories: families.map((c, i) => ({ id: c.id, family_id: "", name: c.name, color: c.color, sort_order: i })),
     categoryAppearanceFor: appearance, resolvedCategoryIdFor: ref => typeof ref === "string" ? ref : ref?.category_id ?? null,
