@@ -2509,6 +2509,117 @@ export type Database = {
         }
         Relationships: []
       }
+      schedule_agreement_households: {
+        Row: {
+          family_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          family_id: string
+        }
+        Update: {
+          family_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "schedule_agreement_households_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: true
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      schedule_agreement_log: {
+        Row: {
+          actor_id: string
+          agreement_id: string
+          family_id: string
+          month: string
+          recorded_at: string
+          request: NonNullable<Json>
+          request_id: string
+          seq: number
+          state: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          agreement_id: string
+          family_id: string
+          month: string
+          recorded_at?: string
+          request: NonNullable<Json>
+          request_id: string
+          seq: number
+          state: NonNullable<Json>
+        }
+        Update: {
+          actor_id?: string
+          agreement_id?: string
+          family_id?: string
+          month?: string
+          recorded_at?: string
+          request?: NonNullable<Json>
+          request_id?: string
+          seq?: number
+          state?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "schedule_agreement_log_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      schedule_agreement_publications: {
+        Row: {
+          agreement_id: string
+          available_at: string
+          calendar_snapshot: Json | null
+          family_id: string
+          month: string
+          run_id: string | null
+          seq: number
+          status: string
+          token: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          agreement_id: string
+          available_at?: string
+          calendar_snapshot?: Json | null
+          family_id: string
+          month: string
+          run_id?: string | null
+          seq: number
+          status?: string
+          token?: string | null
+        }
+        Update: {
+          agreement_id?: string
+          available_at?: string
+          calendar_snapshot?: Json | null
+          family_id?: string
+          month?: string
+          run_id?: string | null
+          seq?: number
+          status?: string
+          token?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "schedule_agreement_publicatio_family_id_month_agreement_id_fkey"
+            columns: ["family_id", "month", "agreement_id", "seq"]
+            isOneToOne: false
+            referencedRelation: "schedule_agreement_log"
+            referencedColumns: ["family_id", "month", "agreement_id", "seq"]
+          },
+        ]
+      }
       schedule_publish_qa_gates: {
         Row: {
           created_at: string
@@ -2535,6 +2646,45 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "schedule_publish_qa_gates_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      schedule_review_drafts: {
+        Row: {
+          actor_id: string
+          agreement_id: string
+          content: NonNullable<Json>
+          family_id: string
+          month: string
+          revision: number
+          version: number
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          agreement_id: string
+          content: NonNullable<Json>
+          family_id: string
+          month: string
+          revision: number
+          version: number
+        }
+        Update: {
+          actor_id?: string
+          agreement_id?: string
+          content?: NonNullable<Json>
+          family_id?: string
+          month?: string
+          revision?: number
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "schedule_review_drafts_family_id_fkey"
             columns: ["family_id"]
             isOneToOne: false
             referencedRelation: "families"
@@ -2990,6 +3140,19 @@ export type Database = {
         Args: { _user_id: string }
         Returns: boolean
       }
+      agreement_calendar_snapshot: {
+        Args: { fam: string; src: string }
+        Returns: Json
+      }
+      append_schedule_agreement: {
+        Args: {
+          _actor: string
+          _expected: number
+          _request: Json
+          _state: Json
+        }
+        Returns: Json
+      }
       apply_schedule_publish_op: {
         Args: {
           _caller: string
@@ -3041,6 +3204,13 @@ export type Database = {
         }
         Returns: boolean
       }
+      caregiver_agreement_scopes: {
+        Args: { _family: string; _user: string }
+        Returns: {
+          agreement_id: string
+          month: string
+        }[]
+      }
       caregiver_calendar_snapshot: {
         Args: { _family: string }
         Returns: string
@@ -3072,6 +3242,10 @@ export type Database = {
           _version: string
         }
         Returns: boolean
+      }
+      check_schedule_agreement: {
+        Args: { _actor: string; _state: Json; fam: string; mon: string }
+        Returns: undefined
       }
       claim_caregiver_google_delivery: {
         Args: { _user: string }
@@ -3124,6 +3298,20 @@ export type Database = {
         Returns: Json[]
       }
       claim_ios_push_sandbox: { Args: { _policy: Json }; Returns: Json[] }
+      claim_schedule_agreement: {
+        Args: { _agreement: string; _family: string; _month: string }
+        Returns: Json
+      }
+      claim_schedule_emails: {
+        Args: { _agreement?: string; _family?: string }
+        Returns: {
+          id: string
+          kind: string
+          lease: string
+          recipient: string
+          role: string
+        }[]
+      }
       complete_google_reconciliation: {
         Args: { _family_id: string; _started_at: string; _token: string }
         Returns: boolean
@@ -3275,6 +3463,20 @@ export type Database = {
           _token: string
         }
         Returns: boolean
+      }
+      finish_schedule_agreement: {
+        Args: {
+          _agreement: string
+          _family: string
+          _month: string
+          _ready: boolean
+          _token: string
+        }
+        Returns: string
+      }
+      finish_schedule_email: {
+        Args: { _id: string; _lease: string; _result: string }
+        Returns: undefined
       }
       get_google_sync_request_attempt: {
         Args: { _family_id: string; _request_id: string }
@@ -3547,6 +3749,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      save_schedule_review_draft: {
+        Args: { _actor: string; _input: Json }
+        Returns: number
+      }
       save_timesheet_entry_atomic: {
         Args: {
           _actor: string
@@ -3578,6 +3784,47 @@ export type Database = {
       }
       save_timesheet_schedule_atomic: {
         Args: { _family: string; _settings: Json; _validated_periods: Json }
+        Returns: undefined
+      }
+      schedule_email_live: {
+        Args: { _id: string; _lease: string }
+        Returns: boolean
+      }
+      schedule_management: {
+        Args: { _actor: string; _change?: Json; _family: string }
+        Returns: Json
+      }
+      schedule_month_index: {
+        Args: { _actor: string; _caregiver: boolean; _family: string }
+        Returns: Json
+      }
+      schedule_notice_inbox: {
+        Args: {
+          _families: string[]
+          _notice?: string
+          _role: string
+          _user: string
+        }
+        Returns: {
+          agreement_id: string
+          family_id: string
+          id: string
+          kind: string
+          month: string
+          version: number
+        }[]
+      }
+      schedule_notice_prefs: {
+        Args: {
+          _enabled?: boolean
+          _family: string
+          _kind?: string
+          _user: string
+        }
+        Returns: Json
+      }
+      schedule_notice_seen: {
+        Args: { _notice: string; _user: string }
         Returns: undefined
       }
       select_caregiver_google_calendar: {
