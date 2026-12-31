@@ -77,7 +77,7 @@ function AllSchedules({
   const items = scopes.data;
   if (target && !items.some((s) => s.agreementId === target)) return <p>Review unavailable.</p>;
   return (
-    <div className="mx-auto max-w-lg space-y-1 lg:max-w-none lg:space-y-3">
+    <div className="owner-schedules mx-auto max-w-lg space-y-1 lg:max-w-none lg:space-y-3">
       {manager.data && !manager.data.manager && (
         <p>Choose a Schedule Manager in Settings → Household before sending for review.</p>
       )}

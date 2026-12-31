@@ -25,7 +25,7 @@ function shiftLabel(row: DayRow) {
 // The shell's mobile navigation floats above the safe area. Keep the action
 // in flow at the end of short reviews and pinned above that bar on long ones.
 export function ReviewAction({ children }: { children: React.ReactNode }) {
-  return <div className="sticky bottom-0 z-20 space-y-1 bg-background py-1 lg:static lg:ml-auto lg:max-w-sm [@media(max-height:610px)]:[&>button]:h-10">{children}</div>;
+  return <div className="sticky bottom-0 z-20 space-y-1 bg-background py-1 lg:static lg:ml-auto lg:max-w-sm compact-schedule:[&>button]:h-10">{children}</div>;
 }
 
 function fullRange(slot: DayRow["slot"]) {
@@ -44,7 +44,7 @@ function ShiftRange({ row, caregiver }: { row: DayRow; caregiver: boolean }) {
   return (
     <span
       className={cn(
-        "flex w-full flex-wrap justify-center rounded-md py-px text-[10px] font-bold leading-[12px] tracking-tight sm:text-xs [@media(max-height:610px)]:py-0 [@media(max-height:610px)]:leading-[11px] lg:justify-start lg:px-2 lg:py-1 lg:text-left lg:tracking-normal",
+        "flex w-full flex-wrap justify-center rounded-md py-px text-[10px] font-bold leading-[12px] tracking-tight sm:text-xs compact-schedule:py-0 compact-schedule:leading-[11px] lg:justify-start lg:px-2 lg:py-1 lg:text-left lg:tracking-normal",
         tones[kind],
       )}
     >
@@ -90,6 +90,7 @@ export function ScheduleMonth({
   notes: ScheduleNote[];
   onDay: (date: string) => void;
 }) {
+  const { days, WEEKDAYS, weeks } = calendarMonthGrid(parseISO(month + "-01"), 1);
   const grid = useRef<HTMLDivElement>(null);
   // The shell already reserves both safe areas and navigation. Divide only
   // the remaining space between real weeks, allowing dense days to grow.
@@ -97,7 +98,9 @@ export function ScheduleMonth({
     const el = grid.current;
     const shell = el?.closest<HTMLElement>(".app-shell-main");
     const review = el?.closest<HTMLElement>(".schedule-review");
-    if (!el || !shell || !review) return;
+    // History, cancellation and creation follow the review in the same panel.
+    const panel = review?.parentElement;
+    if (!el || !shell || !review || !panel) return;
     const phone = window.matchMedia("(max-width: 767px)");
     const resize = () => {
       if (!phone.matches) {
@@ -106,22 +109,21 @@ export function ScheduleMonth({
       }
       const bounds = el.getBoundingClientRect();
       const above = bounds.top - shell.getBoundingClientRect().top + shell.scrollTop;
-      const below = review.getBoundingClientRect().bottom - bounds.bottom;
+      const below = panel.getBoundingClientRect().bottom - bounds.bottom;
       const height = Math.floor(shell.clientHeight - above - below - 4);
-      el.style.minHeight = Math.max(0, height) + "px";
+      el.style.minHeight = Math.min(weeks * 64, Math.max(0, height)) + "px";
     };
     const observer = new ResizeObserver(resize);
     observer.observe(shell);
     observer.observe(review);
-    if (review.parentElement) observer.observe(review.parentElement);
+    observer.observe(panel);
     phone.addEventListener("change", resize);
     resize();
     return () => {
       observer.disconnect();
       phone.removeEventListener("change", resize);
     };
-  }, [month]);
-  const { days, WEEKDAYS } = calendarMonthGrid(parseISO(month + "-01"), 1);
+  }, [month, weeks]);
   return (
     <div className="overflow-hidden rounded-2xl border border-border-soft bg-card lg:rounded-xl lg:border-border lg:[&>div:first-child>div]:py-2 lg:[&>div:first-child>div]:text-xs">
       <CalendarWeekdays compact WEEKDAYS={WEEKDAYS} />
@@ -150,7 +152,7 @@ export function ScheduleMonth({
               ].join(" ")}
               className={cn(
                 newNote && "bg-member-amber-soft",
-                "flex min-h-11 min-w-0 [@media(max-height:720px)]:min-h-9 [@media(max-height:610px)]:min-h-7 [@media(max-height:610px)]:gap-0 [@media(max-height:610px)]:leading-[13px] lg:min-h-28 lg:items-stretch lg:gap-1 lg:border-border lg:px-1.5 lg:pb-1.5 lg:pt-1 lg:text-left md:scroll-mt-20 md:scroll-mb-28 flex-col items-center gap-0.5 border-r border-t border-border-soft px-px py-px text-xs leading-4 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset",
+                "flex min-h-11 min-w-0 max-md:min-h-8 [@media(min-width:768px)_and_(min-height:611px)_and_(max-height:720px)]:min-h-9 compact-schedule:min-h-7 compact-schedule:gap-0 compact-schedule:leading-[13px] lg:min-h-28 lg:items-stretch lg:gap-1 lg:border-border lg:px-1.5 lg:pb-1.5 lg:pt-1 lg:text-left md:scroll-mt-20 md:scroll-mb-28 flex-col items-center gap-0.5 border-r border-t border-border-soft px-px py-px text-xs leading-4 hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset",
               )}
             >
               <span className="flex flex-wrap items-center justify-center gap-0.5 font-semibold lg:justify-between lg:px-1.5 lg:text-base">

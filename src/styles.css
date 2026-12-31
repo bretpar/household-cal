@@ -667,6 +667,13 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
   }
 }
 
+/* Keep the existing short-window layout, extending it to smaller phones. */
+@custom-variant compact-schedule {
+  @media (max-height: 610px), (max-width: 767px) and (max-height: 720px) {
+    @slot;
+  }
+}
+
 /* Agreement reviews scroll between the shell header and the floating phone
    navigation. Reserve its existing clearance once, including the home inset. */
 @media (max-width: 767px) {
@@ -693,15 +700,50 @@ body:has(.startup-splash-bg:not(.startup-bootstrap):not(.auth-startup)) .startup
     font-size: 1.125rem;
     line-height: 1.5rem;
   }
+  /* Share one row for history and creation when both are available. */
+  .owner-schedules:has(> .schedule-review) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: .5rem;
+  }
+  .owner-schedules:has(> .schedule-review) > * {
+    flex: 1 0 100%;
+  }
+  .owner-schedules:has(> .schedule-review) > :is(select, button:last-child) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
   /* No scrolling content under the nav to blur here. */
   html:not(.native-shell) body:has(.app-shell-bottom-nav):has(.schedule-review)::after {
     display: none;
   }
 }
 
-@media (max-width: 767px) and (max-height: 610px) {
+@media (max-width: 767px) and (max-height: 720px) {
   .app-shell-main:has(.schedule-review) header button,
   .schedule-review > div:first-child button {
     height: 2rem;
+  }
+}
+
+@media (max-width: 767px) and (max-height: 610px) {
+  html body .app-shell-root:not(.app-shell-fit) > .app-shell-main:has(.schedule-review) {
+    padding-top: 0;
+  }
+  .app-shell-root:has(.schedule-review) .app-shell-header-inner {
+    padding-block: .25rem;
+  }
+  .schedule-review .grid > button {
+    min-height: 1.5rem;
+    padding-block: 0;
+  }
+  .owner-schedules > .schedule-review + div:has(> button:only-child) {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .owner-schedules > :is(select, button:last-child) {
+    font-size: .75rem;
+    padding-inline: .375rem;
   }
 }
