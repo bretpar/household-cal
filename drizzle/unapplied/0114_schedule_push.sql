@@ -184,22 +184,23 @@ CREATE VIEW ofc_push_private.schedule_targets AS
 --> statement-breakpoint
 REVOKE ALL ON ofc_push_private.schedule_targets FROM PUBLIC,anon,authenticated,service_role;
 --> statement-breakpoint
-CREATE FUNCTION schedule_private.refresh_review_pushes(_family uuid,_schedule boolean,_badges boolean,_binding uuid DEFAULT NULL)
+CREATE FUNCTION schedule_private.refresh_review_pushes(_family uuid,_schedule boolean,_badges boolean,_qa_users uuid[],_binding uuid DEFAULT NULL)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE r record; total integer:=0; amount integer; k uuid;
 BEGIN
+ IF _qa_users IS NULL OR cardinality(_qa_users) NOT BETWEEN 1 AND 2 THEN RETURN 0; END IF;
  IF _schedule THEN
    INSERT INTO ofc_push_private.push_notification_outbox
     (family_id,kind,version_key,recipient_user_id,binding_id,device_revision,expires_at)
    SELECT device_family,'schedule_'||kind,id::text,recipient,binding_id,revision,created_at+interval '5 minutes'
-   FROM ofc_push_private.schedule_targets WHERE _family IS NULL OR family_id=_family
+   FROM ofc_push_private.schedule_targets WHERE recipient=ANY(_qa_users) AND (_family IS NULL OR family_id=_family)
    ON CONFLICT DO NOTHING;
    GET DIAGNOSTICS total=ROW_COUNT;
  END IF;
  IF NOT _badges THEN RETURN total; END IF;
  FOR r IN SELECT b.*,d.user_id,d.family_id FROM ofc_push_private.routing b
     JOIN ofc_push_private.ios_push_devices d USING(binding_id,revision)
-    WHERE b.badges AND (_binding IS NULL OR b.binding_id=_binding) AND public.ios_push_device_deliverable(ROW(d.*)::public.ios_push_devices)
+    WHERE d.user_id=ANY(_qa_users) AND b.badges AND (_binding IS NULL OR b.binding_id=_binding) AND public.ios_push_device_deliverable(ROW(d.*)::public.ios_push_devices)
       AND (_family IS NULL OR EXISTS(SELECT FROM public.family_users u WHERE u.family_id=_family AND u.user_id=d.user_id))
     ORDER BY b.binding_id FOR UPDATE OF b
  LOOP
@@ -225,11 +226,11 @@ BEGIN
  RETURN total;
 END $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION schedule_private.refresh_review_pushes(uuid,boolean,boolean,uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION schedule_private.refresh_review_pushes(uuid,boolean,boolean,uuid[],uuid) FROM PUBLIC,anon,authenticated,service_role;
 --> statement-breakpoint
-ALTER FUNCTION schedule_private.refresh_review_pushes(uuid,boolean,boolean,uuid) SET SCHEMA public;
+ALTER FUNCTION schedule_private.refresh_review_pushes(uuid,boolean,boolean,uuid[],uuid) SET SCHEMA public;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.refresh_review_pushes(uuid,boolean,boolean,uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.refresh_review_pushes(uuid,boolean,boolean,uuid[],uuid) TO service_role;
 --> statement-breakpoint
 CREATE FUNCTION schedule_private.review_push_live(_id uuid,_lease uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$

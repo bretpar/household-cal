@@ -28,7 +28,7 @@ export const schedulePushPreferences = createServerFn({ method: "POST" })
   .validator((input) => preferenceInput.parse(input))
   .handler(async ({ context, data }) => {
     const { reviewPushEnabled } = await import("./ios-push.server");
-    if (!reviewPushEnabled()) return null;
+    if (!reviewPushEnabled(context.userId)) return null;
     const trusted = await context.supabase.rpc("session_trusted", {});
     if (trusted.error || trusted.data !== true) throw Error("Trusted session required");
     return (await import("./schedule-notices.server")).pushPreferences(context.userId, data);

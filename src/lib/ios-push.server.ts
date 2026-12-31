@@ -238,7 +238,7 @@ export async function registerIosPushDevice(caller: PushCaller, input: RegisterI
   if (config.fixture && config.fixture.family !== input.familyId) throw new PushError("forbidden");
   if (input.environment !== config.environment) throw new PushError("conflict");
   const db = await database(deps);
-  const modern = reviewPushEnabled(deps.env);
+  const modern = reviewPushEnabled(caller.userId, deps.env);
   if (!modern && input.routing && !input.routing.alerts) throw new PushError("forbidden");
   try {
     await assertPushScope(db, caller.userId, input.familyId);
@@ -409,10 +409,18 @@ function isReviewClaim(c: Claim | ReviewClaim): c is ReviewClaim {
   return c.kind === "review_badge" || c.kind === "schedule_review" || c.kind === "schedule_published";
 }
 
-export function reviewPushEnabled(env: Env = process.env) {
-  if (!scheduleAgreementsEnabled || env["IOS_REVIEW_PUSH_ENABLED"] !== "true") return false;
+// Server-only pilot. Missing, malformed or expanded lists disable both new channels.
+function reviewAccounts(env: Env = process.env): string[] {
+  if (!scheduleAgreementsEnabled || env["IOS_REVIEW_PUSH_ENABLED"] !== "true") return [];
+  const ids = env["IOS_REVIEW_PUSH_QA_USER_IDS"]?.toLowerCase().split(",") ?? [];
+  if (!ids.length || ids.length > 2 || new Set(ids).size !== ids.length ||
+      !ids.every(id => id.length === 36 && QA_UUID.test(id))) return [];
   const config = iosPushConfig(env);
-  return !!config && !config.qa && env["IOS_PUSH_REGISTRATION_MODE"] === "live";
+  return config && !config.qa && env["IOS_PUSH_REGISTRATION_MODE"] === "live" ? ids : [];
+}
+
+export function reviewPushEnabled(userId: string, env: Env = process.env) {
+  return reviewAccounts(env).includes(userId.toLowerCase());
 }
 
 export async function schedulePushWanted(db: AnyDb, user: string, family: string | null) {
@@ -423,13 +431,13 @@ export async function schedulePushWanted(db: AnyDb, user: string, family: string
 
 // A committed change must never fail or change its outcome because APNs is unavailable.
 export async function refreshReviewPushes(family: string | null, deps: PushDeps = {}) {
-  if (!reviewPushEnabled(deps.env)) return;
+  if (!reviewAccounts(deps.env).length) return;
   try {
     const db = await database(deps);
     const config = iosPushConfig(deps.env);
     if (!config) return;
     await apnsProviderToken(config, (deps.now ?? Date.now)());
-    const queued = await db.rpc("refresh_review_pushes", { _family: family, _schedule: true, _badges: true });
+    const queued = await db.rpc("refresh_review_pushes", { _qa_users: reviewAccounts(deps.env), _family: family, _schedule: true, _badges: true });
     if (queued.error) throw new Error();
     if (queued.data || family === null) await deliverPendingIosPushes({ ...deps, db });
   } catch {
@@ -482,7 +490,7 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
           await finish("cancelled", { code: "qa_denied" });
           continue;
         }
-        if (isReviewClaim(claim) ? !reviewPushEnabled(deps.env) || !!claim.timesheet_id :
+        if (isReviewClaim(claim) ? !reviewPushEnabled(claim.recipient_user_id, deps.env) || !!claim.timesheet_id :
             !(await timesheetPushStillEligible(db, claim))) {
           await finish("cancelled", { code: "no_longer_eligible" });
           continue;
@@ -507,7 +515,7 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
         if (isReviewClaim(claim)) {
           const authorized = await db.rpc("review_push_live", { _id: claim.id, _lease: claim.lease_token });
           const payload = authorized.data;
-          if (!authorized.error && payload && stillAuthorized() && reviewPushEnabled(deps.env)) {
+          if (!authorized.error && payload && stillAuthorized() && reviewPushEnabled(claim.recipient_user_id, deps.env)) {
             if (claim.kind === "review_badge" && Number.isSafeInteger(payload.badge) && payload.badge >= 0)
               delivery = { badge: payload.badge };
             else if (claim.kind !== "review_badge" && payload.notice === claim.version_key && UUID.test(payload.notice))
@@ -535,9 +543,9 @@ export async function deliverPendingIosPushes(deps: PushDeps = {}): Promise<{ se
         totals.failed += 1;
       } finally {
         // A change during transport was deliberately held behind this lease.
-        if (claim.kind === "review_badge" && !policy && stillAuthorized() && reviewPushEnabled(deps.env)) {
+        if (claim.kind === "review_badge" && !policy && stillAuthorized() && reviewPushEnabled(claim.recipient_user_id, deps.env)) {
           const queued = await db.rpc("refresh_review_pushes", {
-            _binding: claim.binding_id, _family: null, _schedule: false, _badges: true,
+            _qa_users: [claim.recipient_user_id], _binding: claim.binding_id, _family: null, _schedule: false, _badges: true,
           });
           if (queued.data) followUp = true;
         }

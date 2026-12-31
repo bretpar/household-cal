@@ -1295,7 +1295,7 @@ describe("Cloudflare fetch transport", () => {
     async function setup() {
       const family = await household(), draftId = randomUUID(), agreementId = randomUUID();
       const mock = apns([{status:200}]);
-      const d = deps({env:liveEnv({IOS_REVIEW_PUSH_ENABLED:"true"}),fetch:mock.fetch});
+      const d = deps({env:liveEnv({IOS_REVIEW_PUSH_ENABLED:"true", IOS_REVIEW_PUSH_QA_USER_IDS:[family.owner.userId,family.caregiver.userId].join(",")}),fetch:mock.fetch});
       await pg.query("insert into babysitter_schedule_drafts values($1,$2,'2027-01-01',1)",[draftId,family.family]);
       const enroll = (who: H["owner"], alerts: boolean, badges: boolean, bindingId = randomUUID(), deviceToken = token()) =>
         registerIosPushDevice(who, {bindingId, token:deviceToken, environment:"production", familyId:family.family, routing:{alerts,badges}}, d);
@@ -1309,10 +1309,32 @@ describe("Cloudflare fetch transport", () => {
         await pg.query("select schedule_private.sync_notices($1,$2)",[s,status==="published"]);
       }
       return { ...family, mock, d, enroll, opt, state,
-        queue: () => one("select refresh_review_pushes($1,true,true) as n",[family.family]),
+        queue: () => one("select refresh_review_pushes($1,true,true,$2) as n",[family.family,[family.owner.userId,family.caregiver.userId]]),
         run: () => refreshReviewPushes(family.family,d),
         payloads: () => mock.sent.map(r => JSON.parse(r.body)) };
     }
+
+    it("restricts global recovery and previously queued alerts and badges to current QA accounts", async () => {
+      const a = await setup();
+      await a.enroll(a.owner,false,true);
+      await a.enroll(a.caregiver,true,true);
+      await a.opt(a.caregiver);
+      await a.state(1,"awaiting_caregivers");
+      const env = a.d.env!;
+      for (const ids of [undefined, "", "*", a.owner.userId + ",bad", [a.owner.userId,a.caregiver.userId,randomUUID()].join(",")]) {
+        env.IOS_REVIEW_PUSH_QA_USER_IDS = ids;
+        await refreshReviewPushes(null,a.d);
+      }
+      expect(a.payloads()).toEqual([]);
+      expect((await one("select count(*)::int as n from push_notification_outbox where family_id=$1",[a.family])).n).toBe(0);
+      env.IOS_REVIEW_PUSH_QA_USER_IDS = a.owner.userId;
+      await refreshReviewPushes(null,a.d);
+      expect(a.payloads()).toEqual([{aps:{badge:1}}]);
+      expect((await one("select count(*)::int as n from push_notification_outbox where recipient_user_id=$1",[a.caregiver.userId])).n).toBe(0);
+      expect((await a.queue()).n).toBe(2);
+      await deliverPendingIosPushes(a.d);
+      expect(a.payloads()).toHaveLength(1);
+    });
 
     it("alerts the current recipient once per proposal, change and revision, and only after successful publication", async () => {
       const a = await setup();

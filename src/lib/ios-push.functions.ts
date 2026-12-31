@@ -47,7 +47,7 @@ export const iosPushOptIn = createServerFn({ method: "POST" })
     const timesheets = await myTimesheetPushOptIn(context.supabase as never, context.userId, data.familyId);
     if (timesheets.wanted || !data.scheduleRouting) return timesheets;
     const { reviewPushEnabled, schedulePushWanted } = await import("./ios-push.server");
-    if (!reviewPushEnabled()) return timesheets;
+    if (!reviewPushEnabled(context.userId)) return timesheets;
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const wanted = await schedulePushWanted(supabaseAdmin as never, context.userId, data.familyId);
     return { wanted: wanted || timesheets.wanted };
