@@ -2238,6 +2238,36 @@ export type Database = {
           },
         ]
       }
+      google_import_signals: {
+        Row: {
+          completed_at: string
+          family_id: string
+          id: string
+          import_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_at: string
+          family_id: string
+          id?: string
+          import_id: string
+        }
+        Update: {
+          completed_at?: string
+          family_id?: string
+          id?: string
+          import_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_import_signals_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: true
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       google_sync_attempts: {
         Row: {
           created_at: string
