@@ -51,7 +51,13 @@ export const planSchedulePublish = createServerFn({ method: "GET" })
         created_by: context.userId, plan: JSON.parse(JSON.stringify({ ...plan, babysitterSourceId })), event_versions: eventVersions })
       .select("id").single();
     if (error || !preview) throw new Error("The publish preview could not be recorded. Try again.");
-    return { draftId: draft.id, revision: draft.revision, plan, eventVersions, previewId: preview.id };
+    const { approvalMembers } = await import("./schedule-review");
+    const { approvalAvailable } = await import("./schedule-agreement.server");
+    const affected = approvalMembers(plan, draft.content);
+    const eligible = await approvalAvailable(supabaseAdmin as unknown as Db, data.familyId, affected)
+      .catch(() => null);
+    return { draftId: draft.id, revision: draft.revision, plan, eventVersions, previewId: preview.id,
+      babysitterSourceId, approvers: eligible === null ? null : eligible ? affected : [] };
   });
 
 /** Whether the verified Owner may publish for this household (QA gate). */

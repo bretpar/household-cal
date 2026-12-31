@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reviewReadiness } from "@/lib/schedule-review";
+import { approvalMembers, reviewReadiness } from "@/lib/schedule-review";
 import type { PublishPlan, PublishPlanOp } from "@/lib/schedule-publish";
 
 const A = "33333333-3333-4333-8333-333333333333";
@@ -102,5 +102,23 @@ describe("group confirmations", () => {
     const r = reviewReadiness(unverifiable, new Set([A]), false);
     expect(r.ready).toBe(false);
     expect(r.blockers[0]).toBe("Original details for some changed shifts couldn't be verified. Refresh the preview.");
+  });
+});
+
+describe("approval recipients in the desktop preview", () => {
+  const caregiver = (id: string) => ({ kind: "caregiver" as const, family_member_id: id });
+  const shift = { id: A, date: "2026-12-10", start: "09:00", end: "13:00", title: "Care", assignment: caregiver(C) };
+  const original = { ...verified(A, B, "day").original!, assignment: caregiver(B) };
+
+  it("includes both sides of transfers, deduplicates and ignores unchanged shifts", () => {
+    const plan = planWith([op({ kind: "update", original }), op({ kind: "exclude", shiftId: B, original }),
+      op({ kind: "unchanged", shiftId: D })]);
+    expect(approvalMembers(plan, { shifts: [shift, { ...shift, id: D, assignment: caregiver(D) }] })).toEqual([B, C]);
+  });
+  it("handles removals alone and disallows partial approval of a mixed schedule", () => {
+    const removal = op({ kind: "exclude", shiftId: B, original });
+    expect(approvalMembers(planWith([removal]), { shifts: [] })).toEqual([B]);
+    expect(approvalMembers(planWith([removal, op({})]), { shifts: [{ ...shift, assignment: none }] })).toEqual([]);
+    expect(approvalMembers(planWith([op({})]), { shifts: [shift] })).toEqual([C]);
   });
 });

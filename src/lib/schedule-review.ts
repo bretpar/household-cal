@@ -32,6 +32,26 @@ export function groupPlanOps(plan: PublishPlan): GroupedPlanOps {
   return groups;
 }
 
+/** A transfer needs both caregivers. Unchanged shifts never add approvers. */
+export function approvalMembers(plan: PublishPlan, draft: ScheduleDraft): string[] {
+  const ids = new Set<string>();
+  const shifts = new Map(draft.shifts.map(s => [s.id, s]));
+  for (const op of plan.ops) {
+    if (op.kind === "unchanged" || op.kind === "conflict") continue;
+    if (op.kind !== "create") {
+      const before = op.original?.assignment;
+      if (before?.kind !== "caregiver") return [];
+      ids.add(before.family_member_id);
+    }
+    if (op.kind !== "exclude") {
+      const after = shifts.get(op.shiftId)?.assignment;
+      if (after?.kind !== "caregiver") return [];
+      ids.add(after.family_member_id);
+    }
+  }
+  return [...ids];
+}
+
 /**
  * Effective planned hours for the month: publishable draft shifts (new,
  * changed, unchanged) plus preserved existing shifts. Conflicts and

@@ -5,20 +5,22 @@ import { respondToSchedule } from "@/lib/schedule-agreement.functions";
 import { toast } from "sonner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, ChevronDown, ChevronUp, LockKeyhole, RefreshCw, Repeat2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, CheckCircle2, RefreshCw, Repeat2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { shiftConfirmed, type Assignment, type ExistingShift, type ScheduleDraft } from "@/lib/schedule-builder";
+import { hoursByCaregiver, shiftConfirmed, type Assignment, type ScheduleDraft } from "@/lib/schedule-builder";
 import type { PublishPlan, PublishPlanOp } from "@/lib/schedule-publish";
-import { groupPlanOps, originalVerified, plannedHours, reviewReadiness } from "@/lib/schedule-review";
+import { groupPlanOps, originalVerified, reviewReadiness } from "@/lib/schedule-review";
 import { executeSchedulePublish, getSchedulePublishGate, planSchedulePublish } from "@/lib/schedule-publish.functions";
 import type { PublishExecutionResult } from "@/lib/schedule-publish.server";
-import type { FamilyMember } from "@/lib/family-data";
+import type { CalendarSource, FamilyMember } from "@/lib/family-data";
 
 type Preview = {
-  draftId:string;
+  babysitterSourceId: string | null;
+  approvers: string[] | null;
+  draftId: string;
   revision: number;
   plan: PublishPlan;
   eventVersions: Record<string, string>;
@@ -37,7 +39,7 @@ const sameAssignment = (a: Assignment, b: Assignment) => JSON.stringify(a) === J
  * additions, removals). Publishing itself stays a separate explicit action —
  * no calendar, Google, or Timesheet writes happen here.
  */
-export function ScheduleReviewDialog({ destinationReady, owner, familyId, month, draft, revision, dirty, existing, members, timeZone, onClose, onResolve, onUndoRemoval, onPublished }: {
+export function ScheduleReviewDialog({ destinationReady, owner, familyId, month, draft, revision, dirty, sources, members, onClose, onResolve, onUndoRemoval, onPublished }: {
   owner?: boolean;
   destinationReady?: boolean;
   familyId: string;
@@ -45,9 +47,8 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
   draft: ScheduleDraft;
   revision: number;
   dirty: boolean;
-  existing: ExistingShift[];
+  sources: CalendarSource[];
   members: FamilyMember[];
-  timeZone: string;
   onClose: () => void;
   onResolve: (shiftId: string) => void;
   onUndoRemoval: (id: string) => Promise<void>;
@@ -63,13 +64,13 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
-  const [showKept, setShowKept] = useState(false);
+  const [intent, setIntent] = useState<"send" | "publish" | null>(null);
   const navigate=useNavigate();
   const propose=useServerFn(respondToSchedule);
   const [sending,setSending]=useState(false);
   const sendingRef=useRef(false);
   async function sendForReview(){
-    if(!destinationReady||!owner||!scheduleAgreementsEnabled||!preview||!readiness?.ready||stale||publishing||sendingRef.current)return;
+    if(intent !== "send" || !canSend || !gateOpen || controlsLocked || !destinationReady || !preview||!readiness?.ready||stale||publishing||sendingRef.current)return;
     sendingRef.current=true;setSending(true);setError("");
     try{
       const receipt=await propose({data:{action:"propose",familyId,month,agreementId:preview.previewId,requestId:preview.previewId,
@@ -99,6 +100,7 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
+    setIntent(null);
     setConfirmed(new Set());
     setResult(null);
     try {
@@ -130,10 +132,9 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
       : a.kind === "other"
         ? a.name
         : "Unassigned";
-  const hours = preview ? plannedHours(preview.plan, draft) : 0;
 
   const publish = async () => {
-    if (!preview || !readiness?.ready || stale || sendingRef.current) return;
+    if (intent !== "publish" || !gateOpen || controlsLocked || !preview || !readiness?.ready || sendingRef.current) return;
     setPublishing(true);
     setError("");
     try {
@@ -176,7 +177,27 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
     if (ops.length === 0 || done === 0) return false;
     return done === ops.length ? true : "indeterminate";
   };
-  const controlsLocked = loading || publishing || !!result || stale;
+  const controlsLocked = loading || sending || publishing || !!result || stale;
+  const approvers = preview?.approvers ?? [];
+  const canSend = owner && scheduleAgreementsEnabled && approvers.length > 0;
+  const memberName = (id: string) => assignmentLabel({ kind: "caregiver", family_member_id: id });
+  const recipients = approvers.length === 1 ? memberName(approvers[0]!) : `${approvers.length} caregivers`;
+  const destination = sources.find(s => s.id === preview?.babysitterSourceId);
+  const byId = new Map(draft.shifts.map(s => [s.id, s]));
+  const kept = groups?.unchanged.flatMap(op => byId.get(op.shiftId) ?? []) ?? [];
+  const unchanged = kept.length + (preview?.plan.preserved.length ?? 0);
+  const scheduled = [
+    ...(preview?.plan.preserved ?? []), ...kept,
+    ...(groups ? [...groups.creates, ...groups.updates].flatMap(op => byId.get(op.shiftId) ?? []) : []),
+  ];
+  const hours = hoursByCaregiver(scheduled, month).total;
+  const names = new Set(scheduled.map(s => assignmentLabel(s.assignment)));
+  for (const op of [...(groups?.updates ?? []), ...(groups?.excludes ?? [])]) {
+    if (op.original) names.add(assignmentLabel(op.original.assignment));
+  }
+  const invalidOriginal = [...(groups?.updates ?? []), ...(groups?.excludes ?? [])].some(op => !originalVerified(op));
+  const blocked = controlsLocked || gateLoading || !gateOpen || !groups || !!groups.conflicts.length || invalidOriginal
+    || !(groups.creates.length + groups.updates.length + groups.excludes.length);
 
   const groupHeader = (title: string, ops: PublishPlanOp[], label: string, tone: string) => (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -209,6 +230,7 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
         <p className="flex flex-wrap items-center gap-x-1.5 font-semibold">
           <span className="tabular-nums">{shortDate(after.date)}</span>
           <span className="min-w-0 truncate">{after.title}</span>
+          <span className="font-normal text-muted-foreground">{after.start}–{after.end} · {assignmentLabel(after.assignment)}</span>
           {before.recurring && (
             <span className="inline-flex items-center gap-0.5 font-normal text-muted-foreground">
               <Repeat2 className="h-3 w-3" aria-label="Recurring shift" />
@@ -241,7 +263,7 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
         <p className="text-muted-foreground">
           {op.reason ?? "This proposal conflicts with the current calendar."} The existing calendar shift stays unchanged.
         </p>
-        <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={publishing} onClick={() => onResolve(op.shiftId)}>
+        <Button variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={controlsLocked} onClick={() => onResolve(op.shiftId)}>
           Edit / Resolve
         </Button>
       </li>
@@ -249,7 +271,7 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
   };
 
   const undoRemoval = async (id: string) => {
-    if (loading || publishing) return;
+    if (controlsLocked) return;
     setLoading(true); setError("");
     try { await onUndoRemoval(id); await refresh(); }
     catch (e) { setPreview(null); setError(e instanceof Error ? e.message : "Undo could not be saved."); setLoading(false); }
@@ -268,7 +290,7 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
           </span>
           {before?.recurring && <span className="font-normal text-muted-foreground">this occurrence only</span>}
         </p>
-        <Button variant="outline" size="sm" className="h-6 shrink-0 px-2 text-xs" disabled={publishing || !!result} onClick={() => void undoRemoval(op.shiftId)}>
+        <Button variant="outline" size="sm" className="h-6 shrink-0 px-2 text-xs" disabled={controlsLocked} onClick={() => void undoRemoval(op.shiftId)}>
           Undo
         </Button>
       </li>
@@ -290,16 +312,12 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
   const listClass = "divide-y divide-border rounded-md border border-border";
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-3xl">
+    <Dialog open onOpenChange={(open) => { if (!open && !publishing && !sending) onClose(); }}>
+      <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>Review Schedule — {labelDate(`${month}-01`, { month: "long", year: "numeric" })}</DialogTitle>
         </DialogHeader>
-        <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
-          <p className="text-xs text-muted-foreground">
-            {timeZone} · Saved draft revision {preview?.revision ?? revision} · Private until published
-          </p>
-
+        <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
           {stale && preview && (
             <div role="alert" className="rounded-md border border-member-amber bg-member-amber-soft p-3 text-xs text-member-amber-ink">
               {dirty
@@ -319,105 +337,72 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
             </div>
           )}
 
-          {preview && groups && readiness && !loading && (
-            <div className={cn("space-y-3", stale && "opacity-60")}>
-              <dl className="grid grid-cols-3 gap-3 sm:grid-cols-6">
+          {preview && groups && !loading && !result && (
+            <>
+              <div className="space-y-1 text-sm">
+                <p className="font-medium">{[...names].join(", ") || "No assigned caregiver"}</p>
+                <p className="text-muted-foreground">Calendar · {destination?.name ?? "No calendar selected"}</p>
+                <p className="text-lg font-semibold tabular-nums">
+                  {scheduled.length} scheduled {scheduled.length === 1 ? "shift" : "shifts"} · {Number(hours.toFixed(2))} {hours === 1 ? "hour" : "hours"}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs font-medium">
                 {([
-                  ["New", groups.creates.length, "text-member-sage-ink"],
-                  ["Changes", groups.updates.length, "text-member-amber-ink"],
-                  ["Unchanged", groups.unchanged.length, "text-member-sky-ink"],
-                  ["Kept existing", preview.plan.counts.preserved, "text-member-sky-ink"],
-                  ["Conflicts", groups.conflicts.length, groups.conflicts.length > 0 ? "text-destructive" : ""],
-                  ["Planned hours", Number(hours.toFixed(2)), ""],
+                  ["Unchanged", unchanged, "bg-member-sky-soft text-member-sky-ink"],
+                  ["Modified", groups.updates.length, "bg-member-amber-soft text-member-amber-ink"],
+                  ["Added", groups.creates.length, "bg-member-sage-soft text-member-sage-ink"],
+                  ["Removed", groups.excludes.length, "bg-destructive/10 text-destructive"],
                 ] as const).map(([label, value, tone]) => (
-                  <div key={label}>
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className={cn("text-lg font-semibold tabular-nums", tone)}>{value}</dd>
-                  </div>
+                  <span key={label} className={cn("rounded-md px-2 py-1 tabular-nums", tone)}>{value} {label}</span>
                 ))}
-              </dl>
-
-              {groups.conflicts.length > 0 && (
-                <section className="space-y-1.5">
-                  <h3 className="text-sm font-semibold text-destructive">Needs attention ({groups.conflicts.length})</h3>
-                  <ul className={listClass}>{groups.conflicts.map(conflictRow)}</ul>
-                </section>
-              )}
-
-              {groups.updates.length > 0 && (
-                <section className="space-y-1.5">
-                  {groupHeader("Modified shifts", groups.updates, "Confirm all changes", "text-member-amber-ink")}
-                  <ul className={listClass}>{groups.updates.map(updateRow)}</ul>
-                </section>
-              )}
-
-              {groups.creates.length > 0 && (
-                <section className="space-y-1.5">
-                  {groupHeader("New shifts", groups.creates, "Confirm additions", "text-member-sage-ink")}
-                  <ul className={listClass}>{groups.creates.map(createRow)}</ul>
-                </section>
-              )}
-
-              {groups.excludes.length > 0 && (
-                <section className="space-y-1.5">
-                  {groupHeader("Removed shifts", groups.excludes, "Confirm removals", "text-destructive")}
-                  <ul className={listClass}>{groups.excludes.map(excludeRow)}</ul>
-                </section>
-              )}
-
-              <section className="space-y-1.5">
-                <button type="button" className="flex items-center gap-1 text-sm font-semibold" onClick={() => setShowKept((v) => !v)}>
-                  {showKept ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                  Existing shifts kept unchanged ({preview.plan.counts.preserved + groups.unchanged.length})
-                </button>
-                <p className="text-xs text-muted-foreground">
-                  Existing shifts are kept unless explicitly selected and confirmed for removal.
+              </div>
+              {groups.conflicts.length > 0 ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {groups.conflicts.length} {groups.conflicts.length === 1 ? "conflict" : "conflicts"} · Open View Changes to resolve.
                 </p>
-                {showKept && (
+              ) : invalidOriginal ? (
+                <p role="alert" className="text-sm text-destructive">Some original shifts could not be verified. Refresh the review.</p>
+              ) : !stale && (
+                <p className="flex items-center gap-1.5 text-sm text-member-sage-ink"><CheckCircle2 className="h-4 w-4" />No conflicts</p>
+              )}
+              <details key={intent ?? "summary"} className="group space-y-2 text-sm">
+                <summary className="flex cursor-pointer list-none items-center gap-1 font-medium">
+                  <ChevronDown className="h-4 w-4 group-open:rotate-180" />View Changes
+                </summary>
+                {groups.conflicts.length > 0 && <ul className={listClass}>{groups.conflicts.map(conflictRow)}</ul>}
+                {groups.updates.length > 0 && <><h3 className="font-medium text-member-amber-ink">Modified</h3><ul className={listClass}>{groups.updates.map(updateRow)}</ul></>}
+                {groups.creates.length > 0 && <><h3 className="font-medium text-member-sage-ink">Added</h3><ul className={listClass}>{groups.creates.map(createRow)}</ul></>}
+                {groups.excludes.length > 0 && <><h3 className="font-medium text-destructive">Removed</h3><ul className={listClass}>{groups.excludes.map(excludeRow)}</ul></>}
+                {unchanged > 0 && <><h3 className="font-medium">Unchanged</h3>
                   <ul className={cn(listClass, "text-xs")}>
-                    {preview.plan.preserved.map((s) => (
-                      <li key={s.key} className="flex flex-wrap items-center gap-x-1.5 px-3 py-1.5">
-                        <span className="font-semibold tabular-nums">{shortDate(s.date)}</span>
-                        <span className="min-w-0 truncate">{s.title}</span>
+                    {kept.map(s => <li key={s.id} className="px-3 py-1.5">{shortDate(s.date)} · {s.start}–{s.end} · {assignmentLabel(s.assignment)}</li>)}
+                    {preview.plan.preserved.map(s => (
+                      <li key={s.key} className="flex items-center gap-1.5 px-3 py-1.5">
+                        {shortDate(s.date)} · {s.allDay ? "All day" : `${s.start}–${s.end}`} · {assignmentLabel(s.assignment)}
                         {s.recurring && <Repeat2 className="h-3 w-3" aria-label="Recurring shift" />}
-                        <span className="font-normal tabular-nums text-muted-foreground">
-                          {s.allDay ? "All day" : `${s.start}–${s.end}`} · {assignmentLabel(s.assignment)}
-                        </span>
-                      </li>
-                    ))}
-                    {preview.plan.preserved.length === 0 && groups.unchanged.length === 0 && (
-                      <li className="px-3 py-1.5 text-muted-foreground">No other existing shifts this month.</li>
-                    )}
-                  </ul>
-                )}
-              </section>
-
-              <section className="space-y-2 border-t border-border pt-3">
-                {readiness.ready ? (
-                  !result && (
-                    <p className="text-sm font-medium text-member-sage-ink">
-                      {gateOpen
-                        ? "Review complete — this draft is ready to publish."
-                        : "Review complete."}
-                    </p>
-                  )
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {readiness.blockers.map((b) => (
-                      <li key={b} className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-member-amber-ink" />
-                        {b}
                       </li>
                     ))}
                   </ul>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  {gateLoading ? "Checking publishing access…"
-                    : gateOpen ? "Publishing saves to your family calendar first; Google sync finishes separately afterward."
-                    : "Publishing isn’t available for your account in this family."}
+                </>}
+              </details>
+              {intent && (
+                <section className="space-y-2 border-t border-border pt-3">
+                  {intent === "publish" && <p className="text-sm">Publish directly to the calendar without waiting for caregiver approval?</p>}
+                  {groups.updates.length > 0 && groupHeader("Modified shifts", groups.updates, "Confirm all changes", "text-member-amber-ink")}
+                  {groups.creates.length > 0 && groupHeader("New shifts", groups.creates, "Confirm additions", "text-member-sage-ink")}
+                  {groups.excludes.length > 0 && groupHeader("Removed shifts", groups.excludes, "Confirm removals", "text-destructive")}
+                </section>
+              )}
+              {!gateLoading && !gateOpen && <p role="alert">Publishing isn’t available for your account in this family.</p>}
+              {owner && scheduleAgreementsEnabled && preview.approvers === null && <p role="alert">Couldn’t verify caregiver connections. Refresh to try again.</p>}
+              {canSend && intent !== "publish" && (
+                <p className="text-sm text-muted-foreground">
+                  {!destinationReady ? "Verify the Babysitter calendar in Schedule Creator before sending."
+                    : approvers.length > 1 ? `The calendar updates automatically after all caregivers approve (${approvers.map(memberName).join(", ")}).`
+                    : "The calendar updates automatically after approval."}
                 </p>
-              </section>
-            </div>
+              )}
+            </>
           )}
         </div>
         {result && (
@@ -439,28 +424,29 @@ export function ScheduleReviewDialog({ destinationReady, owner, familyId, month,
             <p className="text-xs text-muted-foreground">{googleLabel[result.google.status]}</p>
           </div>
         )}
-        <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-3">
-          <Button variant="outline" onClick={onClose}>Return to builder</Button>
-          <div className="flex gap-2">
-            <Button variant="outline" disabled={loading || sending} onClick={() => void refresh()}>
-              <RefreshCw className="h-4 w-4" />Refresh preview
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <Button variant="outline" disabled={sending || publishing} onClick={() => intent ? setIntent(null) : onClose()}>
+            {result ? "Done" : intent ? "Back" : "Return to builder"}
+          </Button>
+          {!result && preview && (stale || invalidOriginal || groups?.conflicts.length || preview.approvers === null) ? (
+            <Button variant="outline" disabled={loading || sending || publishing} onClick={() => void refresh()}>
+              <RefreshCw className="h-4 w-4" />Refresh review
             </Button>
-            {owner && scheduleAgreementsEnabled && gateOpen && !destinationReady && <p className="text-sm">Verify the Babysitter calendar in Schedule Creator before sending.</p>}
-            {owner && scheduleAgreementsEnabled && gateOpen && <Button variant="outline" disabled={!destinationReady || loading || sending || publishing || !!result || stale || !readiness?.ready} onClick={()=>void sendForReview()}>
-              {sending?"Sending…":"Send for Review"}
-            </Button>}
-            {gateLoading ? (
-              <Button disabled>Checking…</Button>
-            ) : gateOpen ? (
-              <Button disabled={loading || sending || publishing || !!result || stale || !readiness?.ready} onClick={() => void publish()}>
-                {publishing ? "Publishing…" : "Publish Schedule"}
-              </Button>
-            ) : (
-              <Button disabled title="Publishing isn’t available for your account">
-                <LockKeyhole className="h-4 w-4" />Publish Schedule
-              </Button>
-            )}
-          </div>
+          ) : null}
+          {!result && preview && !intent && (
+            <div className="flex flex-col items-end gap-1">
+              {canSend ? <>
+                <Button disabled={blocked || !destinationReady} onClick={() => setIntent("send")}>Send to {recipients} for Approval</Button>
+                <Button variant="link" className="h-auto p-1 text-xs text-muted-foreground" disabled={blocked} onClick={() => setIntent("publish")}>Publish without approval</Button>
+              </> : <Button disabled={blocked} onClick={() => setIntent("publish")}>Publish Schedule</Button>}
+            </div>
+          )}
+          {!result && intent === "send" && <Button disabled={blocked || !canSend || !destinationReady || !readiness?.ready} onClick={() => void sendForReview()}>
+            {sending ? "Sending…" : "Confirm and Send"}
+          </Button>}
+          {!result && intent === "publish" && <Button disabled={blocked || !readiness?.ready} onClick={() => void publish()}>
+            {publishing ? "Publishing…" : "Confirm and Publish"}
+          </Button>}
         </div>
       </DialogContent>
     </Dialog>

@@ -63,6 +63,38 @@ async function requireHousehold(id: string) {
   check((await enabledHouseholds([id])).includes(id), "Schedule agreements disabled");
 }
 
+async function linkedRoster(admin: Db, familyId: string, ids: string[]) {
+  const links = await admin
+    .from("family_users")
+    .select("user_id,family_member_id,babysitter_access_profiles!inner(family_user_id)")
+    .eq("babysitter_access_profiles.family_id", familyId)
+    .eq("family_id", familyId)
+    .eq("role", "viewer")
+    .in("family_member_id", ids);
+  const members = await admin
+    .from("family_members")
+    .select("id")
+    .eq("family_id", familyId)
+    .eq("role", "caregiver")
+    .eq("active", true)
+    .is("removed_at", null)
+    .in("id", ids);
+  check(!members.error && members.data && !links.error && links.data);
+  if (members.data.length !== ids.length || links.data.length !== ids.length) return null;
+  const roster: Record<string, string> = {};
+  for (const link of links.data) {
+    if (!link.user_id || roster[link.family_member_id]) return null;
+    roster[link.family_member_id] = link.user_id;
+  }
+  return roster;
+}
+
+// Owner preview only. Never send account IDs to the browser.
+export async function approvalAvailable(admin: Db, familyId: string, ids: string[]) {
+  if (!ids.length || !scheduleAgreementsEnabled || !(await enabledHouseholds([familyId])).includes(familyId)) return false;
+  return !!(await linkedRoster(admin, familyId, ids));
+}
+
 async function context(db: Db, userId: string, scope: AgreementScope) {
   const { familyId, month, agreementId } = scope;
   await requireHousehold(familyId);
@@ -94,32 +126,8 @@ async function context(db: Db, userId: string, scope: AgreementScope) {
   check(!latest.error);
   const state: State | null = latest.data?.state ?? null;
   async function resolve(ids: string[]) {
-    const links = await admin
-      .from("family_users")
-      .select("user_id,family_member_id,babysitter_access_profiles!inner(family_user_id)")
-      .eq("babysitter_access_profiles.family_id", familyId)
-      .eq("family_id", familyId)
-      .eq("role", "viewer")
-      .in("family_member_id", ids);
-    const members = await admin
-      .from("family_members")
-      .select("id")
-      .eq("family_id", familyId)
-      .eq("role", "caregiver")
-      .eq("active", true)
-      .is("removed_at", null)
-      .in("id", ids);
-    check(
-      !members.error &&
-        members.data.length === ids.length &&
-        !links.error &&
-        links.data.length === ids.length,
-    );
-    const roster: Record<string, string> = {};
-    for (const link of links.data) {
-      check(link.user_id && !roster[link.family_member_id]);
-      roster[link.family_member_id] = link.user_id;
-    }
+    const roster = await linkedRoster(admin, familyId, ids);
+    check(roster);
     return roster;
   }
   const settings = actor.memberId ? null : await management(userId, { familyId });
