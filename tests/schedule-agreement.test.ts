@@ -1114,3 +1114,167 @@ it("upgrades a pilot month with a published schedule and a later pending duplica
     await db.close();
   }
 });
+
+it("isolates management RPCs from provider defaults and fails closed on private grants or role escalation", async () => {
+  const { db, scalar } = await fixture(false);
+  try {
+    await db.transaction((tx) =>
+      tx.exec(readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8")),
+    );
+    await db.exec(`
+     create role provider_runner bypassrls;
+     create role authenticator noinherit;
+     grant service_role to authenticator;
+     alter default privileges in schema public grant execute on functions to provider_runner;
+     create function public.provider_probe() returns int language sql as 'select 1';
+   `);
+    for (const grant of [
+      "alter default privileges in schema schedule_private grant execute on functions to provider_runner",
+      "alter default privileges in schema schedule_private grant select on tables to provider_runner",
+      "grant usage on schema schedule_private to provider_runner",
+      "grant service_role to provider_runner with inherit false, set true",
+      "grant service_role to authenticated with inherit true, set false",
+    ]) {
+      await expect(
+        db.transaction(async (tx) => {
+          await tx.exec(grant);
+          await tx.exec(managementSql);
+        }),
+      ).rejects.toThrow("Unexpected schedule management access");
+      expect(await scalar("select to_regclass('schedule_private.months') is null v")).toBe(true);
+    }
+    await db.transaction((tx) => tx.exec(managementSql));
+    for (const role of [
+      "anon",
+      "authenticated",
+      "provider_runner",
+      "authenticator",
+      "service_role",
+    ]) {
+      for (const fn of [
+        "schedule_management(uuid,uuid,jsonb)",
+        "schedule_month_index(uuid,uuid,boolean)",
+      ]) {
+        expect(
+          await scalar("select has_function_privilege($1::name,$2::text,'EXECUTE') v", [role, fn]),
+        ).toBe(role === "service_role");
+      }
+      expect(
+        await scalar("select has_schema_privilege($1::name,'schedule_private','USAGE,CREATE') v", [
+          role,
+        ]),
+      ).toBe(false);
+    }
+    expect(
+      await scalar(
+        "select has_function_privilege('provider_runner','provider_probe()','EXECUTE') v",
+      ),
+    ).toBe(true);
+  } finally {
+    await db.close();
+  }
+});
+
+it("selects the last completed January publication, retains both histories and blocks a third agreement", async () => {
+  const { db, scalar, s, count } = await fixture(false);
+  try {
+    await db.transaction((tx) =>
+      tx.exec(readFileSync("drizzle/migrations/0111_schedule_agreements.sql", "utf8")),
+    );
+    const family = scope.familyId;
+    await db.query("insert into schedule_agreement_households values ($1)", [family]);
+    const first = uuid(),
+      last = uuid();
+    // Proposal order deliberately differs from publication order.
+    for (const [id, revision, opened, completed] of [
+      [first, 3, 4, 6],
+      [last, 4, 1, 8],
+    ] as const) {
+      const run = uuid();
+      const snap = {
+        ...s,
+        month: "2027-01",
+        agreementId: id,
+        draftRevision: revision,
+        version: 3,
+        status: "agreed",
+        accepted: [a.memberId, b.memberId],
+      };
+      await db.query(
+        `insert into schedule_agreement_log
+       select $1,'2027-01-01',$2,n,$3,gen_random_uuid(),'{}',
+       $4::jsonb || jsonb_build_object('version',least(n,3),'status',case when n=4 then 'agreed' else 'awaiting_caregivers' end),
+       '2026-12-01'::timestamptz+make_interval(days=>$5,hours=>n) from generate_series(1,4) n`,
+        [family, id, owner.userId, JSON.stringify(snap), opened],
+      );
+      await db.query(
+        `insert into babysitter_schedule_publish_runs values
+       ($1,$2,$3,'2027-01-01',$4,'applied',$5,'2026-12-01'::timestamptz+make_interval(days=>$6))`,
+        [run, family, s.draftId, revision, owner.userId, completed],
+      );
+      await db.query(
+        `insert into schedule_agreement_publications(family_id,month,agreement_id,seq,status,run_id)
+       values ($1,'2027-01-01',$2,4,'published',$3)`,
+        [family, id, run],
+      );
+      await db.query("select schedule_private.sync_notices($1,true)", [JSON.stringify(snap)]);
+    }
+    await db.query(
+      `insert into events (family_id,calendar_source_id,title,start_at,end_at)
+     select $1,$2,'Babysitter',d+interval '9 hours',d+interval '15 hours'
+     from generate_series('2027-01-01'::date,'2027-01-31'::date,interval '1 day') d
+     where extract(isodow from d)<=3`,
+      [family, source],
+    );
+    await db.exec(`insert into timesheets values(gen_random_uuid(),'approved');
+     insert into timesheet_entries(family_id,timesheet_id,event_id,work_date,paid_hours)
+     select e.family_id,t.id,e.id,e.start_at::date,6 from timesheets t cross join events e where e.title='Babysitter'`);
+    const snapshot = () =>
+      Promise.all(
+        [
+          "schedule_agreement_log",
+          "schedule_agreement_publications",
+          "babysitter_schedule_publish_runs",
+          "events",
+          "timesheets",
+          "timesheet_entries",
+          "timesheet_reconcile_jobs",
+        ].map((t) => scalar(`select jsonb_agg(to_jsonb(r) order by to_jsonb(r)) v from ${t} r`)),
+      );
+    const before = await snapshot();
+    await db.transaction((tx) => tx.exec(managementSql));
+    for (const actor of [owner, a, b]) {
+      expect(await scalar(indexQuery, [family, actor.userId, !!actor.memberId])).toMatchObject([
+        {
+          month: "2027-01",
+          agreementId: last,
+          status: "published",
+          version: 3,
+          needsResponse: false,
+        },
+      ]);
+    }
+    expect(await count("schedule_agreement_log")).toBe(8);
+    expect(await count("timesheet_entries")).toBe(12);
+    expect(
+      await scalar(
+        "select array_agg(distinct agreement_id) v from schedule_private.notices where active",
+      ),
+    ).toEqual([last]);
+    expect(await count("schedule_private.notices")).toBe(6);
+    await expect(
+      db.query(
+        `insert into schedule_agreement_log values ($1,'2027-01-01',$2,1,$3,gen_random_uuid(),'{}',$4,now())`,
+        [
+          family,
+          uuid(),
+          owner.userId,
+          JSON.stringify({ ...s, month: "2027-01", draftRevision: 5 }),
+        ],
+      ),
+    ).rejects.toThrow("months_pkey");
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    await db.close();
+  }
+});

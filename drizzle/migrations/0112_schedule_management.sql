@@ -15,14 +15,25 @@ CREATE TABLE schedule_private.months (
 --> statement-breakpoint
 REVOKE ALL ON schedule_private.managers,schedule_private.months FROM PUBLIC,anon,authenticated,service_role;
 --> statement-breakpoint
--- Prefer a completed publication to an old pilot duplicate. Never silently
--- discard a pending publication job. Retain older logs for audit.
+-- Keep the backfill and installation of the guard atomic with respect to
+-- concurrent appends and publication completions.
+LOCK TABLE public.schedule_agreement_log, public.schedule_agreement_publications
+ IN SHARE ROW EXCLUSIVE MODE;
+--> statement-breakpoint
+-- An older proposal may have been the last one published. Rank applied runs
+-- by completion, then fall back to the final log entry for legacy records.
+-- The index alone selects the authoritative month. Keep both audit trails.
 INSERT INTO schedule_private.months
+ WITH heads AS (
+   SELECT DISTINCT ON (family_id,month,agreement_id) family_id,month,agreement_id,recorded_at
+   FROM public.schedule_agreement_log ORDER BY family_id,month,agreement_id,seq DESC
+ )
  SELECT DISTINCT ON (l.family_id,l.month) l.family_id,l.month,l.agreement_id
- FROM public.schedule_agreement_log l LEFT JOIN public.schedule_agreement_publications j
- USING(family_id,month,agreement_id)
- WHERE l.seq=1
- ORDER BY l.family_id,l.month,(j.status='published') DESC NULLS LAST,l.recorded_at DESC,l.agreement_id;
+ FROM heads l LEFT JOIN public.schedule_agreement_publications j USING(family_id,month,agreement_id)
+ LEFT JOIN public.babysitter_schedule_publish_runs r
+   ON r.family_id=l.family_id AND r.month=l.month AND r.id=j.run_id AND r.status='applied'
+ ORDER BY l.family_id,l.month,(j.status='published') DESC NULLS LAST,
+   coalesce(r.completed_at,l.recorded_at) DESC,l.recorded_at DESC,l.agreement_id;
 --> statement-breakpoint
 DO $$ BEGIN
  IF EXISTS(SELECT FROM public.schedule_agreement_publications j JOIN schedule_private.months m USING(family_id,month)
@@ -150,7 +161,9 @@ RETURNS text LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 --> statement-breakpoint
 -- Read and update through a service-only RPC with the authenticated actor.
-CREATE FUNCTION public.schedule_management(_family uuid,_actor uuid,_change jsonb DEFAULT NULL)
+-- Create both RPCs privately so provider defaults on the public schema
+-- never attach. Moving them preserves the restricted ACL.
+CREATE FUNCTION schedule_private.schedule_management(_family uuid,_actor uuid,_change jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
  actor_role text;
@@ -230,7 +243,7 @@ RETURNS TABLE(month date,agreement_id uuid) LANGUAGE sql STABLE SECURITY DEFINER
    AND h.state->'roster'->>(u.family_member_id::text)=_user::text ORDER BY m.month DESC
 $$;
 --> statement-breakpoint
-CREATE FUNCTION public.schedule_month_index(_family uuid,_actor uuid,_caregiver boolean)
+CREATE FUNCTION schedule_private.schedule_month_index(_family uuid,_actor uuid,_caregiver boolean)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  WITH available AS (
    SELECT m.month,m.agreement_id,h.state,h.seq,coalesce(j.status,h.state->>'status') status,
@@ -251,6 +264,10 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA schedule_private FROM PUBLIC,anon,authenticated;
 --> statement-breakpoint
+ALTER FUNCTION schedule_private.schedule_management(uuid,uuid,jsonb) SET SCHEMA public;
+--> statement-breakpoint
+ALTER FUNCTION schedule_private.schedule_month_index(uuid,uuid,boolean) SET SCHEMA public;
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.schedule_management(uuid,uuid,jsonb), public.schedule_month_index(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.schedule_management(uuid,uuid,jsonb), public.schedule_month_index(uuid,uuid,boolean) TO service_role;
@@ -259,13 +276,19 @@ DO $acl$
 DECLARE
  funcs oid[]:=ARRAY['public.schedule_management(uuid,uuid,jsonb)'::regprocedure,'public.schedule_month_index(uuid,uuid,boolean)'::regprocedure];
 BEGIN
- IF EXISTS(SELECT FROM pg_roles WHERE rolname='sandbox_exec') THEN
-   REVOKE ALL ON FUNCTION public.schedule_management(uuid,uuid,jsonb), public.schedule_month_index(uuid,uuid,boolean) FROM sandbox_exec;
- END IF;
- IF EXISTS(SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+ -- Unexpected defaults in the private schema must abort the migration.
+ IF EXISTS(SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
    WHERE p.oid=ANY(funcs) AND a.grantee NOT IN(p.proowner,'service_role'::regrole))
+ OR EXISTS(SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a
+   WHERE c.oid IN ('schedule_private.managers'::regclass,'schedule_private.months'::regclass)
+     AND a.grantee<>c.relowner)
+ -- Check every application/provider role including BYPASSRLS roles. PostgreSQL
+ -- system roles are still checked as reachable targets. PostgREST's trusted
+ -- authenticator may SET ROLE to service_role, but may not inherit execution.
  OR EXISTS(SELECT FROM pg_roles p JOIN pg_roles r ON p.oid=r.oid OR pg_has_role(p.oid,r.oid,'SET')
-   WHERE p.rolname IN ('anon','authenticated','sandbox_exec') AND
-   (has_schema_privilege(r.oid,'schedule_private','USAGE,CREATE') OR EXISTS(SELECT FROM unnest(funcs) f WHERE has_function_privilege(r.oid,f,'EXECUTE'))))
+   WHERE p.oid>=16384 AND NOT p.rolsuper AND p.oid NOT IN (current_user::regrole,'service_role'::regrole)
+     AND NOT (p.rolname='authenticator' AND r.oid='service_role'::regrole)
+     AND (has_schema_privilege(r.oid,'schedule_private','USAGE,CREATE')
+       OR EXISTS(SELECT FROM unnest(funcs) f WHERE has_function_privilege(r.oid,f,'EXECUTE'))))
  THEN RAISE EXCEPTION 'Unexpected schedule management access'; END IF;
 END $acl$;
