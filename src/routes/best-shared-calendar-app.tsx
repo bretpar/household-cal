@@ -1,3 +1,4 @@
+import { smartAppBanner } from "@/lib/app-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check, Minus } from "lucide-react";
 
@@ -107,13 +108,15 @@ const FAQ = [
   },
   {
     question: "Do I need special hardware for Our Family Calendar?",
-    answer: "No. It works in a web browser on phones, tablets and computers.",
+    answer:
+      "No. Use the iPhone or iPad app, or open the calendar in a web browser on your phone, tablet or computer.",
   },
 ];
 
 export const Route = createFileRoute("/best-shared-calendar-app")({
   head: () => ({
     meta: [
+      smartAppBanner,
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
       { property: "og:title", content: TITLE },
@@ -345,7 +348,7 @@ function BestSharedCalendarPage() {
           </div>
         </section>
       </main>
-      <LegalFooter />
+      <LegalFooter marketing />
     </div>
   );
 }

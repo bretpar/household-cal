@@ -1,3 +1,4 @@
+import { smartAppBanner } from "@/lib/app-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { BriefcaseBusiness, CalendarDays, Plane, Stethoscope } from "lucide-react";
 
@@ -39,6 +40,7 @@ const STEPS = [
 export const Route = createFileRoute("/au-pair-scheduling")({
   head: () => ({
     meta: [
+      smartAppBanner,
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
       { property: "og:title", content: TITLE },

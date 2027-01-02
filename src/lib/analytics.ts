@@ -6,6 +6,7 @@ import {
   cleanedPublicLandingSearch,
   GTM_CONTAINER_ID,
   isPublicAnalyticsLocation,
+  isPublicAnalyticsPath,
   measuredPageUrl,
   sanitizedPublicReferrer,
   type AnalyticsEventLocation,
@@ -169,19 +170,29 @@ export function hasGtmContainer(): boolean {
   return containerInstalled;
 }
 
-export function trackEvent(
-  eventName: AnalyticsEventName,
-  params: { location: AnalyticsEventLocation },
-): void {
-  if (
+function canSendEvent(): boolean {
+  return !(
     typeof window === "undefined" ||
     !containerInstalled ||
     !trackingPermitted ||
     withdrawalReloadRequested ||
     effectiveChoice("analytics") !== "granted" ||
     !currentPathIsEligible()
-  ) {
-    return;
-  }
+  );
+}
+
+export function trackAppStoreClick(): void {
+  if (!canSendEvent()) return;
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (!isPublicAnalyticsPath(path) || path === "/privacy" || path === "/terms") return;
+  const page = path === "/" ? "home" : path.slice(1).replaceAll("/", "_");
+  window.dataLayer?.push({ event: "app_store_click", marketing_page: page });
+}
+
+export function trackEvent(
+  eventName: AnalyticsEventName,
+  params: { location: AnalyticsEventLocation },
+): void {
+  if (!canSendEvent()) return;
   window.dataLayer?.push(analyticsEventPayload(eventName, params.location));
 }

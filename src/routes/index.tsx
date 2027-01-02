@@ -1,3 +1,4 @@
+import { appPlatforms, smartAppBanner } from "@/lib/app-store";
 import { StartupSplash } from "@/components/StartupSplash";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -19,7 +20,7 @@ import { useEffect, useState } from "react";
 import logoAsset from "@/assets/logo.png.asset.json";
 import heroDesktopAsset from "@/assets/hero-desktop.webp.asset.json";
 import heroMobileAsset from "@/assets/hero-mobile.webp.asset.json";
-import appStoreBadge from "@/assets/app-store-badge.svg.asset.json";
+import { AppStoreBadge } from "@/components/AppStoreBadge";
 import scheduleBuilderAsset from "@/assets/babysitter-schedule-builder-monthly-desktop.webp.asset.json";
 import ogImageAsset from "@/assets/homepage-social-share.png.asset.json";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,7 @@ const FAQ_ITEMS = [
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
+      smartAppBanner,
       { title: "Family Calendar With Childcare Scheduling & Timesheets | Our Family Calendar" },
       {
         name: "description",
@@ -142,7 +144,7 @@ export const Route = createFileRoute("/")({
               "@type": "SoftwareApplication",
               name: "Our Family Calendar",
               applicationCategory: "ProductivityApplication",
-              operatingSystem: "Web",
+              ...appPlatforms,
               url: `${SITE_URL}/`,
               description:
                 "A shared family calendar for activities, childcare scheduling and caregiver timesheets, on phone, tablet and computer.",
@@ -369,20 +371,7 @@ function LandingPage() {
                   Start your family calendar
                 </Button>
               </Link>
-              <a
-                href="https://apps.apple.com/app/id6828203595"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <img
-                  src={appStoreBadge.url}
-                  alt="Download on the App Store"
-                  width={119.66407}
-                  height={40}
-                  className="block h-auto w-[120px] sm:w-[135px]"
-                />
-              </a>
+              <AppStoreBadge />
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
               Works with Google Calendar · Invite caregivers · No special hardware required
@@ -810,7 +799,7 @@ function LandingPage() {
         </section>
       </main>
 
-      <LegalFooter />
+      <LegalFooter marketing />
     </div>
     </>
   );

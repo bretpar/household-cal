@@ -1,3 +1,5 @@
+import { AppStoreBadge } from "@/components/AppStoreBadge";
+import { appPlatforms, smartAppBanner } from "@/lib/app-store";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -27,6 +29,7 @@ export function featureHead(opts: {
   const url = `${SITE_URL}${opts.path}`;
   return {
     meta: [
+      smartAppBanner,
       { title: opts.title },
       { name: "description", content: opts.description },
       { property: "og:title", content: opts.title },
@@ -49,7 +52,7 @@ export function featureHead(opts: {
               "@type": "SoftwareApplication",
               name: "Our Family Calendar",
               applicationCategory: "ProductivityApplication",
-              operatingSystem: "Web",
+              ...appPlatforms,
               url: `${SITE_URL}/`,
               description: opts.description,
             },
@@ -119,6 +122,7 @@ export function MarketingFeaturePage(props: {
             <Button asChild size="lg" className="h-12 rounded-full px-7 font-bold">
               <Link to="/auth" search={{ mode: "signup" }}>{props.ctaLabel ?? "Create your family calendar"}</Link>
             </Button>
+            <AppStoreBadge />
             {props.secondaryCta}
             <p className="text-sm text-muted-foreground">
               Already have an account?{" "}
@@ -202,7 +206,7 @@ export function MarketingFeaturePage(props: {
         </section>
       </main>
 
-      <LegalFooter />
+      <LegalFooter marketing />
     </div>
   );
 }

@@ -343,6 +343,40 @@ describe("analytics startup", () => {
     expect(result.analytics.hasGtmContainer()).toBe(false);
   });
 
+  it("sends only the marketing page identifier on a consented App Store click", async () => {
+    const { analytics, window } = await start(
+      "https://ourfamilycalendar.com/features/family-calendar?utm_source=google",
+      "granted",
+    );
+    const count = window.dataLayer.length;
+    analytics.trackAppStoreClick();
+    expect(window.dataLayer.slice(count)).toEqual([
+      { event: "app_store_click", marketing_page: "features_family-calendar" },
+    ]);
+    const { saveChoices } = await import("../src/lib/consent");
+    saveChoices({ analytics: "denied" });
+    const after = window.dataLayer.length;
+    analytics.trackAppStoreClick();
+    expect(window.dataLayer).toHaveLength(after);
+  });
+
+  it("suppresses app clicks outside the consented public marketing boundary", async () => {
+    for (const [path, choice] of [
+      ["/", null],
+      ["/", "denied"],
+      ["/privacy", "granted"],
+      ["/today", "granted"],
+      ["/?code=private", "granted"],
+      ["/caregiver/client", "granted"],
+    ] as const) {
+      vi.resetModules();
+      const { analytics, window } = await start("https://ourfamilycalendar.com" + path, choice);
+      const count = window.dataLayer.length;
+      analytics.trackAppStoreClick();
+      expect(window.dataLayer).toHaveLength(count);
+    }
+  });
+
   it("persists withdrawal immediately, stops events and reloads an installed container only once", async () => {
     const { analytics, window } = await start("https://ourfamilycalendar.com/", "granted");
     const { saveChoices, readChoice } = await import("../src/lib/consent");

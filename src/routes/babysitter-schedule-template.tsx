@@ -1,3 +1,4 @@
+import { smartAppBanner } from "@/lib/app-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import monthAsset from "@/assets/babysitter-schedule-builder-monthly-desktop.webp.asset.json";
@@ -81,6 +82,7 @@ const STEPS = [
 export const Route = createFileRoute("/babysitter-schedule-template")({
   head: () => ({
     meta: [
+      smartAppBanner,
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
       { property: "og:title", content: TITLE },

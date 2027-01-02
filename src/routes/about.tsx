@@ -1,3 +1,4 @@
+import { smartAppBanner } from "@/lib/app-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import logoAsset from "@/assets/logo.png.asset.json";
@@ -14,6 +15,7 @@ const URL = `${SITE_URL}/about`;
 export const Route = createFileRoute("/about")({
   head: () => ({
     meta: [
+      smartAppBanner,
       { title: TITLE },
       { name: "description", content: DESCRIPTION },
       { property: "og:title", content: TITLE },
@@ -132,7 +134,7 @@ function AboutPage() {
         </section>
       </main>
 
-      <LegalFooter />
+      <LegalFooter marketing />
     </div>
   );
 }

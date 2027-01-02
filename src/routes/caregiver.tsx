@@ -1,3 +1,5 @@
+import { AppStoreBadge } from "@/components/AppStoreBadge";
+import { appPlatforms, smartAppBanner } from "@/lib/app-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowRight, CalendarDays, ChevronDown, Clock3, Heart, Users } from "lucide-react";
 import logoAsset from "@/assets/logo.png.asset.json";
@@ -39,6 +41,7 @@ const faq = [
 export const Route = createFileRoute("/caregiver")({
   head: () => ({
     meta: [
+      smartAppBanner,
       { title }, { name: "description", content: description },
       { property: "og:title", content: title }, { property: "og:description", content: description },
       { property: "og:type", content: "website" }, { property: "og:url", content: url },
@@ -54,7 +57,7 @@ export const Route = createFileRoute("/caregiver")({
       {
         "@context": "https://schema.org", "@type": "SoftwareApplication",
         name: "Our Family Calendar", applicationCategory: "ProductivityApplication",
-        operatingSystem: "Web", url, description,
+        ...appPlatforms, url, description,
         featureList: ["Independent caregiver shift scheduling", "Multiple family contacts", "Scheduled and adjusted actual hours", "Family-specific PDF timesheets"],
       },
       {
@@ -92,6 +95,9 @@ function CaregiverLandingPage() {
               <div className="mt-7 flex flex-wrap gap-3">
                 <Button asChild size="lg" className="h-12 rounded-full px-6 font-bold"><Link to="/auth" search={signupSearch}>Get Started <ArrowRight className="size-4" aria-hidden="true" /></Link></Button>
                 <Button asChild size="lg" variant="outline" className="h-12 rounded-full bg-background px-5 font-bold"><a href="#how-it-works">See How It Works <ArrowDown className="size-4" aria-hidden="true" /></a></Button>
+              </div>
+              <div className="mt-4">
+                <AppStoreBadge />
               </div>
               <p className="mt-4 text-sm">Your workspace. Your families. Your week.</p>
             </div>
@@ -156,7 +162,7 @@ function CaregiverLandingPage() {
           <Button asChild size="lg" className="mt-7 h-12 rounded-full px-7 font-bold"><Link to="/auth" search={signupSearch}>Get Started <ArrowRight className="size-4" aria-hidden="true" /></Link></Button>
         </section>
       </main>
-      <LegalFooter />
+      <LegalFooter marketing />
     </div>
   );
 }

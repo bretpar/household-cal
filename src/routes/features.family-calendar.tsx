@@ -2,12 +2,12 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { MarketingFeaturePage, featureHead, linkClass, SITE_URL } from "@/components/MarketingFeaturePage";
 
-const TITLE = "Shared Family Calendar App for Busy Families | Our Family Calendar";
+const TITLE = "Shared Family Calendar App for iPhone | Our Family Calendar";
 const DESCRIPTION =
-  "Share parent and nanny schedules in a color-coded family calendar. Plan recurring childcare, compare scheduled and actual hours, and review timesheets with PDF reports.";
+  "Share a color-coded family calendar on iPhone and iPad. Plan nanny shifts, compare scheduled and actual childcare hours, and review timesheets with PDF reports.";
 
 const SECTIONS = [
-  { title: "One household schedule", body: "Everyone in the household opens the same calendar on a phone, tablet or computer, so school, work and activities are all in one place." },
+  { title: "One household schedule", body: "Everyone in the household opens the same calendar in the iPhone or iPad app or on the web, so school, work and activities are all in one place." },
   { title: "Color-coded family members", body: "Each person gets a color and initials, so you can tell whose soccer practice or dentist appointment it is at a glance." },
   { title: "Day, week and month views", body: "Zoom in on today's pickups or step back to see the whole month. Filter by family member when you only need one person's plans." },
   { title: "Google Calendar sync", body: "Connect Google Calendar so the events you already keep there appear in your family calendar without re-entering them." },
