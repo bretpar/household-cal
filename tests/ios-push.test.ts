@@ -1279,7 +1279,7 @@ describe("Cloudflare fetch transport", () => {
         draft_revision int,op_key text,draft_shift_id uuid,kind text,status text,payload jsonb,event_id uuid,
         updated_at timestamptz,last_error text,unique(family_id,op_key));
         create function lock_timesheet_household(uuid) returns void language sql as 'select pg_advisory_xact_lock(1)';`);
-      for (const path of ["migrations/0111_schedule_agreements", "migrations/0112_schedule_management", "migrations/0113_schedule_enrollment", "unapplied/0114_schedule_push"]) {
+      for (const path of ["migrations/0111_schedule_agreements", "migrations/0112_schedule_management", "migrations/0113_schedule_enrollment", "migrations/0114_schedule_push"]) {
         await pg.transaction(tx => tx.exec(readFileSync("drizzle/" + path + ".sql", "utf8")));
       }
       await pg.exec("set search_path=ofc_push_private,public");

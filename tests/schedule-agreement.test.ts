@@ -778,7 +778,7 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
   const { db, store, agree, append, req, s, count, scalar } = await fixture(false);
   try {
     const { drizzle } = await import("drizzle-orm/pglite");
-    const { migrate } = await import("drizzle-orm/pglite/migrator");
+    const { PgDialect } = await import("drizzle-orm/pg-core");
     const { readMigrationFiles } = await import("drizzle-orm/migrator");
     const config = { migrationsFolder: "drizzle/migrations" };
     // Replay the two predecessor migrations with the provider defaults
@@ -808,7 +808,10 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
         ),
       ),
     );
-    const history = readMigrationFiles(config);
+    // This 0110 fixture models agreement rollout through enrollment. The push
+    // and Google fixtures supply their own private schema and publication.
+    const enrollment = journal.entries.find((entry) => entry.tag === "0113_schedule_enrollment")!;
+    const history = readMigrationFiles(config).slice(0, enrollment.idx + 1);
     const baseline = history[110]!;
     const agreement = history[111]!;
     expect(baseline.hash).toBe("e853bd5e5b0763f5e4cd9a6e75037e89f7742a0d75d3f2639571ddc87c4b8c40");
@@ -837,8 +840,9 @@ it("migrates the 0110 fixture once and pauses leased work on household rollback"
       ),
     ).toBe(true);
     const driver = drizzle(db);
-    await migrate(driver, config);
-    await migrate(driver, config);
+    const dialect = new PgDialect();
+    await dialect.migrate(history, driver._.session, config);
+    await dialect.migrate(history, driver._.session, config);
     expect(await count("drizzle.__drizzle_migrations")).toBe(history.length - 110);
     const management = history[managementEntry.idx]!;
     expect(management.folderMillis).toBeGreaterThan(history[managementEntry.idx - 1]!.folderMillis);

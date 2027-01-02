@@ -23,7 +23,7 @@ it("publishes only service-written hints for trusted members, including active l
       INSERT INTO family_users VALUES (gen_random_uuid(), '${user}', '${family}', 'owner',gen_random_uuid());
       CREATE PUBLICATION supabase_realtime;
     `);
-    await db.transaction(tx=>tx.exec(readFileSync("drizzle/unapplied/0115_google_import_signals.sql","utf8")));
+    await db.transaction(tx=>tx.exec(readFileSync("drizzle/migrations/0115_google_import_signals.sql","utf8")));
     expect((await db.query("select tablename from pg_publication_tables where pubname='supabase_realtime'")).rows)
       .toEqual([{tablename:"google_import_signals"}]);
     for (const role of ["anon","sandbox_exec","authenticated"]) {

@@ -1,6 +1,6 @@
 # Schedule Agreement alerts and remote review badges
 
-Local implementation on the December 30 source baseline 7c1212c7. The new server switch defaults off. No cron job, credentials, production migration or change to existing Timesheet delivery is installed by this source package.
+Migration 0114 is tracked in the repository. The review delivery switch defaults off. Scheduling, credentials and delivery activation remain separate from migration tracking.
 
 ## Delivery contract
 
@@ -12,7 +12,7 @@ Local implementation on the December 30 source baseline 7c1212c7. The new server
 
 ## Release steps requiring separate authorization
 
-1. Confirm the installed ledger through 0113. Use the normal tracked migration process to promote `drizzle/unapplied/0114_schedule_push.sql` after it. Verify private table access is denied and the six new public RPCs are executable only by the service role among application roles. No tokens or notification preferences need backfilling.
+1. Verify the target ledger includes `drizzle/migrations/0114_schedule_push.sql` after 0113. Do not reapply an installed migration. Verify private table access is denied and the six new public RPCs are executable only by the service role among application roles. No tokens or notification preferences need backfilling.
 2. Deploy the matching hosted server functions, scheduler route and web bundle with `IOS_REVIEW_PUSH_ENABLED` unset. Preserve existing registration, APNs environment, signing, scheduler and Timesheet switches. This path requires enabled Schedule Agreements, valid live APNs configuration and the additional server-only switch. Existing controlled Timesheet QA modes cannot authorize these new sends.
 3. Build and sign a new iPhone binary including NativePush.swift, with a new build number, existing push entitlement, topic and production host restrictions. No background execution entitlement is needed. Installed 3.1 clients retain Timesheet routing and foreground reconciliation. They do not advertise the new routing and badge permission contract and receive neither new schedule alerts nor remote counts. Mention schedule alerts, the two preferences, badge-only delivery and authenticated review links in App Review notes. Supply review accounts with an actionable schedule.
 4. After approval for delivery, install one minute recovery job using the existing scheduler secret and enable `IOS_REVIEW_PUSH_ENABLED=true` on the hosted server only. The switch alone cannot activate delivery. The server-only IOS_REVIEW_PUSH_QA_USER_IDS must contain one or two distinct authorized QA account UUIDs separated by a comma without spaces. Missing, malformed, duplicate or larger lists disable both new channels. All eligible devices on those accounts are in scope, including badge-enabled devices with alerts off. There is no general rollout mode. The service filters enqueueing, recovery and leased deliveries by recipient. Keep both settings absent until explicitly authorized. Leave the hourly job unchanged. Check scheduler_runs for review-push, provider outcomes and device behavior without logging credentials, tokens or payload identifiers.
